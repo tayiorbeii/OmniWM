@@ -91,6 +91,8 @@ extension CommandHandler {
             return toggleWorkspaceLayout(on: source.originatingMonitor)
         case let .setLayout(layout):
             return setWorkspaceLayout(layout, on: source.originatingMonitor)
+        case .toggleAccordion:
+            return toggleAccordion()
         }
         return .executed
     }
@@ -151,7 +153,8 @@ extension CommandHandler {
              .moveWorkspaceToMonitor,
              .swapWithMonitor,
              .backAndForth,
-             .toggleLayout:
+             .toggleLayout,
+             .toggleAccordion:
             false
         }
     }

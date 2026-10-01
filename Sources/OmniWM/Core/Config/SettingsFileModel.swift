@@ -125,6 +125,8 @@ extension SettingsFileModel {
         niri = try container.decode(SettingsExport.Niri.self, forKey: .niri)
         niri.edgeGaps = niri.edgeGaps ?? true
         niri.moveWindowStacksIntoColumn = niri.moveWindowStacksIntoColumn ?? true
+        niri.accordionPadding = niri.accordionPadding ?? 30
+        niri.accordionAxis = niri.accordionAxis ?? .horizontal
         dwindle = try container.decode(SettingsExport.Dwindle.self, forKey: .dwindle)
         borders = try container.decode(SettingsExport.Borders.self, forKey: .borders)
         overview = try container.decode(SettingsExport.Overview.self, forKey: .overview)

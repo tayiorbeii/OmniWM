@@ -22,6 +22,7 @@ enum WorkspaceAction: Equatable, Hashable {
     case backAndForth
     case toggleLayout
     case setLayout(LayoutType)
+    case toggleAccordion
 }
 
 extension WorkspaceAction {
@@ -43,6 +44,10 @@ extension WorkspaceAction {
         case .backAndForth: "Switch to Last Active Workspace"
         case let .setLayout(layout): Self.layoutTitle(layout)
         case .toggleLayout: Self.layoutTitle(nil)
+        case .toggleAccordion: LocalizedStringResource(
+                "command.workspace.toggleAccordion", defaultValue: "Toggle Accordion", table: "Commands",
+                bundle: .omniWM
+            )
         }
     }
 
@@ -125,10 +130,15 @@ extension WorkspaceAction {
             .workspaceLayout(.set)
         case .toggleLayout:
             .workspaceLayout(.toggle)
+        case .toggleAccordion:
+            .workspaceLayout(.toggleAccordion)
         }
     }
 
     var compatibility: LayoutCompatibility {
-        .shared
+        switch self {
+        case .toggleAccordion: .niri
+        default: .shared
+        }
     }
 }

@@ -343,6 +343,8 @@ export type OmniWMSettings = {
         margin: number?,
     }?,
     niri: {
+        accordionAxis: ("horizontal" | "vertical")?,
+        accordionPadding: number?,
         allowOverscroll: boolean?,
         alwaysCenterSingleColumn: boolean?,
         centerFocusedColumn: ("never" | "always" | "onOverflow")?,
@@ -569,6 +571,7 @@ export type OmniWMSettings = {
         yOffset: number?,
     }?,
     workspaces: { {
+        accordion: boolean?,
         displayName: string?,
         id: string,
         layoutType: "default" | "niri" | "dwindle",
@@ -889,6 +892,7 @@ export type ConfigCommands = {
         & ((word2: "prev") -> ConfigAction)
         & ((word2: "slot", workspace_number: string | number) -> ConfigAction)
         & ((workspace_number: string | number) -> ConfigAction),
+    read toggleAccordion: () -> ConfigAction,
     read toggleColumnTabbed: () -> ConfigAction,
     read toggleContainerFullPrimarySpan: () -> ConfigAction,
     read toggleFloatingFocus: () -> ConfigAction,
