@@ -67,6 +67,29 @@ struct CommandPaletteFocusTarget {
     let focusedWindowID: CGWindowID?
 }
 
+struct CommandPaletteGroupItem: Identifiable {
+    let id: Int
+    let group: SavedWindowGroup
+    let issues: [SavedWindowGroupDefinitionIssue]
+}
+
+struct CommandPaletteGroupWindow: Identifiable {
+    let id: WindowToken
+    let appName: String
+    let bundleIdentifier: String?
+    let title: String?
+    let workspaceName: String
+    let isAppHidden: Bool
+    let unresolvedClauses: [SavedWindowGroupUnresolvedClause]
+}
+
+struct CommandPaletteGroupResolution {
+    let itemID: Int
+    let outcome: Result<SavedWindowGroupResolution, SavedWindowGroupQueryFailure>
+    let members: [CommandPaletteGroupWindow]
+    let unresolved: [CommandPaletteGroupWindow]
+}
+
 enum CommandPaletteSelectionID: Hashable {
     case window(WindowToken)
     case menu(UUID)
@@ -76,6 +99,7 @@ enum CommandPaletteSelectionID: Hashable {
     case launcherEntry(UUID)
     case executable(String)
     case file(LauncherSectionID, String)
+    case group(Int)
     case showAll(CommandPaletteMode)
 }
 
@@ -90,6 +114,7 @@ extension CommandPaletteSelectionID {
              .application,
              .executable: .applications
         case .file: .files
+        case .group: .groups
         case .showAll: nil
         }
     }

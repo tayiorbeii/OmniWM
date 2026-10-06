@@ -9,7 +9,7 @@ Open the palette with `Control + Option + Space` (configurable with the other [k
 
 ## Modes
 
-The palette has six modes with these default shortcuts.
+The palette has seven modes with these default shortcuts.
 
 - **Windows** — `Cmd + 1`
 - **Menu** — `Cmd + 2`
@@ -17,6 +17,7 @@ The palette has six modes with these default shortcuts.
 - **Commands** — `Cmd + 4`
 - **Launcher** — `Cmd + 5`
 - **Files** — `Cmd + 6`
+- **Groups** — `Cmd + 7`
 
 `Tab` and `Shift + Tab` cycle through the available modes by default. The mode shortcuts also accept the corresponding keypad digits.
 
@@ -86,6 +87,12 @@ For declarative entries and execution defaults, see the [Launcher settings refer
 Files opens as a browse grid, with a remembered grid/list choice. Type to search the macOS metadata index, use type chips to narrow results, and press `Enter` to open or `Cmd + Enter` to reveal the selection. Before typing, Files shows recent documents and, when the local prediction cache is readable, suggested documents.
 
 Typed app/file searches use the available macOS Spotlight ranking integration. Without a query, app browsing lists suggestions and apps alphabetically.
+
+## Saved window groups
+
+Groups mode lists the [saved window groups](/config/settings-reference/#savedwindowgroups) defined in `settings.luau`, including invalid definitions, which carry an **Invalid definition** badge. Each row shows the group's scope and clause counts. Type to filter by group name. Groups mode has no mode action or IPC palette mode and is not part of unified search; reach it with `Cmd + 7` or `Tab` from another mode.
+
+Press `Enter` or click a group to resolve it against the managed windows that exist now. The group expands to show its inclusion and exclusion matchers, any definition issues, a status line, and the matching windows in order with their app, title, workspace, and an **App hidden** badge for windows of hidden apps. The status explains a result that is not a plain match: no matching windows, an incomplete result that lists the windows and facts that could not be read, an invalid definition, or no focused monitor for an active-workspace group. Groups mode is read-only: resolving never focuses, reveals, moves, or marks a window, and the palette stays open. Press `Enter` again to resolve the group again. The same results are available from [`omniwmctl window group resolve`](/reference/cli/actions/#saved-window-groups).
 
 ## How search ranks results
 

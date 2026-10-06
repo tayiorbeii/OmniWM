@@ -230,6 +230,8 @@ extension CommandPaletteController {
                     )
                 }
             }
+        case .groups:
+            []
         }
     }
 

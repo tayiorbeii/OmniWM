@@ -126,9 +126,9 @@ export type OmniWMSettings = {
         maxTotalBytes: number?,
     }?,
     commandPalette: {
-        disabledModes: { "windows" | "menu" | "clipboard" | "commands" | "applications" | "files" }?,
+        disabledModes: { "windows" | "menu" | "clipboard" | "commands" | "applications" | "files" | "groups" }?,
         openExpanded: boolean?,
-        searchedModes: { "windows" | "menu" | "clipboard" | "commands" | "applications" | "files" }?,
+        searchedModes: { "windows" | "menu" | "clipboard" | "commands" | "applications" | "files" | "groups" }?,
         unifiedSearch: boolean?,
     }?,
     dwindle: {
