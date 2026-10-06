@@ -101,6 +101,7 @@ enum CLICompletionSelector {
     private static func windowCandidates(positionals: [String], action: String) -> [String] {
         if positionals.count == 1 { return Catalog.windowActionNames }
         if action == "gather" { return [Catalog.windowGatherReachFlag] }
+        if action == "group" { return positionals.count == 2 ? Catalog.windowGroupActionNames : [] }
         guard action == "mark" else { return [] }
         if positionals.count == 2 { return Catalog.windowMarkActionNames }
         return positionals.count == 3 && positionals.last == "list" ? Catalog.windowMarkListFlags : []

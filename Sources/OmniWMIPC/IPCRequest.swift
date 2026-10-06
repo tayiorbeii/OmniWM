@@ -21,6 +21,7 @@ public struct IPCRequest: Codable, Equatable, Sendable {
         case window(IPCWindowRequest)
         case windowMark(IPCWindowMarkRequest)
         case windowGather(IPCWindowGatherRequest)
+        case windowGroup(IPCWindowGroupRequest)
         case dwindle(IPCDwindleRequest)
         case shell(IPCShellRequest)
         case subscribe(IPCSubscribeRequest)
@@ -80,6 +81,15 @@ public struct IPCRequest: Codable, Equatable, Sendable {
             kind: .windowGather,
             authorizationToken: authorizationToken,
             payload: .windowGather(windowGather)
+        )
+    }
+
+    public init(id: String, windowGroup: IPCWindowGroupRequest, authorizationToken: String? = nil) {
+        self.init(
+            id: id,
+            kind: .windowGroup,
+            authorizationToken: authorizationToken,
+            payload: .windowGroup(windowGroup)
         )
     }
 
@@ -144,6 +154,8 @@ public struct IPCRequest: Codable, Equatable, Sendable {
             payload = .windowMark(try container.decode(IPCWindowMarkRequest.self, forKey: .payload))
         case .windowGather:
             payload = .windowGather(try container.decode(IPCWindowGatherRequest.self, forKey: .payload))
+        case .windowGroup:
+            payload = .windowGroup(try container.decode(IPCWindowGroupRequest.self, forKey: .payload))
         case .dwindle:
             payload = .dwindle(try container.decode(IPCDwindleRequest.self, forKey: .payload))
         case .shell:
@@ -178,6 +190,8 @@ public struct IPCRequest: Codable, Equatable, Sendable {
         case let .windowMark(payload):
             try container.encode(payload, forKey: .payload)
         case let .windowGather(payload):
+            try container.encode(payload, forKey: .payload)
+        case let .windowGroup(payload):
             try container.encode(payload, forKey: .payload)
         case let .dwindle(payload):
             try container.encode(payload, forKey: .payload)

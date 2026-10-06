@@ -735,7 +735,9 @@ return {
 
 ## savedWindowGroups
 
-Array of named window groups. A group stores matching intent, never live window IDs or marks, and is resolved on request against the managed windows that exist at that moment. Loading or saving groups never focuses, reveals, moves, or relayouts a window. The default is an empty list.
+**Unreleased:** available when building from `main`.
+
+Array of named window groups. A group stores matching intent, never live window IDs or marks, and is resolved on request against the managed windows that exist at that moment. Loading or saving groups never focuses, reveals, moves, or relayouts a window. The default is an empty list. Inspect and resolve groups with [`omniwmctl window group`](/reference/cli/actions/#saved-window-groups).
 
 | Key | Type | Description |
 | --- | --- | --- |
