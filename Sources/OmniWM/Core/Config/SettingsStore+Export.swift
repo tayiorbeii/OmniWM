@@ -48,7 +48,8 @@ extension SettingsStore {
             quakeTerminal: quakeTerminal.export(),
             appTheming: appTheming.export(),
             tabRailAppIcons: tabRailAppIcons,
-            shellPermissions: shellPermissions.export()
+            shellPermissions: shellPermissions.export(),
+            savedWindowGroups: savedWindowGroups
         )
         workspaces.exportBehavior(into: &export)
         return export

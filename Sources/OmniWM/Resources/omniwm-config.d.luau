@@ -443,6 +443,27 @@ export type OmniWMSettings = {
         } }?,
         mode: ("macOS" | "custom")?,
     }?,
+    savedWindowGroups: { {
+        exclude: { {
+            appNameSubstring: string?,
+            axRole: string?,
+            axSubrole: string?,
+            bundleId: string,
+            titleRegex: string?,
+            titleSubstring: string?,
+        } }?,
+        id: string,
+        include: { {
+            appNameSubstring: string?,
+            axRole: string?,
+            axSubrole: string?,
+            bundleId: string,
+            titleRegex: string?,
+            titleSubstring: string?,
+        } },
+        name: string,
+        scope: "activeWorkspace" | "allWorkspaces",
+    } }?,
     scratchpads: {
         labels: { [string]: string }?,
     }?,
