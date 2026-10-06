@@ -72,8 +72,16 @@ struct CompiledWindowRule {
         bundleId: borrowing String?, appName: borrowing String?, title: String?,
         role: borrowing String?, subrole: borrowing String?
     ) -> Bool {
-        guard matchesApp(bundleId: bundleId, appName: appName) else { return false }
+        matchesApp(bundleId: bundleId, appName: appName)
+            && matchesTitle(title)
+            && matchesAccessibilityRole(role: role, subrole: subrole)
+    }
 
+    var requiresAccessibilityRole: Bool {
+        nonEmpty(rule.axRole) != nil || nonEmpty(rule.axSubrole) != nil
+    }
+
+    func matchesTitle(_ title: String?) -> Bool {
         if let titleSubstring = nonEmpty(rule.titleSubstring) {
             guard let title,
                   title.localizedCaseInsensitiveContains(titleSubstring)
@@ -90,6 +98,10 @@ struct CompiledWindowRule {
             }
         }
 
+        return true
+    }
+
+    func matchesAccessibilityRole(role: borrowing String?, subrole: borrowing String?) -> Bool {
         if let axRole = nonEmpty(rule.axRole), role != axRole {
             return false
         }
