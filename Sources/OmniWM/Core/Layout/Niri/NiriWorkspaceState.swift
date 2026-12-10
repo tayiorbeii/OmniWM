@@ -122,7 +122,6 @@ final class NiriWorkspaceState {
     var autoFitBasis: NiriAutoFitBasis?
     var fullSpanViewportRestore: NiriFullSpanViewportRestore?
     var layoutHistory = NiriLayoutHistory()
-    var isAccordion = false
     var accordionActiveColumnId: NodeId?
 
     init(workspaceId: WorkspaceDescriptor.ID) {

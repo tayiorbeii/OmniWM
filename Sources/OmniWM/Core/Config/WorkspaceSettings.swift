@@ -11,9 +11,11 @@ final class WorkspaceSettings {
     @ObservationIgnored var scriptFullscreenObserver: ConfigScriptEventObservers?
     @ObservationIgnored var onChange: ((_ configuredNamesChanged: Bool) -> Void)?
     @ObservationIgnored var onFocusBorderFadeDisabled: (() -> Void)?
+    @ObservationIgnored private var hasAccordionWorkspaces = false
 
     var configurations = WorkspaceSettings.defaults.workspaceConfigurations {
         didSet {
+            hasAccordionWorkspaces = Self.containsAccordion(_configurations)
             scriptFullscreenObserver?.workspaceLayoutsChanged(previous: oldValue, defaultLayout: defaultLayoutType)
             onChange?(Self.configuredNamesChanged(from: oldValue, to: _configurations))
         }
@@ -117,7 +119,17 @@ final class WorkspaceSettings {
     }
 
     func isAccordion(for workspaceName: String) -> Bool {
-        configurations.first { $0.name == workspaceName }?.accordion ?? false
+        guard hasAccordionWorkspaces else { return false }
+        let span = configurations.span
+        for index in span.indices where span[index].name == workspaceName {
+            return span[index].accordion
+        }
+        return false
+    }
+
+    private static func containsAccordion(_ configurations: borrowing [WorkspaceConfiguration]) -> Bool {
+        let span = configurations.span
+        return span.indices.contains { span[$0].accordion }
     }
 
     func displayName(for workspaceName: String) -> String {

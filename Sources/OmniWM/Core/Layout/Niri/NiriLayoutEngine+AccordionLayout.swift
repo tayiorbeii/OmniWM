@@ -4,14 +4,29 @@
 import CoreGraphics
 import Foundation
 
+struct NiriAccordionWorkspaces {
+    private(set) var ids: Set<WorkspaceDescriptor.ID> = []
+    private(set) var isEmpty = true
+
+    mutating func set(_ enabled: Bool, for workspaceId: WorkspaceDescriptor.ID) {
+        if enabled {
+            ids.insert(workspaceId)
+        } else {
+            ids.remove(workspaceId)
+        }
+        isEmpty = ids.isEmpty
+    }
+}
+
 extension NiriLayoutEngine {
+    @inline(__always)
     func isAccordion(in workspaceId: WorkspaceDescriptor.ID) -> Bool {
-        states[workspaceId]?.isAccordion ?? false
+        !accordionWorkspaces.isEmpty && accordionWorkspaces.ids.contains(workspaceId)
     }
 
     func setAccordion(_ enabled: Bool, in workspaceId: WorkspaceDescriptor.ID) {
         guard isAccordion(in: workspaceId) != enabled else { return }
-        ensureState(for: workspaceId).isAccordion = enabled
+        accordionWorkspaces.set(enabled, for: workspaceId)
     }
 
     func updateAccordionStyle(padding: CGFloat?, axis: AccordionAxis?) {
@@ -33,6 +48,7 @@ extension NiriLayoutEngine {
             + column.windowNodes.map(\.token).filter { $0 != token } + [token]
     }
 
+    @inline(__always)
     func layoutIfAccordion(
         _ columns: [NiriProjectedColumn],
         selection: NiriViewportSelection,

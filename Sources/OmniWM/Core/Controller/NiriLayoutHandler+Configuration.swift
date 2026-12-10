@@ -108,9 +108,10 @@ extension NiriLayoutHandler {
                 presetContainerPrimarySpans: containerPrimarySpanPresets?.map { .proportion($0) },
                 defaultContainerPrimarySpan: defaultContainerPrimarySpan.map { $0.map { CGFloat($0) } },
                 shrinkToFit: shrinkToFit,
-                edgePeekShare: edgePeekShare,
-                accordionPadding: accordionPadding.map { CGFloat($0) },
-                accordionAxis: accordionAxis
+                edgePeekShare: edgePeekShare
+            )
+            controller.niriEngine?.updateAccordionStyle(
+                padding: accordionPadding.map { CGFloat($0) }, axis: accordionAxis
             )
         }
         refreshResolvedMonitorSettings(rebalanceChangedSpans: defaultContainerPrimarySpan != nil)

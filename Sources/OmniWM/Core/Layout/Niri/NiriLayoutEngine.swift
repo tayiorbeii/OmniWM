@@ -32,6 +32,7 @@ final class NiriLayoutEngine {
     }
 
     private(set) var hasWidthPresetRechecks = false
+    var accordionWorkspaces = NiriAccordionWorkspaces()
 
     var visibleContainerCount: Int
     var infiniteLoop: Bool
@@ -312,9 +313,7 @@ final class NiriLayoutEngine {
         presetContainerPrimarySpans: [PresetSize]? = nil,
         defaultContainerPrimarySpan: CGFloat?? = nil,
         shrinkToFit: Bool? = nil,
-        edgePeekShare: CGFloat?? = nil,
-        accordionPadding: CGFloat? = nil,
-        accordionAxis: AccordionAxis? = nil
+        edgePeekShare: CGFloat?? = nil
     ) {
         assertSanctionedMutation()
         if let shrinkToFit {
@@ -346,7 +345,6 @@ final class NiriLayoutEngine {
             self.defaultContainerPrimarySpan = defaultContainerPrimarySpan?.clamped(to: 0.05 ... 1.0)
         }
 
-        updateAccordionStyle(padding: accordionPadding, axis: accordionAxis)
         if let presets = presetContainerPrimarySpans, !presets.isEmpty {
             self.presetContainerPrimarySpans = presets
             resetAllPresetWidthIndices()
