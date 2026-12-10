@@ -323,7 +323,7 @@ enum SavedWindowGroupResolver {
             }
         }
         if rule.requiresAccessibilityRole {
-            if let window {
+            if let window, !window.accessibilityRoleReadFailed {
                 guard rule.matchesAccessibilityRole(role: window.role, subrole: window.subrole) else {
                     return .notMatched
                 }

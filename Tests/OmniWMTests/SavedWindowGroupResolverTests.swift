@@ -234,6 +234,41 @@ final class SavedWindowGroupResolverTests: XCTestCase {
         )
     }
 
+    func testFailedRoleReadIsUnresolvedRatherThanAKnownAbsence() throws {
+        let group = try compiled(
+            include: [
+                .init(bundleId: "com.example.browser"),
+                .init(bundleId: "com.example.editor", axRole: "AXWindow")
+            ],
+            exclude: [.init(bundleId: "com.example.browser", axSubrole: "AXDialog")]
+        )
+        let resolution = SavedWindowGroupResolver.resolve(group, in: allWorkspaces([
+            candidate(pid: 1, windowId: 1, bundleId: "com.example.browser", windowRead: .roleReadFailed),
+            candidate(pid: 2, windowId: 2, bundleId: "com.example.editor", windowRead: .roleReadFailed),
+            candidate(pid: 1, windowId: 3, bundleId: "com.example.browser")
+        ]))
+
+        XCTAssertEqual(resolution.status, .incomplete)
+        XCTAssertEqual(resolution.members.map(\.token), [token(1, 3)])
+        XCTAssertEqual(resolution.unresolved.map(\.token), [token(1, 1), token(2, 2)])
+        XCTAssertEqual(resolution.unresolved.map(\.clauses), [
+            [.init(clause: .init(kind: .exclude, index: 0), facts: [.accessibilityRole])],
+            [.init(clause: .init(kind: .include, index: 1), facts: [.accessibilityRole])]
+        ])
+    }
+
+    func testOnlyRealAccessibilityErrorsCountAsFailedReads() throws {
+        func errorValue(_ error: AXError) throws -> CFTypeRef {
+            var error = error
+            return try XCTUnwrap(AXValueCreate(.axError, &error))
+        }
+        XCTAssertTrue(try AXAttributeValue.isReadFailure(errorValue(.cannotComplete)))
+        XCTAssertFalse(try AXAttributeValue.isReadFailure(errorValue(.noValue)))
+        XCTAssertFalse(try AXAttributeValue.isReadFailure(errorValue(.attributeUnsupported)))
+        XCTAssertFalse(AXAttributeValue.isReadFailure("AXWindow" as CFString))
+        XCTAssertFalse(AXAttributeValue.isReadFailure(nil))
+    }
+
     func testMatchedExclusionWinsOverAnUnresolvedExclusion() throws {
         let group = try compiled(
             include: [.init(bundleId: "com.example.browser")],
@@ -313,6 +348,7 @@ final class SavedWindowGroupResolverTests: XCTestCase {
     private enum WindowRead {
         case succeeded
         case failed
+        case roleReadFailed
     }
 
     private func compiled(
@@ -368,25 +404,28 @@ final class SavedWindowGroupResolverTests: XCTestCase {
         workspace: WorkspaceDescriptor.ID? = nil,
         isAppHidden: Bool = false
     ) -> SavedWindowGroupCandidate {
-        let succeeded = windowRead == .succeeded
+        let succeeded = windowRead != .failed
+        let roleRead = windowRead == .succeeded
+        var facts = AXWindowFacts(
+            role: roleRead ? role : nil,
+            subrole: roleRead ? "AXStandardWindow" : nil,
+            title: succeeded ? title : nil,
+            hasCloseButton: false,
+            hasFullscreenButton: false,
+            fullscreenButtonEnabled: nil,
+            hasZoomButton: false,
+            hasMinimizeButton: false,
+            appPolicy: .regular,
+            bundleId: nil,
+            attributeFetchSucceeded: succeeded
+        )
+        facts.accessibilityRoleReadFailed = windowRead == .roleReadFailed
         return SavedWindowGroupCandidate(
             token: token(pid, windowId),
             workspaceId: workspace ?? workspaceA,
             isAppHidden: isAppHidden,
             application: application,
-            window: AXWindowFacts(
-                role: succeeded ? role : nil,
-                subrole: succeeded ? "AXStandardWindow" : nil,
-                title: succeeded ? title : nil,
-                hasCloseButton: false,
-                hasFullscreenButton: false,
-                fullscreenButtonEnabled: nil,
-                hasZoomButton: false,
-                hasMinimizeButton: false,
-                appPolicy: .regular,
-                bundleId: nil,
-                attributeFetchSucceeded: succeeded
-            )
+            window: facts
         )
     }
 
