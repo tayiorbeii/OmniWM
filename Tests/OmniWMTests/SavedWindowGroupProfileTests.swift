@@ -150,6 +150,21 @@ final class SavedWindowGroupProfileTests: XCTestCase {
         )
     }
 
+    func testDefiniteExclusionRemovesAWindowWhoseProfileIsUnknown() throws {
+        let compiled = try compiled(
+            include: [.init(bundleId: chrome, profile: "Work")],
+            exclude: [.init(bundleId: chrome, titleSubstring: "DevTools")]
+        )
+        let resolution = SavedWindowGroupResolver.resolve(compiled, in: snapshot([
+            candidate(1, .known([work])),
+            candidate(2, .unavailable(.unrecognizedWindowTitle), title: "DevTools - example.com/")
+        ]))
+
+        XCTAssertEqual(resolution.status, .resolved)
+        XCTAssertEqual(resolution.members.map(\.token.windowId), [1])
+        XCTAssertTrue(resolution.unresolved.isEmpty)
+    }
+
     func testProfilelessClauseStillMatchesWhenAnotherClauseNeedsAProfile() throws {
         let compiled = try compiled(include: [
             .init(bundleId: chrome, profile: "Work"),

@@ -290,6 +290,8 @@ enum SavedWindowGroupResolver {
 
         for candidate in snapshot.candidates where isInScope(candidate, snapshot.scope) {
             guard seen.insert(candidate.token).inserted else { continue }
+            let exclusions = outcomes(of: group.exclusions, kind: .exclude, for: candidate)
+            if exclusions.firstMatch != nil { continue }
             let inclusions = outcomes(of: group.inclusions, kind: .include, for: candidate)
             guard let clauseIndex = inclusions.firstMatch else {
                 if !inclusions.unresolved.isEmpty {
@@ -297,8 +299,6 @@ enum SavedWindowGroupResolver {
                 }
                 continue
             }
-            let exclusions = outcomes(of: group.exclusions, kind: .exclude, for: candidate)
-            if exclusions.firstMatch != nil { continue }
             if !exclusions.unresolved.isEmpty {
                 unresolved.append(unresolvedCandidate(candidate, clauses: exclusions.unresolved))
                 continue
