@@ -302,6 +302,32 @@ final class WorkspaceAccordionCommandTests: XCTestCase {
         XCTAssertEqual(recorder.focusedWindowIds, [])
     }
 
+    func testExternalActivationRaisesTheWholeAccordionStack() throws {
+        final class Recorder {
+            var raises = 0
+        }
+        let recorder = Recorder()
+        let fixture = try makeFixture(
+            accordion: true,
+            windowFocusOperations: WindowFocusOperations(
+                activateApp: { _ in },
+                focusSpecificWindow: { _, _, _ in },
+                raiseWindow: { _ in recorder.raises += 1 }
+            )
+        )
+        defer { fixture.controller.layoutRefreshController.resetState() }
+        let columns = fixture.engine.columns(in: fixture.workspaceId)
+        let target = try XCTUnwrap(columns.last?.windowNodes.first)
+        let entry = try XCTUnwrap(fixture.controller.workspaceManager.entry(for: target.token))
+        recorder.raises = 0
+
+        fixture.controller.axEventHandler.handleManagedAppActivation(
+            entry: entry, isWorkspaceActive: true, appFullscreen: false
+        )
+
+        XCTAssertEqual(recorder.raises, columns.flatMap(\.windowNodes).count)
+    }
+
     private func relayout(_ controller: WMController, _ workspaceId: WorkspaceDescriptor.ID) {
         _ = controller.workspaceManager.withEngineMutationScope {
             controller.niriLayoutHandler.layoutWithNiriEngine(activeWorkspaces: [workspaceId])

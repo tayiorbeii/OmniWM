@@ -160,8 +160,8 @@ extension WMController {
         confirmSameAppFocusHandoff(liveRequest, sourceToken: sourceToken, isRetry: isRetry)
     }
 
-    func raiseAccordionStack(in workspaceId: WorkspaceDescriptor.ID) {
-        guard let token = workspaceManager.preferredFocusToken(in: workspaceId),
+    func raiseAccordionStack(in workspaceId: WorkspaceDescriptor.ID, frontToken: WindowToken? = nil) {
+        guard let token = frontToken ?? workspaceManager.preferredFocusToken(in: workspaceId),
               let entry = workspaceManager.entry(for: token)
         else { return }
         for token in accordionFocusRaiseOrder(for: entry) {
