@@ -144,7 +144,7 @@ extension NiriLayoutEngine {
         in workspaceId: WorkspaceDescriptor.ID
     ) -> MoveHoverTarget? {
         for column in hitTestColumns(in: workspaceId) {
-            for window in hitTestCandidates(in: column, workspaceId: workspaceId) {
+            for window in column.windowNodes {
                 guard window.id != excludingWindowId,
                       isProjectedFocusableWindow(window, in: workspaceId),
                       let frame = window.renderedFrame ?? window.frame,

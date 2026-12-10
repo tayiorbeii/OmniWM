@@ -26,23 +26,12 @@ extension NiriLayoutEngine {
         clearInteractiveResize()
     }
 
-    func hitTestCandidates(
-        in column: NiriContainer,
-        workspaceId: WorkspaceDescriptor.ID
-    ) -> [NiriWindow] {
-        let windows = column.children.compactMap { $0 as? NiriWindow }
-        guard column.isTabbed,
-              let active = projectedActiveWindow(in: column, workspaceId: workspaceId)
-        else { return windows }
-        return [active] + windows.filter { $0 !== active }
-    }
-
     func hitTestTiled(
         point: CGPoint,
         in workspaceId: WorkspaceDescriptor.ID
     ) -> NiriWindow? {
         for column in hitTestColumns(in: workspaceId) {
-            for window in hitTestCandidates(in: column, workspaceId: workspaceId) {
+            for window in column.windowNodes {
                 guard isProjectedFocusableWindow(window, in: workspaceId),
                       let frame = window.renderedFrame ?? window.frame else { continue }
 
@@ -62,7 +51,7 @@ extension NiriLayoutEngine {
         var firstVisibleMatch: NiriWindow?
 
         for column in hitTestColumns(in: workspaceId) {
-            for window in hitTestCandidates(in: column, workspaceId: workspaceId) {
+            for window in column.windowNodes {
                 guard isProjectedFocusableWindow(window, in: workspaceId),
                       let frame = window.renderedFrame ?? window.frame,
                       frame.contains(point)
@@ -168,7 +157,10 @@ extension NiriLayoutEngine {
         orientation: Monitor.Orientation,
         viewOffset: CGFloat? = nil
     ) -> Bool {
-        guard let target = interactiveResizeTarget(windowId: windowId, in: workspaceId) else { return false }
+        let edges = isAccordion(in: workspaceId) ? edges.subtracting(Self.primaryEdges(orientation)) : edges
+        guard !edges.isEmpty,
+              let target = interactiveResizeTarget(windowId: windowId, in: workspaceId)
+        else { return false }
         let windowNode = target.window
         let column = target.column
 
@@ -201,6 +193,13 @@ extension NiriLayoutEngine {
             "begin win=\(windowId) col=\(target.columnIndex) edges=\(String(describing: edges))"
         )
         return true
+    }
+
+    private static func primaryEdges(_ orientation: Monitor.Orientation) -> ResizeEdge {
+        switch orientation {
+        case .horizontal: [.left, .right]
+        case .vertical: [.top, .bottom]
+        }
     }
 
     private func interactiveResizeBaseline(

@@ -272,4 +272,37 @@ final class NiriWorkspaceAccordionLayoutTests: XCTestCase {
                 === fixture.columns[2].windowNodes[0]
         )
     }
+
+    func testPrimaryEdgeResizeIsRefusedAndStackResizeIsKept() throws {
+        let fixture = try makeWorkspace([2, 1])
+        _ = layout(fixture, active: 0)
+        let window = fixture.columns[0].windowNodes[0]
+
+        XCTAssertFalse(fixture.engine.interactiveResizeBegin(
+            windowId: window.id, edges: .right, startLocation: .zero, in: fixture.workspace, orientation: .horizontal
+        ))
+        XCTAssertTrue(fixture.engine.interactiveResizeBegin(
+            windowId: window.id, edges: [.right, .bottom], startLocation: .zero, in: fixture.workspace,
+            orientation: .horizontal
+        ))
+        XCTAssertEqual(fixture.engine.interactiveResize?.edges, .bottom)
+        XCTAssertNil(fixture.engine.interactiveResize?.originalContainerSpan)
+    }
+
+    func testLiveColumnMoveIsRefused() throws {
+        let fixture = try makeWorkspace([1, 1, 1])
+        _ = layout(fixture, active: 0)
+        let window = fixture.columns[0].windowNodes[0]
+        var state = ViewportState()
+
+        XCTAssertFalse(fixture.engine.liveColumnMoveBegin(
+            windowId: window.id,
+            windowToken: window.token,
+            context: .init(
+                workspaceId: fixture.workspace, motion: .disabled, workingFrame: screen, gaps: 0,
+                orientation: .horizontal
+            ),
+            state: &state
+        ))
+    }
 }
