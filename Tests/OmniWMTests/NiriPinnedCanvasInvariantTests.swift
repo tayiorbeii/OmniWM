@@ -195,4 +195,10 @@ extension NiriPinnedCanvasTests {
         XCTAssertEqual(state.selectedNodeId, windows[0].id)
         XCTAssertEqual(state.activeColumnIndex, 3)
     }
+
+    func testPinnedCanvasCommandsStayOutOfLayoutHistory() {
+        for action in [ColumnAction.togglePinnedCanvas, .pin, .unpin, .widenPinnedLane, .narrowPinnedLane] {
+            XCTAssertNil(CommandHandler.layoutChangeCoverage(of: .column(action)), "\(action)")
+        }
+    }
 }

@@ -20,12 +20,12 @@ extension CommandHandler {
             case .moveToFirst,
                  .moveToLast,
                  .moveToIndex,
-                 .toggleTabbed,
-                 .togglePinnedCanvas,
+                 .toggleTabbed: .ownWorkspace
+            case .togglePinnedCanvas,
                  .pin,
                  .unpin,
                  .widenPinnedLane,
-                 .narrowPinnedLane: .ownWorkspace
+                 .narrowPinnedLane: nil
             case .moveToWorkspace,
                  .moveToWorkspaceUp,
                  .moveToWorkspaceDown: .everyNiriWorkspace
