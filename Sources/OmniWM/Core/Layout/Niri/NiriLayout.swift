@@ -137,11 +137,8 @@ extension NiriLayoutEngine {
                 motion: nil
             )
         }
-        if isAccordion(in: workspaceId) {
-            let selection = NiriViewportSelection(state: state, workspaceId: workspaceId)
-            layoutAccordion(projectedColumns, selection: selection, context: context, result: &result)
-            return
-        }
+        let selection = NiriViewportSelection(state: state, workspaceId: workspaceId)
+        if layoutIfAccordion(projectedColumns, selection: selection, context: context, result: &result) { return }
         if let single = singleWindowLayoutContext(in: workspaceId, excluding: excludedTokens) {
             layoutSingleWindow(
                 single, context: context, result: &result,
@@ -151,7 +148,7 @@ extension NiriLayoutEngine {
             return
         }
         layoutProjectedColumns(
-            projectedColumns, selection: NiriViewportSelection(state: state, workspaceId: workspaceId),
+            projectedColumns, selection: selection,
             context: context,
             sampling: NiriViewportSampling(
                 viewOffset: viewOffsetOverride ?? state.viewOffset,

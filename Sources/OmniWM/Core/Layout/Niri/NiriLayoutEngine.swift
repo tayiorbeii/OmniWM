@@ -346,13 +346,7 @@ final class NiriLayoutEngine {
             self.defaultContainerPrimarySpan = defaultContainerPrimarySpan?.clamped(to: 0.05 ... 1.0)
         }
 
-        if accordionPadding != nil || accordionAxis != nil {
-            updateAccordionStyle(
-                padding: accordionPadding ?? renderStyle.accordionPadding,
-                axis: accordionAxis ?? renderStyle.accordionAxis
-            )
-        }
-
+        updateAccordionStyle(padding: accordionPadding, axis: accordionAxis)
         if let presets = presetContainerPrimarySpans, !presets.isEmpty {
             self.presetContainerPrimarySpans = presets
             resetAllPresetWidthIndices()

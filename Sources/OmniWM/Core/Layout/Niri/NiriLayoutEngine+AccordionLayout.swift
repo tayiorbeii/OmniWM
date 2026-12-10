@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// Copyright (C) 2026 BarutSRB — https://github.com/OmniNull/OmniWM
+// Copyright (C) 2026 OmniNull — https://github.com/OmniNull/OmniWM
 
 import CoreGraphics
 import Foundation
@@ -14,10 +14,11 @@ extension NiriLayoutEngine {
         ensureState(for: workspaceId).isAccordion = enabled
     }
 
-    func updateAccordionStyle(padding: CGFloat, axis: AccordionAxis) {
+    func updateAccordionStyle(padding: CGFloat?, axis: AccordionAxis?) {
+        guard padding != nil || axis != nil else { return }
         assertSanctionedMutation()
-        renderStyle.accordionPadding = NiriSettings.validatedAccordionPadding(padding)
-        renderStyle.accordionAxis = axis
+        renderStyle.accordionPadding = NiriSettings.validatedAccordionPadding(padding ?? renderStyle.accordionPadding)
+        renderStyle.accordionAxis = axis ?? renderStyle.accordionAxis
     }
 
     func accordionRaiseOrder(for token: WindowToken, in workspaceId: WorkspaceDescriptor.ID) -> [WindowToken] {
@@ -28,7 +29,18 @@ extension NiriLayoutEngine {
         return column.windowNodes.map(\.token).filter { $0 != token } + [token]
     }
 
-    func layoutAccordion(
+    func layoutIfAccordion(
+        _ columns: [NiriProjectedColumn],
+        selection: NiriViewportSelection,
+        context: NiriCalculationContext,
+        result: inout LayoutResult
+    ) -> Bool {
+        guard isAccordion(in: selection.workspaceId) else { return false }
+        layoutAccordion(columns, selection: selection, context: context, result: &result)
+        return true
+    }
+
+    private func layoutAccordion(
         _ columns: [NiriProjectedColumn],
         selection: NiriViewportSelection,
         context: NiriCalculationContext,
