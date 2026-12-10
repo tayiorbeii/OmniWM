@@ -154,6 +154,11 @@ Workspace IDs are global, so `switch-workspace 3` targets workspace `3` wherever
 | `command move-column-to-workspace up` | — | niri | Move focused column to the adjacent workspace above |
 | `command move-column-to-workspace down` | — | niri | Move focused column to the adjacent workspace below |
 | `command toggle-column-tabbed` | — | niri | Toggle tabbed mode for the focused column |
+| `command toggle-pinned-canvas` | — | niri | Pin the focused column in a fixed lane, or unpin it to resume normal scrolling |
+| `command pin-column` | — | niri | Pin the focused column in a fixed lane beside an independently scrolling canvas |
+| `command unpin-column` | — | niri | Unpin the workspace's pinned column and resume normal scrolling |
+| `command widen-pinned-lane` | — | niri | Widen the pinned lane by 5% of the layout area |
+| `command narrow-pinned-lane` | — | niri | Narrow the pinned lane by 5% of the layout area |
 | `command toggle-container-full-primary-span` | — | niri | Toggle full-primary-span mode for the focused container |
 | `command expand-container-to-available-primary-span` | — | niri | Expand the focused container into available primary-axis space |
 | `command cycle-window-primary-span forward` | — | niri | Cycle window primary-span presets forward |

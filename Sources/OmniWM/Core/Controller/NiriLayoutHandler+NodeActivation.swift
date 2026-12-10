@@ -118,12 +118,11 @@ extension NiriLayoutHandler {
         state: inout ViewportState
     ) {
         guard let controller, let engine = controller.niriEngine else { return }
-        guard let column = engine.column(of: node) else { return }
+        guard let column = engine.column(of: node),
+              column !== engine.pinnedCanvasPrimaryColumn(in: workspaceId)
+        else { return }
         let columns = engine.columns(in: workspaceId)
         guard let targetIndex = columns.firstIndex(where: { $0 === column }) else { return }
-        let currentIndex = min(max(state.activeColumnIndex, 0), columns.count - 1)
-        guard currentIndex != targetIndex else { return }
-
         guard let monitor = controller.workspaceManager.monitor(for: workspaceId) else {
             state.activeColumnIndex = targetIndex
             return
@@ -132,6 +131,8 @@ extension NiriLayoutHandler {
         let gap = controller.innerGap(for: monitor)
         let workingFrame = controller.niriWorkingFrame(for: monitor)
         let orientation = controller.settings.monitors.effectiveOrientation(for: monitor)
+        let currentIndex = min(max(state.activeColumnIndex, 0), columns.count - 1)
+        guard currentIndex != targetIndex else { return }
 
         switch orientation {
         case .horizontal:
@@ -141,6 +142,13 @@ extension NiriLayoutHandler {
                     gaps: gap,
                     contentInset: engine.tabContentInset(for: column)
                 )
+            }
+            if engine.hasPinnedCanvases, let lanes = engine.pinnedCanvasLanes(
+                in: workspaceId, workingFrame: workingFrame, gap: gap,
+                orientation: orientation, scale: controller.backingScaleFactor(for: monitor)
+            ) {
+                engine.rebasePinnedCanvasAnchor(to: column, lanes: lanes, state: &state, gap: gap)
+                return
             }
             rebaseViewportAnchor(
                 indices: (from: currentIndex, to: targetIndex),

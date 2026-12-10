@@ -21,6 +21,11 @@ extension CommandHandler {
                  .moveToLast,
                  .moveToIndex,
                  .toggleTabbed: .ownWorkspace
+            case .togglePinnedCanvas,
+                 .pin,
+                 .unpin,
+                 .widenPinnedLane,
+                 .narrowPinnedLane: nil
             case .moveToWorkspace,
                  .moveToWorkspaceUp,
                  .moveToWorkspaceDown: .everyNiriWorkspace

@@ -10,6 +10,11 @@ public enum IPCColumnCommandName: String, CaseIterable, Hashable, Sendable {
     case moveToWorkspaceUp = "move-column-to-workspace-up"
     case moveToWorkspaceDown = "move-column-to-workspace-down"
     case toggleTabbed = "toggle-column-tabbed"
+    case togglePinnedCanvas = "toggle-pinned-canvas"
+    case pin = "pin-column"
+    case unpin = "unpin-column"
+    case widenPinnedLane = "widen-pinned-lane"
+    case narrowPinnedLane = "narrow-pinned-lane"
 }
 
 public enum IPCColumnCommand: Equatable, Sendable {
@@ -21,6 +26,11 @@ public enum IPCColumnCommand: Equatable, Sendable {
     case moveToWorkspaceUp
     case moveToWorkspaceDown
     case toggleTabbed
+    case togglePinnedCanvas
+    case pin
+    case unpin
+    case widenPinnedLane
+    case narrowPinnedLane
 
     public var name: IPCColumnCommandName {
         switch self {
@@ -40,6 +50,16 @@ public enum IPCColumnCommand: Equatable, Sendable {
             .moveToWorkspaceDown
         case .toggleTabbed:
             .toggleTabbed
+        case .togglePinnedCanvas:
+            .togglePinnedCanvas
+        case .pin:
+            .pin
+        case .unpin:
+            .unpin
+        case .widenPinnedLane:
+            .widenPinnedLane
+        case .narrowPinnedLane:
+            .narrowPinnedLane
         }
     }
 
@@ -63,6 +83,16 @@ public enum IPCColumnCommand: Equatable, Sendable {
             self = try arguments.requireNoArguments(.moveToWorkspaceDown)
         case .toggleTabbed:
             self = try arguments.requireNoArguments(.toggleTabbed)
+        case .togglePinnedCanvas:
+            self = try arguments.requireNoArguments(.togglePinnedCanvas)
+        case .pin:
+            self = try arguments.requireNoArguments(.pin)
+        case .unpin:
+            self = try arguments.requireNoArguments(.unpin)
+        case .widenPinnedLane:
+            self = try arguments.requireNoArguments(.widenPinnedLane)
+        case .narrowPinnedLane:
+            self = try arguments.requireNoArguments(.narrowPinnedLane)
         }
     }
 }

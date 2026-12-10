@@ -208,6 +208,16 @@ extension CommandHandler {
             controller.niriLayoutHandler.moveColumn(toOneBasedIndex: index)
         case .toggleTabbed:
             toggleColumnTabbedInNiri()
+        case .togglePinnedCanvas:
+            controller.niriLayoutHandler.togglePinnedCanvas()
+        case .pin:
+            controller.niriLayoutHandler.pinFocusedColumn()
+        case .unpin:
+            controller.niriLayoutHandler.unpinCanvas()
+        case .widenPinnedLane:
+            controller.niriLayoutHandler.adjustPinnedLane(by: NiriPinnedCanvasIntent.primaryRatioStep)
+        case .narrowPinnedLane:
+            controller.niriLayoutHandler.adjustPinnedLane(by: -NiriPinnedCanvasIntent.primaryRatioStep)
         }
         return .executed
     }

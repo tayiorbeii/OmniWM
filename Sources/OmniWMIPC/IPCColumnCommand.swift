@@ -16,7 +16,12 @@ extension IPCColumnCommand {
              .moveToLast,
              .moveToWorkspaceUp,
              .moveToWorkspaceDown,
-             .toggleTabbed:
+             .toggleTabbed,
+             .togglePinnedCanvas,
+             .pin,
+             .unpin,
+             .widenPinnedLane,
+             .narrowPinnedLane:
             break
         }
     }

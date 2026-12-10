@@ -188,6 +188,9 @@ The window-to-monitor actions send the focused window directly to the current wo
 | Move Container Left / Right | `Control + Option + Shift + Left / Right Arrow` | `Shared` |
 | Move Container Up / Down | `Unassigned` | `Dwindle` |
 | Toggle Tabbed Mode for Focused Column | `Option + T` | `Niri` |
+| Toggle Pinned Column | `Unassigned` | `Niri` |
+| Pin Focused Column / Unpin Column | `Unassigned` | `Niri` |
+| Widen / Narrow Pinned Column Lane | `Unassigned` | `Niri` |
 | Toggle Container Full Primary Span | `Option + Shift + F` | `Niri` |
 | Expand Container to Available Primary Span | `Control + Option + F` | `Niri` |
 | Move Focused Column to First / Last Position | `Control + Option + Home / End` | `Niri` |
