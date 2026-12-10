@@ -1,0 +1,38 @@
+{
+  "browser": { "enabled_labs_experiments": [] },
+  "profile": {
+    "last_used": "Profile 1",
+    "info_cache": {
+      "Default": {
+        "name": "Person 1",
+        "is_using_default_name": true,
+        "gaia_given_name": "Alex",
+        "gaia_name": "Alex Example",
+        "user_name": "alex@example.com"
+      },
+      "Profile 1": {
+        "name": "Work",
+        "is_using_default_name": false,
+        "gaia_given_name": "Alex",
+        "gaia_name": "Alex Example",
+        "user_name": "alex@work.example"
+      },
+      "Profile 2": {
+        "name": "Home",
+        "is_using_default_name": false,
+        "gaia_given_name": "",
+        "gaia_name": ""
+      },
+      "Profile 3": {
+        "name": "Home",
+        "is_using_default_name": false
+      },
+      "Profile 4": {
+        "name": "Sam",
+        "is_using_default_name": false,
+        "gaia_given_name": "",
+        "gaia_name": "Sam"
+      }
+    }
+  }
+}
