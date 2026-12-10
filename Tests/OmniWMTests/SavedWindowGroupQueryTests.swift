@@ -122,6 +122,35 @@ final class SavedWindowGroupQueryTests: XCTestCase {
         XCTAssertEqual(resolution.stale, [rightBrowser])
     }
 
+    func testWindowWithAQueuedCloseIsReportedStale() throws {
+        let fixture = try makeFixture()
+        fixture.controller.settings.savedWindowGroups = [browsers(scope: .allWorkspaces)]
+        let handler = fixture.controller.axEventHandler
+        handler.enqueueManagedReplacementDestroy(.init(
+            token: leftBrowser,
+            replacementMetadata: ManagedReplacementMetadata(
+                bundleId: "com.example.browser",
+                workspaceId: fixture.leftWorkspace,
+                mode: .tiling,
+                role: kAXWindowRole as String,
+                subrole: kAXStandardWindowSubrole as String,
+                title: nil,
+                windowLevel: 0,
+                parentWindowId: nil,
+                frame: CGRect(x: 0, y: 0, width: 800, height: 600)
+            ),
+            evidence: .windowClosed
+        ))
+        XCTAssertTrue(handler.hasPendingWindowClose(leftBrowser, workspaceId: fixture.leftWorkspace))
+        XCTAssertNotNil(fixture.controller.workspaceManager.entry(for: leftBrowser))
+
+        let resolution = try resolve("Browsers", fixture).get()
+
+        XCTAssertEqual(resolution.status, .incomplete)
+        XCTAssertEqual(resolution.members.map(\.token), [rightBrowser, inactiveBrowser])
+        XCTAssertEqual(resolution.stale, [leftBrowser])
+    }
+
     func testReplacementIsObservedOnlyThroughAFreshSnapshot() throws {
         let fixture = try makeFixture()
         fixture.controller.settings.savedWindowGroups = [browsers(scope: .allWorkspaces)]

@@ -128,7 +128,9 @@ extension WMController {
                 .map { .known(bundleId: $0.bundleId, name: $0.name) } ?? .unavailable
             let requirements = group.windowFactRequirements(for: application)
             let window = requirements.needsWindowFacts ? reader.windowFacts(entry, requirements.needsTitle) : nil
-            guard let current = workspaceManager.entry(for: token) else {
+            guard let current = workspaceManager.entry(for: token),
+                  !axEventHandler.hasPendingWindowClose(token, workspaceId: current.workspaceId)
+            else {
                 staleTokens.append(token)
                 continue
             }
