@@ -382,7 +382,10 @@ final class ConfigScriptDefinitionsTests: XCTestCase {
             guard case let .record(fields) = form else { return false }
             return fields["keyCode"]?.shape == .scalar("number")
         })
-        XCTAssertEqual(palette["searchedModes"]?.shape, .list(.names(CommandPaletteMode.allCases.map(\.rawValue))))
+        XCTAssertEqual(
+            palette["searchedModes"]?.shape,
+            .list(.names(CommandPaletteMode.unifiedSearchModes.map(\.rawValue)))
+        )
         XCTAssertTrue(span.contains(.scalar("number")))
         XCTAssertTrue(span.contains(.names(["auto"])))
         XCTAssertTrue(span.contains(.names(["app"])))

@@ -66,7 +66,7 @@ struct CommandPaletteSettingsTab: View {
 
     private var orderedModes: [CommandPaletteMode] {
         let searched = settings.commandPalette.searchedModes
-        return searched + CommandPaletteMode.allCases.filter { !searched.contains($0) }
+        return searched + CommandPaletteMode.unifiedSearchModes.filter { !searched.contains($0) }
     }
 
     private func modeRow(_ mode: CommandPaletteMode) -> some View {
