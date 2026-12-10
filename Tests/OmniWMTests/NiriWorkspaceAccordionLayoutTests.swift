@@ -305,4 +305,40 @@ final class NiriWorkspaceAccordionLayoutTests: XCTestCase {
             state: &state
         ))
     }
+
+    func testResizeStartedBeforeAccordionStopsChangingTheStripSpan() throws {
+        let fixture = try makeWorkspace([1, 1])
+        fixture.engine.setAccordion(false, in: fixture.workspace)
+        _ = layout(fixture, active: 0)
+        let window = fixture.columns[0].windowNodes[0]
+        XCTAssertTrue(fixture.engine.interactiveResizeBegin(
+            windowId: window.id, edges: .right, startLocation: .zero, in: fixture.workspace, orientation: .horizontal
+        ))
+        fixture.engine.setAccordion(true, in: fixture.workspace)
+
+        XCTAssertFalse(fixture.engine.interactiveResizeUpdate(
+            currentLocation: CGPoint(x: 200, y: 0),
+            monitorFrame: screen,
+            gaps: LayoutGaps(horizontal: 0, vertical: 0)
+        ))
+    }
+
+    func testLiveColumnMoveDoesNotCarryIntoAccordionWorkspace() throws {
+        let fixture = try makeWorkspace([1])
+        let source = WorkspaceDescriptor.ID()
+        _ = fixture.engine.addWindow(token: WindowToken(pid: 90, windowId: 90), to: source, afterSelection: nil)
+        let window = try XCTUnwrap(fixture.engine.columns(in: source).first?.windowNodes.first)
+        let sourceContext = NiriInteractionContext(
+            workspaceId: source, motion: .disabled, workingFrame: screen, gaps: 0, orientation: .horizontal
+        )
+        let targetContext = NiriInteractionContext(
+            workspaceId: fixture.workspace, motion: .disabled, workingFrame: screen, gaps: 0, orientation: .horizontal
+        )
+        var state = ViewportState()
+        XCTAssertTrue(fixture.engine.liveColumnMoveBegin(
+            windowId: window.id, windowToken: window.token, canCarry: true, context: sourceContext, state: &state
+        ))
+
+        XCTAssertFalse(fixture.engine.liveColumnMoveCanCarry(from: sourceContext, to: targetContext))
+    }
 }

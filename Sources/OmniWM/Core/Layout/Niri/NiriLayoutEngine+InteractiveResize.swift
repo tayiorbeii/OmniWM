@@ -262,14 +262,17 @@ extension NiriLayoutEngine {
         )
 
         let context = ResizeUpdateContext(resize: resize, delta: delta, monitorFrame: monitorFrame, gaps: gaps)
+        let resizesColumn = !isAccordion(in: resize.workspaceId)
         switch resize.orientation {
         case .horizontal:
-            let widthChanged = resizeHorizontalColumn(column, context: context, viewportState: viewportState)
+            let widthChanged = resizesColumn
+                && resizeHorizontalColumn(column, context: context, viewportState: viewportState)
             let heightChanged = resizeHorizontalWindow(windowNode, column: column, context: context)
             return widthChanged || heightChanged
         case .vertical:
             let widthChanged = resizeVerticalWindow(windowNode, column: column, context: context)
-            let heightChanged = resizeVerticalColumn(column, context: context, viewportState: viewportState)
+            let heightChanged = resizesColumn
+                && resizeVerticalColumn(column, context: context, viewportState: viewportState)
             return widthChanged || heightChanged
         }
     }
