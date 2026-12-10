@@ -364,8 +364,9 @@ extension NiriLayoutEngine {
         viewFrame: CGRect? = nil,
         scale: CGFloat = 2
     ) -> NiriWindow? {
-        let (projectedColumns, context) = viewportProjection(context: context, state: &state)
+        let ((projectedColumns, context), rebase) = rebasedViewportProjection(context: context, state: &state)
         guard !projectedColumns.isEmpty else { return nil }
+        let (currentOffset, projectedOffset) = (currentOffset + rebase, projectedOffset + rebase)
 
         return withProjectedPrimarySpans(
             projectedColumns,

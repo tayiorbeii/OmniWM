@@ -127,4 +127,72 @@ extension NiriPinnedCanvasTests {
         XCTAssertTrue(fixture.engine.columns(in: fixture.workspaceId).first === pinned)
         XCTAssertNil(fixture.engine.pinnedCanvasIntent(in: fixture.workspaceId))
     }
+
+    func testReleasingAGestureOnAPinnedAnchorKeepsTheCanvasInPlace() throws {
+        var fixture = makeFixture(count: 4)
+        XCTAssertTrue(fixture.pin(0))
+        fixture.show(2)
+        let settled = fixture.layout().frames
+        fixture.state.activeColumnIndex = 0
+        fixture.state.rebaseOffset(
+            by: fixture.column(0).cachedWidth + fixture.gap + fixture.column(1).cachedWidth
+                + fixture.gap
+        )
+        let offset = Double(fixture.state.viewOffset)
+
+        _ = fixture.engine.endProjectedGesture(
+            state: &fixture.state, context: fixture.context,
+            currentOffset: offset, projectedOffset: offset
+        )
+
+        let frames = fixture.layout().frames
+        for token in fixture.tokens.dropFirst() {
+            XCTAssertEqual(
+                try XCTUnwrap(frames[token]).minX,
+                try XCTUnwrap(settled[token]).minX,
+                accuracy: 1,
+                "\(token)"
+            )
+        }
+    }
+
+    func testClickFocusingThePinnedColumnKeepsTheCanvasAnchor() throws {
+        let screen = CGRect(x: 0, y: 0, width: 1_600, height: 900)
+        let controller = WindowAdmissionTestSupport.controller(prefix: "NiriPinnedCanvasAnchorTests")
+        let manager = controller.workspaceManager
+        manager.applyMonitorConfigurationChange([
+            Monitor(
+                id: .init(displayId: 1), displayId: 1, frame: screen, visibleFrame: screen,
+                hasNotch: false, name: "Pinned"
+            )
+        ])
+        let workspaceId = try XCTUnwrap(WindowAdmissionTestSupport.workspace(
+            named: "72", layoutType: .niri, controller: controller
+        ))
+        _ = manager.focusWorkspace(named: "72")
+        let tokens = (1 ... 4).map { WindowToken(pid: 890_722, windowId: 722_000 + $0) }
+        for token in tokens {
+            _ = WindowAdmissionTestSupport.track(token, in: workspaceId, controller: controller)
+        }
+        let engine = NiriLayoutEngine()
+        controller.niriEngine = engine
+        let windows = manager.withEngineMutationScope {
+            tokens.map { engine.addWindow(token: $0, to: workspaceId, afterSelection: nil) }
+        }
+        manager.withNiriViewportState(for: workspaceId) { $0.selectedNodeId = windows[0].id }
+        controller.niriLayoutHandler.pinFocusedColumn()
+        var state = manager.niriViewportState(for: workspaceId)
+        state.activeColumnIndex = 3
+        state.selectedNodeId = windows[3].id
+
+        controller.niriLayoutHandler.activateNode(
+            windows[0], in: workspaceId, state: &state,
+            options: .init(
+                ensureVisible: false, layoutRefresh: false, axFocus: false, clickFocusWithoutScrolling: true
+            )
+        )
+
+        XCTAssertEqual(state.selectedNodeId, windows[0].id)
+        XCTAssertEqual(state.activeColumnIndex, 3)
+    }
 }

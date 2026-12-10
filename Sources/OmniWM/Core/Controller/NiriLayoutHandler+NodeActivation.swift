@@ -118,7 +118,9 @@ extension NiriLayoutHandler {
         state: inout ViewportState
     ) {
         guard let controller, let engine = controller.niriEngine else { return }
-        guard let column = engine.column(of: node) else { return }
+        guard let column = engine.column(of: node),
+              column !== engine.pinnedCanvasPrimaryColumn(in: workspaceId)
+        else { return }
         let columns = engine.columns(in: workspaceId)
         guard let targetIndex = columns.firstIndex(where: { $0 === column }) else { return }
         let currentIndex = min(max(state.activeColumnIndex, 0), columns.count - 1)

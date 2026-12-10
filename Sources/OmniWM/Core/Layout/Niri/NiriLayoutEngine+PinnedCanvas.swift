@@ -86,6 +86,15 @@ extension NiriLayoutEngine {
         return (lanes.canvas, canvasContext)
     }
 
+    func rebasedViewportProjection(
+        context: NiriInteractionContext,
+        state: inout ViewportState
+    ) -> (projection: (columns: [NiriProjectedColumn], context: NiriInteractionContext), rebase: Double) {
+        let offsetBefore = state.viewOffset
+        let projection = viewportProjection(context: context, state: &state)
+        return (projection, Double(state.viewOffset - offsetBefore))
+    }
+
     func normalizePinnedCanvasAnchor(
         _ state: inout ViewportState,
         lanes: NiriPinnedCanvasLanes,
