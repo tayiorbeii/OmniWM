@@ -121,6 +121,34 @@ Failures are typed: `unknown_group`, `invalid_group_name`, `invalid_group` (the 
 
 ---
 
+## Layout Recipes
+
+Layout recipes are defined in [`layoutRecipes`](/config/settings-reference/#layoutrecipes). Each recipe names a saved window group and either gathers its members into one Niri column or summons them to the current workspace.
+
+| Action | Description |
+|--------|-------------|
+| `window recipe list [--json]` | List recipes with their group, action, options, focus target, and definition issues |
+| `window recipe apply <name>` | Resolve the recipe's group now, then gather or summon its windows and run the recipe's column and focus steps |
+
+`apply` runs in order, and nothing changes until the first step:
+
+1. Resolve the saved group in one snapshot. A `no-match` or `incomplete` result is refused (`group_no_match` or `group_incomplete`), with every member, unresolved and stale window listed.
+2. For `focus = "mark"`, look up the mark. It must exist and be on a member, or the recipe is refused with `focus_unresolved`.
+3. Run the action. `gatherColumn` passes the members, in group order, to [`window gather`](#window-gather) with reach `workspace` for an `activeWorkspace` group or `all` for an `allWorkspaces` group. Gather revalidates every window, so a window that closed or became ineligible after resolution refuses the whole recipe before anything changes. `summon` checks every member first, then moves the members on other workspaces with summon right, each to the right of the previous one, starting next to the focused window. Members already on the current workspace stay where they are.
+4. Run the column width, full span, and tabbed steps on the gathered column, then the focus step. A step whose target already holds reports `unchanged`. Each step runs on its own after the gather, so if one fails, the gather or summon has already happened. The response then names the failed step, and the remaining steps are `skipped`.
+
+The result has the `outcome` (`applied`, `unchanged`, `partial`, or `refused`), a `reason` when it did not fully apply, the group status, the target workspace, a status for each window by session-scoped ID (`moved`, `unchanged`, `refused` with the gather reason, `unresolved`, `stale`, `blocked`, `failed`, or `skipped`), and the status of each step.
+
+Failures are typed: `unknown_recipe`, `invalid_recipe_name`, `invalid_recipe` (the definition and its issues are included), `group_no_match`, `group_incomplete`, `group_scope_unavailable`, `focus_unresolved`, `no_focused_window` for a summon with no focused window on the current workspace, the gather codes (`stale_window_id`, `ineligible_window`, `unsupported_layout`, `does_not_fit`, `workspace_state_conflict`, `not_found`), and `recipe_step_failed` for a partial apply. A recipe that was already applied returns `no_change` with `status: "ignored"`.
+
+```bash
+omniwmctl window recipe list
+omniwmctl window recipe apply Research
+omniwmctl window recipe apply "Bring browsers" --json
+```
+
+---
+
 ## Workspace Actions
 
 ```

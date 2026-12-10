@@ -82,7 +82,12 @@ enum CLICompletionCatalog {
     }
 
     static var windowActionNames: [String] {
-        sortedUnique(IPCAutomationManifest.windowActionDescriptors.map(\.name.rawValue) + ["mark", "gather", "group"])
+        sortedUnique(IPCAutomationManifest.windowActionDescriptors.map(\.name.rawValue) + [
+            "mark",
+            "gather",
+            "group",
+            "recipe"
+        ])
     }
 
     static var windowGatherReachFlag: String {
@@ -103,6 +108,10 @@ enum CLICompletionCatalog {
 
     static var windowGroupActionNames: [String] {
         IPCAutomationManifest.windowGroupActionDescriptors.map(\.name.rawValue)
+    }
+
+    static var windowRecipeActionNames: [String] {
+        IPCAutomationManifest.windowRecipeActionDescriptors.map(\.name.rawValue)
     }
 
     static var shellActionNames: [String] {

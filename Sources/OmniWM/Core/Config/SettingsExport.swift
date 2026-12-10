@@ -70,6 +70,7 @@ struct SettingsExport: Equatable {
     var tabRailAppIcons: Bool
     var shellPermissions = ShellPermissionDecisions()
     var savedWindowGroups: [SavedWindowGroup] = []
+    var layoutRecipes: [SavedLayoutRecipe] = []
 
     struct Island: Codable, Equatable {
         var enabled: Bool

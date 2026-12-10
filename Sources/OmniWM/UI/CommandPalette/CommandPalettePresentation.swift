@@ -25,6 +25,7 @@ enum CommandPalettePresentation {
         case .applications: "Search apps and saved entries..."
         case .files: "Search files..."
         case .groups: "Search saved window groups..."
+        case .recipes: "Search layout recipes..."
         }
     }
 
@@ -92,6 +93,7 @@ extension CommandPaletteMode {
         case .applications: "Launcher"
         case .files: "Files"
         case .groups: "Groups"
+        case .recipes: "Recipes"
         }
     }
 }

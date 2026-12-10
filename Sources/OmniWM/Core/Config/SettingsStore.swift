@@ -104,6 +104,10 @@ final class SettingsStore {
         didSet { scheduleSave() }
     }
 
+    var layoutRecipes = SettingsStore.defaultExport.layoutRecipes {
+        didSet { scheduleSave() }
+    }
+
     @discardableResult
     func setScriptAppRules(_ rules: [AppRule]) -> Bool {
         ruleSet.setScriptRules(rules, configured: appRules)
@@ -480,6 +484,7 @@ extension SettingsStore {
 
         appRules = export.appRules
         savedWindowGroups = export.savedWindowGroups
+        layoutRecipes = export.layoutRecipes
         monitors.orientationOverrides = export.monitorOrientationSettings
         niri.monitorOverrides = export.monitorNiriSettings
 

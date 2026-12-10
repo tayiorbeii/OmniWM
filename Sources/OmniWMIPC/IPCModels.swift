@@ -23,6 +23,7 @@ public enum IPCRequestKind: String, Codable, Equatable, Sendable {
     case windowMark = "window-mark"
     case windowGather = "window-gather"
     case windowGroup = "window-group"
+    case windowRecipe = "window-recipe"
     case dwindle
     case shell
     case subscribe
@@ -40,6 +41,7 @@ public enum IPCResponseKind: String, Codable, Equatable, Sendable {
     case windowMark = "window-mark"
     case windowGather = "window-gather"
     case windowGroup = "window-group"
+    case windowRecipe = "window-recipe"
     case dwindle
     case shell
     case subscribe
@@ -69,6 +71,8 @@ public enum IPCResponseKind: String, Codable, Equatable, Sendable {
             self = .windowGather
         case .windowGroup:
             self = .windowGroup
+        case .windowRecipe:
+            self = .windowRecipe
         case .dwindle:
             self = .dwindle
         case .shell:
@@ -121,6 +125,13 @@ public enum IPCErrorCode: String, Codable, Equatable, Sendable, Error {
     case unknownGroup = "unknown_group"
     case invalidGroup = "invalid_group"
     case groupScopeUnavailable = "group_scope_unavailable"
+    case invalidRecipeName = "invalid_recipe_name"
+    case unknownRecipe = "unknown_recipe"
+    case invalidRecipe = "invalid_recipe"
+    case groupNoMatch = "group_no_match"
+    case groupIncomplete = "group_incomplete"
+    case focusUnresolved = "focus_unresolved"
+    case recipeStepFailed = "recipe_step_failed"
     case busy
     case internalError = "internal_error"
 }

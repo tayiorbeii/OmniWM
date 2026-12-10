@@ -49,7 +49,8 @@ extension SettingsStore {
             appTheming: appTheming.export(),
             tabRailAppIcons: tabRailAppIcons,
             shellPermissions: shellPermissions.export(),
-            savedWindowGroups: savedWindowGroups
+            savedWindowGroups: savedWindowGroups,
+            layoutRecipes: layoutRecipes
         )
         workspaces.exportBehavior(into: &export)
         return export

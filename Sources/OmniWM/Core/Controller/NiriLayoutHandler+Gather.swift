@@ -142,7 +142,7 @@ extension NiriLayoutHandler {
         }
     }
 
-    private func gatherStateIssue(for entry: WindowState, manager: WorkspaceManager) -> NiriGatherWindowIssue? {
+    func gatherStateIssue(for entry: WindowState, manager: WorkspaceManager) -> NiriGatherWindowIssue? {
         if manager.scratchpadIndex(for: entry.token) != nil || entry.hiddenState?.isScratchpad == true {
             return .scratchpad
         }

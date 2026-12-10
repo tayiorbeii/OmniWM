@@ -9,7 +9,7 @@ Open the palette with `Control + Option + Space` (configurable with the other [k
 
 ## Modes
 
-The palette has seven modes with these default shortcuts.
+The palette has eight modes with these default shortcuts.
 
 - **Windows** — `Cmd + 1`
 - **Menu** — `Cmd + 2`
@@ -18,6 +18,7 @@ The palette has seven modes with these default shortcuts.
 - **Launcher** — `Cmd + 5`
 - **Files** — `Cmd + 6`
 - **Groups** — `Cmd + 7`
+- **Recipes** — `Cmd + 8`
 
 `Tab` and `Shift + Tab` cycle through the available modes by default. The mode shortcuts also accept the corresponding keypad digits.
 
@@ -93,6 +94,12 @@ Typed app/file searches use the available macOS Spotlight ranking integration. W
 Groups mode lists the [saved window groups](/config/settings-reference/#savedwindowgroups) defined in `settings.luau`, including invalid definitions, which carry an **Invalid definition** badge. Each row shows the group's scope and clause counts. Type to filter by group name. Groups mode has no mode action or IPC palette mode and is not part of unified search; reach it with `Cmd + 7` or `Tab` from another mode.
 
 Press `Enter` or click a group to resolve it against the managed windows that exist now. The group expands to show its inclusion and exclusion matchers, any definition issues, a status line, and the matching windows in order with their app, title, workspace, and an **App hidden** badge for windows of hidden apps. The status explains a result that is not a plain match: no matching windows, an incomplete result that lists the windows and facts that could not be read, an invalid definition, or no focused monitor for an active-workspace group. Groups mode is read-only: resolving never focuses, reveals, moves, or marks a window, and the palette stays open. Press `Enter` again to resolve the group again. The same results are available from [`omniwmctl window group resolve`](/reference/cli/actions/#saved-window-groups).
+
+## Layout recipes
+
+Recipes mode lists the [layout recipes](/config/settings-reference/#layoutrecipes) defined in `settings.luau`, including invalid definitions, which carry an **Invalid definition** badge. Each row shows the recipe's group and a summary of its action and options. Type to filter by recipe or group name. Like Groups, Recipes mode has no mode action or IPC palette mode and is not part of unified search; reach it with `Cmd + 8` or `Tab` from another mode.
+
+Press `Enter` or click a recipe to apply it. This uses the same path as [`omniwmctl window recipe apply`](/reference/cli/actions/#layout-recipes). When the recipe applies, or was already applied, the palette closes. When it is refused, partly applied, or has an invalid definition, the palette stays open and the recipe expands to show the outcome, any definition issues, the status of each step, and the status of each window. Press `Enter` again to retry.
 
 ## How search ranks results
 

@@ -4,6 +4,37 @@
 import Foundation
 
 extension IPCJSONWriter {
+    mutating func value(_ value: borrowing IPCCaptureActionName) throws {
+        try self.value(value.rawValue)
+    }
+
+    mutating func value(_ value: borrowing IPCCaptureActionDescriptor) throws {
+        begin(123)
+        var first = true
+        self.key("arguments", &first)
+        try self.value(value.arguments)
+        self.key("name", &first)
+        try self.value(value.name)
+        self.key("path", &first)
+        try self.value(value.path)
+        self.key("summary", &first)
+        try self.value(value.summary)
+        end(125)
+    }
+
+    mutating func value(_ value: borrowing [IPCCaptureActionDescriptor]) throws {
+        begin(91)
+        var first = true
+        let span = value.span
+        var index = 0
+        while index < span.count {
+            item(&first)
+            try self.value(span[index])
+            index += 1
+        }
+        end(93)
+    }
+
     mutating func value(_ value: borrowing IPCCapabilitiesQueryResult) throws {
         begin(123)
         var first = true
@@ -39,6 +70,8 @@ extension IPCJSONWriter {
         try self.value(value.windowIdScope)
         self.key("windowMarkActions", &first)
         try self.value(value.windowMarkActions)
+        self.key("windowRecipeActions", &first)
+        try self.value(value.windowRecipeActions)
         self.key("workspaceActions", &first)
         try self.value(value.workspaceActions)
         end(125)
@@ -202,64 +235,5 @@ extension IPCJSONWriter {
         self.key("groups", &first)
         try self.value(value.groups)
         end(125)
-    }
-
-    mutating func value(_ value: borrowing IPCWindowGroupMatcher) throws {
-        begin(123)
-        var first = true
-        if let fieldValue = value.appNameSubstring {
-            self.key("appNameSubstring", &first)
-            try self.value(fieldValue)
-        }
-        if let fieldValue = value.axRole {
-            self.key("axRole", &first)
-            try self.value(fieldValue)
-        }
-        if let fieldValue = value.axSubrole {
-            self.key("axSubrole", &first)
-            try self.value(fieldValue)
-        }
-        self.key("bundleId", &first)
-        try self.value(value.bundleId)
-        if let fieldValue = value.titleRegex {
-            self.key("titleRegex", &first)
-            try self.value(fieldValue)
-        }
-        if let fieldValue = value.titleSubstring {
-            self.key("titleSubstring", &first)
-            try self.value(fieldValue)
-        }
-        end(125)
-    }
-
-    mutating func value(_ value: borrowing [IPCWindowGroupMatcher]) throws {
-        begin(91)
-        var first = true
-        let span = value.span
-        var index = 0
-        while index < span.count {
-            item(&first)
-            try self.value(span[index])
-            index += 1
-        }
-        end(93)
-    }
-
-    mutating func value(_ value: borrowing IPCWindowGroupClauseKind) throws {
-        try self.value(value.rawValue)
-    }
-
-    mutating func value(_ value: borrowing IPCWindowGroupClauseRef) throws {
-        begin(123)
-        var first = true
-        self.key("index", &first)
-        try self.value(value.index)
-        self.key("kind", &first)
-        try self.value(value.kind)
-        end(125)
-    }
-
-    mutating func value(_ value: borrowing IPCWindowGroupIssueCode) throws {
-        try self.value(value.rawValue)
     }
 }

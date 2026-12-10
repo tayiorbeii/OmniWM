@@ -14,6 +14,7 @@ extension CommandPaletteController {
         case .applications: "app.fill"
         case .files: "folder"
         case .groups: "square.stack.3d.up"
+        case .recipes: "rectangle.3.group"
         }
     }
 
@@ -43,6 +44,10 @@ extension CommandPaletteController {
             return searchText.isEmpty
                 ? "No saved window groups. Add them to savedWindowGroups in settings.luau."
                 : "No saved window groups found"
+        case .recipes:
+            return searchText.isEmpty
+                ? "No layout recipes. Add them to layoutRecipes in settings.luau."
+                : "No layout recipes found"
         }
     }
 
@@ -127,6 +132,8 @@ extension CommandPaletteController {
             launcherRows(into: &data, size: size)
         case .groups:
             groupRows(into: &data, limit: Float(size.height))
+        case .recipes:
+            recipeRows(into: &data, limit: Float(size.height))
         }
     }
 
@@ -441,6 +448,7 @@ extension CommandPaletteMode {
         case .applications: "square.grid.3x3"
         case .files: "folder"
         case .groups: "square.stack.3d.up"
+        case .recipes: "rectangle.3.group"
         }
     }
 }
