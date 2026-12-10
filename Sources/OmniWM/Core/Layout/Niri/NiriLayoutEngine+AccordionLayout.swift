@@ -26,7 +26,11 @@ extension NiriLayoutEngine {
               let window = findNode(for: token, in: workspaceId),
               let column = column(of: window)
         else { return [] }
-        return column.windowNodes.map(\.token).filter { $0 != token } + [token]
+        let all = columns(in: workspaceId)
+        guard let active = all.firstIndex(where: { $0 === column }) else { return [] }
+        let lowerColumns = Self.accordionStackOrder(count: all.count, activeIndex: active).dropFirst().reversed()
+        return lowerColumns.flatMap { all[$0].windowNodes.map(\.token) }
+            + column.windowNodes.map(\.token).filter { $0 != token } + [token]
     }
 
     func layoutIfAccordion(
@@ -46,11 +50,7 @@ extension NiriLayoutEngine {
         context: NiriCalculationContext,
         result: inout LayoutResult
     ) {
-        let activeIndex = projectedActiveColumnIndex(
-            state: selection.state,
-            columns: columns,
-            in: selection.workspaceId
-        )
+        let activeIndex = accordionActiveIndex(columns, selection: selection)
         states[selection.workspaceId]?.accordionActiveColumnId = columns[activeIndex].column.id
         let base = accordionBaseRect(context: context)
         let axis = renderStyle.accordionAxis
@@ -75,6 +75,10 @@ extension NiriLayoutEngine {
                 context: containerContext,
                 result: &result.frames
             )
+            if context.recordsPresentationGeometry {
+                projectedColumn.column.edgeHiddenFrame = nil
+                projectedColumn.column.isParked = false
+            }
             parkInactiveTabs(
                 of: projectedColumn,
                 visibleRect: rect,
@@ -91,9 +95,22 @@ extension NiriLayoutEngine {
               let activeId = states[workspaceId]?.accordionActiveColumnId,
               let active = all.firstIndex(where: { $0.id == activeId })
         else { return all }
-        return all.indices
-            .sorted { (abs($0 - active), $0) < (abs($1 - active), $1) }
-            .map { all[$0] }
+        return Self.accordionStackOrder(count: all.count, activeIndex: active).map { all[$0] }
+    }
+
+    private static func accordionStackOrder(count: Int, activeIndex: Int) -> [Int] {
+        (0 ..< count).sorted { (abs($0 - activeIndex), $0) < (abs($1 - activeIndex), $1) }
+    }
+
+    private func accordionActiveIndex(_ columns: [NiriProjectedColumn], selection: NiriViewportSelection) -> Int {
+        if let selectedId = selection.state.selectedNodeId,
+           let selected = findNode(by: selectedId, in: selection.workspaceId) as? NiriWindow,
+           let selectedColumn = column(of: selected),
+           let index = columns.firstIndex(where: { $0.column === selectedColumn })
+        {
+            return index
+        }
+        return projectedActiveColumnIndex(state: selection.state, columns: columns, in: selection.workspaceId)
     }
 
     private func accordionBaseRect(context: NiriCalculationContext) -> CGRect {

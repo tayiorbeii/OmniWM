@@ -207,7 +207,12 @@ final class WorkspaceAccordionCommandTests: XCTestCase {
         XCTAssertEqual(controller.commandHandler.performCommand(.workspace(.toggleAccordion)), .executed)
 
         XCTAssertTrue(controller.shouldRaiseManagedFocus(.focusFollowsMouse, entry: entry))
-        XCTAssertEqual(controller.accordionFocusRaiseOrder(for: entry), [window.token])
+        let raiseOrder = controller.accordionFocusRaiseOrder(for: entry)
+        XCTAssertEqual(raiseOrder.last, window.token)
+        XCTAssertEqual(
+            Set(raiseOrder),
+            Set(fixture.engine.columns(in: fixture.workspaceId).flatMap { $0.windowNodes.map(\.token) })
+        )
     }
 
     func testToggleAccordionIgnoresDwindleWorkspace() throws {

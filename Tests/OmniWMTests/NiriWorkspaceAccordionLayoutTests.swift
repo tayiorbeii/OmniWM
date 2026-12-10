@@ -230,12 +230,46 @@ final class NiriWorkspaceAccordionLayoutTests: XCTestCase {
         let fixture = try makeWorkspace([3, 1])
         let tokens = fixture.columns[0].windowNodes.map(\.token)
 
+        let neighbor = try XCTUnwrap(fixture.columns[1].windowNodes.first?.token)
+
         XCTAssertEqual(
             fixture.engine.accordionRaiseOrder(for: tokens[1], in: fixture.workspace),
-            [tokens[0], tokens[2], tokens[1]]
+            [neighbor, tokens[0], tokens[2], tokens[1]]
         )
 
         fixture.engine.setAccordion(false, in: fixture.workspace)
         XCTAssertEqual(fixture.engine.accordionRaiseOrder(for: tokens[1], in: fixture.workspace), [])
+    }
+
+    func testFocusRaiseOrderStacksColumnsInHitTestOrder() throws {
+        let fixture = try makeWorkspace([1, 1, 1, 1])
+        _ = layout(fixture, active: 2)
+        let tokens = fixture.columns.map { $0.windowNodes[0].token }
+        let raiseOrder = fixture.engine.accordionRaiseOrder(for: tokens[2], in: fixture.workspace)
+        let hitOrder = fixture.engine.hitTestColumns(in: fixture.workspace).map { $0.windowNodes[0].token }
+
+        XCTAssertEqual(raiseOrder, [tokens[0], tokens[3], tokens[1], tokens[2]])
+        XCTAssertEqual(raiseOrder, Array(hitOrder.reversed()))
+    }
+
+    func testSelectedWindowColumnIsActiveWhenViewportAnchorLags() throws {
+        let fixture = try makeWorkspace([1, 1, 1])
+        var state = ViewportState()
+        state.activeColumnIndex = 0
+        state.selectedNodeId = fixture.columns[2].windowNodes[0].id
+        _ = fixture.engine.calculateLayoutWithVisibility(
+            state: state,
+            workspaceId: fixture.workspace,
+            monitorFrame: screen,
+            screenFrame: screen,
+            gaps: (horizontal: 0, vertical: 0),
+            orientation: .horizontal
+        )
+
+        XCTAssertEqual(fixture.engine.states[fixture.workspace]?.accordionActiveColumnId, fixture.columns[2].id)
+        XCTAssertTrue(
+            fixture.engine.hitTestTiled(point: CGPoint(x: 600, y: 400), in: fixture.workspace)
+                === fixture.columns[2].windowNodes[0]
+        )
     }
 }

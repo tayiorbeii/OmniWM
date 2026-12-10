@@ -10,6 +10,8 @@ extension NiriLayoutHandler {
         engine.setAccordion(enabled, in: workspaceId)
         if wasEnabled, !enabled {
             revealActiveColumn(in: workspaceId)
+        } else if !wasEnabled, enabled {
+            controller?.raiseAccordionStack(in: workspaceId)
         }
     }
 
