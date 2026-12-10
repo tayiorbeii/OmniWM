@@ -13,8 +13,8 @@ final class CommandPaletteGroupTests: XCTestCase {
     private let browserTwo = WindowToken(pid: 95_001, windowId: 95_102)
     private let editor = WindowToken(pid: 95_002, windowId: 95_103)
 
-    func testGroupsModeIsTheLastPaletteMode() {
-        XCTAssertEqual(CommandPaletteMode.allCases.last, .groups)
+    func testGroupsModeFollowsFilesInThePaletteModes() {
+        XCTAssertEqual(CommandPaletteMode.allCases.suffix(3), [.files, .groups, .recipes])
         XCTAssertEqual(CommandPalettePresentation.searchPlaceholder(for: .groups), "Search saved window groups...")
         XCTAssertEqual(CommandPaletteSelectionID.group(0).mode, .groups)
     }

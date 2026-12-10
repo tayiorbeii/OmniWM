@@ -43,6 +43,8 @@ extension CommandPaletteController {
                 actionFeedbackText = windowSelectionFeedback(for: trigger, selectedItemID: previousSelectionID)
             case .groups:
                 resolveSelectedGroup()
+            case .recipes:
+                applySelectedRecipe()
             default:
                 break
             }

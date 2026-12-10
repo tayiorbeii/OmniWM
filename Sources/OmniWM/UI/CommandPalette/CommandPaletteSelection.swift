@@ -147,7 +147,8 @@ extension CommandPaletteController {
             return resolvedLauncherSelectionAction(for: trigger)
         case .files:
             return resolvedLauncherSelectionAction(for: trigger)
-        case .groups:
+        case .groups,
+             .recipes:
             return nil
         }
     }
@@ -175,6 +176,7 @@ extension CommandPaletteController {
             return fileResult(sectionID, id).flatMap { fileAction($0, trigger: trigger) }
         case .executable?,
              .group?,
+             .recipe?,
              .showAll?,
              nil:
             return nil
@@ -335,6 +337,8 @@ extension CommandPaletteController {
             }
         case .groups:
             return filteredGroupItems.map { .group($0.id) }
+        case .recipes:
+            return filteredRecipeItems.map { .recipe($0.id) }
         }
     }
 

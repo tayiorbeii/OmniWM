@@ -83,6 +83,26 @@ struct CommandPaletteGroupWindow: Identifiable {
     let unresolvedClauses: [SavedWindowGroupUnresolvedClause]
 }
 
+struct CommandPaletteRecipeItem: Identifiable {
+    let id: Int
+    let recipe: SavedLayoutRecipe
+    let issues: [SavedLayoutRecipeDefinitionIssue]
+}
+
+struct CommandPaletteRecipeWindow: Identifiable {
+    let id: WindowToken
+    let appName: String
+    let bundleIdentifier: String?
+    let title: String?
+    let status: LayoutRecipeWindowStatus
+}
+
+struct CommandPaletteRecipeResult {
+    let itemID: Int
+    let outcome: Result<LayoutRecipeApplication, LayoutRecipeFailure>
+    let windows: [CommandPaletteRecipeWindow]
+}
+
 struct CommandPaletteGroupResolution {
     let itemID: Int
     let outcome: Result<SavedWindowGroupResolution, SavedWindowGroupQueryFailure>
@@ -100,6 +120,7 @@ enum CommandPaletteSelectionID: Hashable {
     case executable(String)
     case file(LauncherSectionID, String)
     case group(Int)
+    case recipe(Int)
     case showAll(CommandPaletteMode)
 }
 
@@ -115,6 +136,7 @@ extension CommandPaletteSelectionID {
              .executable: .applications
         case .file: .files
         case .group: .groups
+        case .recipe: .recipes
         case .showAll: nil
         }
     }
