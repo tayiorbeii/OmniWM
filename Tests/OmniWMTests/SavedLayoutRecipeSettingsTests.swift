@@ -34,6 +34,30 @@ final class SavedLayoutRecipeSettingsTests: XCTestCase {
         XCTAssertEqual(try SettingsLuauFixture.decode(Data("return {}".utf8)).layoutRecipes, [])
     }
 
+    @MainActor
+    func testNonfiniteWidthsAreRejectedWhenLoadingOrImportingSettings() throws {
+        for width in ["math.huge", "0 / 0"] {
+            XCTAssertThrowsError(try SettingsLuauFixture.decode(recipesSource(
+                "{ name = \"Huge\", group = \"Browsers\", action = \"gatherColumn\", columnWidth = \(width) }"
+            ))) { XCTAssertTrue($0 is SettingsLuauError, "\($0)") }
+        }
+        for width in ["inf", "nan"] {
+            let toml = """
+            schemaVersion = 5
+
+            [[layoutRecipes]]
+            name = "Huge"
+            group = "Browsers"
+            action = "gatherColumn"
+            columnWidth = \(width)
+            """
+            guard let result = try? SettingsTOMLImport.convert(Data(toml.utf8), monitorProvider: { [] }),
+                  let recipes = try? SettingsLuauFixture.decode(result.source).layoutRecipes
+            else { continue }
+            XCTAssertTrue(recipes.allSatisfy { $0.columnWidth?.isFinite ?? true }, "\(recipes)")
+        }
+    }
+
     func testRecipesRoundTripThroughLuau() throws {
         var export = SettingsExport.defaults()
         export.layoutRecipes = sampleRecipes

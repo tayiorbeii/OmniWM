@@ -151,7 +151,7 @@ extension IPCWindowRecipeDefinition {
             name: recipe.name,
             group: recipe.group,
             action: IPCWindowRecipeAction(recipe.action),
-            columnWidth: recipe.columnWidth,
+            columnWidth: recipe.columnWidth.flatMap { $0.isFinite ? $0 : nil },
             fullSpan: recipe.fullSpan,
             tabbed: recipe.tabbed,
             focus: IPCWindowRecipeFocus(recipe.focus),

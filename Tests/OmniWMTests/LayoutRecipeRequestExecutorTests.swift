@@ -32,6 +32,29 @@ final class LayoutRecipeRequestExecutorTests: XCTestCase {
         )
     }
 
+    func testNonfiniteWidthsStillEncodeAndReportTheirIssue() throws {
+        let fixture = try makeFixture()
+        fixture.controller.settings.layoutRecipes = [
+            SavedLayoutRecipe(name: "Huge", group: "Browsers", action: .gatherColumn, columnWidth: .infinity),
+            SavedLayoutRecipe(name: "NaN", group: "Browsers", action: .gatherColumn, columnWidth: .nan),
+            SavedLayoutRecipe(name: "Research", group: "Browsers", action: .gatherColumn, columnWidth: 0.5)
+        ]
+        let executor = executor(fixture)
+
+        let list = executor.response(for: .list, id: "list")
+        XCTAssertNoThrow(try IPCWire.encodeResponseLine(list))
+        guard case let .windowRecipes(payload)? = list.result?.payload else { return XCTFail("expected recipes") }
+        XCTAssertEqual(payload.recipes.map(\.columnWidth), [nil, nil, 0.5])
+        XCTAssertEqual(
+            payload.recipes.map(\.issues),
+            [[.init(code: .invalidColumnWidth)], [.init(code: .invalidColumnWidth)], []]
+        )
+
+        let apply = executor.response(for: .apply(name: "Huge"), id: "apply")
+        XCTAssertEqual(apply.code, .invalidRecipe)
+        XCTAssertNoThrow(try IPCWire.encodeResponseLine(apply))
+    }
+
     func testApplyReportsMovedWindowsStepsAndWorkspace() async throws {
         let fixture = try makeFixture()
         let active = fixture.workspace("1")
