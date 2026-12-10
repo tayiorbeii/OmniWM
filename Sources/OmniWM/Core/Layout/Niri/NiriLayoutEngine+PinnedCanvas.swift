@@ -337,6 +337,9 @@ extension NiriLayoutEngine {
             normalizePinnedCanvasAnchor(&state, lanes: lanes, gap: context.gaps)
         }
         workspace.pinnedCanvas = nil
+        if wasPinned, let selected = state.selectedNodeId.flatMap({ findNode(by: $0, in: context.workspaceId) }) {
+            ensureSelectionVisible(node: selected, context: context, state: &state)
+        }
         return wasPinned
     }
 

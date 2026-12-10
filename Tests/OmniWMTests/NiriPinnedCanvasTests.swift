@@ -268,6 +268,19 @@ final class NiriPinnedCanvasTests: XCTestCase {
         XCTAssertFalse(fixture.engine.unpinCanvas(context: fixture.context, state: &fixture.state))
     }
 
+    func testUnpinningRevealsTheFocusedPinnedColumn() throws {
+        var fixture = makeFixture(count: 5)
+        XCTAssertTrue(fixture.pin(0))
+        fixture.show(4)
+        fixture.state.selectedNodeId = fixture.window(0).id
+        XCTAssertTrue(fixture.engine.unpinCanvas(context: fixture.context, state: &fixture.state))
+        let result = fixture.layout()
+        XCTAssertNil(result.hiddenHandles[fixture.tokens[0]])
+        let frame = try XCTUnwrap(result.frames[fixture.tokens[0]])
+        XCTAssertGreaterThanOrEqual(frame.minX, fixture.frame.minX)
+        XCTAssertLessThanOrEqual(frame.maxX, fixture.frame.maxX)
+    }
+
     func testClosingThePrimaryFallsBackToTheNormalLayout() {
         var fixture = makeFixture()
         XCTAssertTrue(fixture.pin(1))
