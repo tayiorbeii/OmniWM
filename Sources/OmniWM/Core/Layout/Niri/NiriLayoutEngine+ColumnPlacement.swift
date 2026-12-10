@@ -343,18 +343,13 @@ extension NiriLayoutEngine {
             } else {
                 renderedContainerRect = visibilityRect
             }
-            if projectedColumn.column.isTabbed, projectedColumn.windows.count > 1 {
-                let parkEdge = layoutArea.hiddenEdge(
-                    for: visibilityRect,
-                    fallback: idx == 0 ? .minimum : .maximum,
-                    orientation: orientation
-                )
-                let activeWindow = projectedActiveWindow(in: projectedColumn)
-                let windowSpan = projectedColumn.windows.span
-                for index in windowSpan.indices where windowSpan[index] !== activeWindow {
-                    result.hiddenHandles[windowSpan[index].token] = parkEdge.encodedHideSide
-                }
-            }
+            parkInactiveTabs(
+                of: projectedColumn,
+                visibleRect: visibilityRect,
+                isFirst: idx == 0,
+                context: pass.context,
+                result: &result
+            )
         case let .hidden(hiddenEdge):
             let windowSpan = projectedColumn.windows.span
             for index in windowSpan.indices {
@@ -369,5 +364,25 @@ extension NiriLayoutEngine {
             )
         }
         return renderedContainerRect
+    }
+
+    func parkInactiveTabs(
+        of projectedColumn: NiriProjectedColumn,
+        visibleRect: CGRect,
+        isFirst: Bool,
+        context: NiriCalculationContext,
+        result: inout LayoutResult
+    ) {
+        guard projectedColumn.column.isTabbed, projectedColumn.windows.count > 1 else { return }
+        let parkEdge = context.area.hiddenEdge(
+            for: visibleRect,
+            fallback: isFirst ? .minimum : .maximum,
+            orientation: context.orientation
+        )
+        let activeWindow = projectedActiveWindow(in: projectedColumn)
+        let windowSpan = projectedColumn.windows.span
+        for index in windowSpan.indices where windowSpan[index] !== activeWindow {
+            result.hiddenHandles[windowSpan[index].token] = parkEdge.encodedHideSide
+        }
     }
 }

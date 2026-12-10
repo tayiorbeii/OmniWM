@@ -208,7 +208,9 @@ extension WMController {
             containerPrimarySpanPresets: settings.niri.containerPrimarySpanPresets,
             defaultContainerPrimarySpan: settings.niri.defaultContainerPrimarySpan,
             shrinkToFit: settings.niri.shrinkToFit,
-            edgePeekShare: edgePeekShare
+            edgePeekShare: edgePeekShare,
+            accordionPadding: settings.niri.accordionPadding,
+            accordionAxis: settings.niri.accordionAxis
         )
         applyNiriStripPolicies()
 

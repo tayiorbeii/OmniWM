@@ -128,6 +128,8 @@ private struct GlobalNiriSettingsSection: View {
                 controller.updateNiriConfig(centerFocusedColumn: newValue)
             }
 
+            NiriAccordionSettingsControls(settings: settings, controller: controller)
+
             Toggle("Always Center Single Column", isOn: Bindable(settings.niri).alwaysCenterSingleColumn)
                 .id("Always Center Single Column")
                 .settingsField(.niriAlwaysCenterSingleColumn)

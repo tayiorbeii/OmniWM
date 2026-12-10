@@ -15,6 +15,10 @@ extension NiriLayoutHandler {
         engine.centerFocusedColumn = centerFocusedColumn
         engine.alwaysCenterSingleColumn = alwaysCenterSingleColumn
         engine.renderStyle.tabIndicatorWidth = controller.tabRailStyle.reservedWidth
+        engine.updateAccordionStyle(
+            padding: CGFloat(controller.settings.niri.accordionPadding),
+            axis: controller.settings.niri.accordionAxis
+        )
         engine.animationClock = controller.animationClock
         engine.edgePicturesAvailable = ScreenCapturePermissionMonitor.shared.isGranted
         controller.niriEngine = engine
@@ -88,7 +92,9 @@ extension NiriLayoutHandler {
         containerPrimarySpanPresets: [Double]? = nil,
         defaultContainerPrimarySpan: Double?? = nil,
         shrinkToFit: Bool? = nil,
-        edgePeekShare: CGFloat?? = nil
+        edgePeekShare: CGFloat?? = nil,
+        accordionPadding: Double? = nil,
+        accordionAxis: AccordionAxis? = nil
     ) {
         guard let controller else { return }
         controller.workspaceManager.withEngineMutationScope {
@@ -103,6 +109,9 @@ extension NiriLayoutHandler {
                 defaultContainerPrimarySpan: defaultContainerPrimarySpan.map { $0.map { CGFloat($0) } },
                 shrinkToFit: shrinkToFit,
                 edgePeekShare: edgePeekShare
+            )
+            controller.niriEngine?.updateAccordionStyle(
+                padding: accordionPadding.map { CGFloat($0) }, axis: accordionAxis
             )
         }
         refreshResolvedMonitorSettings(rebalanceChangedSpans: defaultContainerPrimarySpan != nil)

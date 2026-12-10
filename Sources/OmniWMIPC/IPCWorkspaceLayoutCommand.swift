@@ -8,7 +8,8 @@ extension IPCWorkspaceLayoutCommand {
         switch self {
         case let .set(layout):
             try writer.encode(layout: layout)
-        case .toggle:
+        case .toggle,
+             .toggleAccordion:
             break
         }
     }

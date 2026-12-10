@@ -122,9 +122,7 @@ extension SettingsFileModel {
         routing = try container.decode(SettingsExport.Routing.self, forKey: .routing)
         monitors = try container.decodeIfPresent(Monitors.self, forKey: .monitors)
         gaps = try container.decode(SettingsExport.Gaps.self, forKey: .gaps)
-        niri = try container.decode(SettingsExport.Niri.self, forKey: .niri)
-        niri.edgeGaps = niri.edgeGaps ?? true
-        niri.moveWindowStacksIntoColumn = niri.moveWindowStacksIntoColumn ?? true
+        niri = try container.decode(SettingsExport.Niri.self, forKey: .niri).fillingOmittedFileDefaults()
         dwindle = try container.decode(SettingsExport.Dwindle.self, forKey: .dwindle)
         borders = try container.decode(SettingsExport.Borders.self, forKey: .borders)
         overview = try container.decode(SettingsExport.Overview.self, forKey: .overview)
@@ -325,5 +323,16 @@ extension SettingsFileModel {
         gestures.dwindleGroupDragAcrossDisplays = gestures.dwindleGroupDragAcrossDisplays ?? .group
         gestures.mouseResizeModifier = gestures.mouseResizeModifier ?? .off
         return gestures
+    }
+}
+
+extension SettingsExport.Niri {
+    fileprivate func fillingOmittedFileDefaults() -> Self {
+        var niri = self
+        niri.edgeGaps = edgeGaps ?? true
+        niri.moveWindowStacksIntoColumn = moveWindowStacksIntoColumn ?? true
+        niri.accordionPadding = accordionPadding ?? 30
+        niri.accordionAxis = accordionAxis ?? .horizontal
+        return niri
     }
 }

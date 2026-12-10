@@ -63,9 +63,10 @@ final class CommandHandler {
         }
 
         let compatibility = command.layoutCompatibility
+        let targetMonitor: Monitor.ID? = if case .workspace = command { source.originatingMonitor } else { nil }
         guard compatibility == .shared || Self.isLayoutCompatible(
             compatibility,
-            with: controller.commandHandler.currentLayoutType()
+            with: controller.commandHandler.currentLayoutType(on: targetMonitor)
         ) else {
             return .ignoredLayoutMismatch
         }
@@ -319,9 +320,9 @@ extension CommandHandler {
         }
     }
 
-    private func currentLayoutType() -> LayoutType {
+    private func currentLayoutType(on monitorId: Monitor.ID? = nil) -> LayoutType {
         guard let controller else { return .niri }
-        guard let ws = controller.activeWorkspace() else { return .niri }
+        guard let ws = activeWorkspaceForCommand(controller: controller, on: monitorId) else { return .niri }
         return controller.settings.workspaces.layoutType(for: ws.name)
     }
 

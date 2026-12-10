@@ -95,7 +95,9 @@ extension WMController {
         containerPrimarySpanPresets: [Double]? = nil,
         defaultContainerPrimarySpan: Double?? = nil,
         shrinkToFit: Bool? = nil,
-        edgePeekShare: CGFloat?? = nil
+        edgePeekShare: CGFloat?? = nil,
+        accordionPadding: Double? = nil,
+        accordionAxis: AccordionAxis? = nil
     ) {
         niriLayoutHandler.updateNiriConfig(
             visibleContainerCount: visibleContainerCount,
@@ -107,7 +109,9 @@ extension WMController {
             containerPrimarySpanPresets: containerPrimarySpanPresets,
             defaultContainerPrimarySpan: defaultContainerPrimarySpan,
             shrinkToFit: shrinkToFit,
-            edgePeekShare: edgePeekShare
+            edgePeekShare: edgePeekShare,
+            accordionPadding: accordionPadding,
+            accordionAxis: accordionAxis
         )
     }
 

@@ -342,7 +342,7 @@ extension SettingsSearchIndex {
             route: SettingsRoute(section: section),
             keywords: aliases(for: section)
         )
-    } + settings + styleSettings + advancedSettings + networkSettings
+    } + settings + niriAccordionSettings + styleSettings + advancedSettings + networkSettings
 
     private static func setting(
         _ title: String,
@@ -382,6 +382,11 @@ extension SettingsSearchIndex {
         setting("World Clock", section: .styles, itemID: "world-clock"),
         setting("Volume", section: .styles, itemID: "volume"),
         setting("Drawer", section: .styles, tab: "drawers")
+    ]
+
+    private static let niriAccordionSettings: [SettingsSearchEntry] = [
+        setting("Accordion Axis", section: .layouts, tab: "niri", anchor: "Accordion Axis"),
+        setting("Accordion Padding", section: .layouts, tab: "niri", anchor: "Accordion Padding")
     ]
 
     private static let advancedSettings: [SettingsSearchEntry] = [
