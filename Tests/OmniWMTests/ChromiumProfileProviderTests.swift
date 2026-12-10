@@ -34,6 +34,24 @@ final class ChromiumProfileProviderTests: XCTestCase {
         XCTAssertEqual(catalog.entries.map(catalog.windowTitleLabel(for:)), ["Alex (Person 1)", "Alex (Person 2)"])
     }
 
+    func testLocalNameMatchingTheAccountNameIgnoresOnlyASCIICase() {
+        let catalog = ChromiumProfileCatalog(entries: [
+            entry("Default", localName: "\u{E9}lodie", gaiaGivenName: "\u{C9}lodie"),
+            entry("Profile 1", localName: "\u{C9}lodie (\u{E9}lodie)"),
+            entry("Profile 2", localName: "alex", gaiaGivenName: "Alex")
+        ])
+
+        XCTAssertEqual(
+            catalog.entries.map(catalog.windowTitleLabel(for:)),
+            ["\u{C9}lodie (\u{E9}lodie)", "\u{C9}lodie (\u{E9}lodie)", "Alex"]
+        )
+        XCTAssertEqual(
+            fact("Inbox - Google Chrome - \u{C9}lodie (\u{E9}lodie)", catalog),
+            .known([profile("Default", "\u{E9}lodie"), profile("Profile 1", "\u{C9}lodie (\u{E9}lodie)")])
+        )
+        XCTAssertEqual(fact("Inbox - Google Chrome - \u{C9}lodie", catalog), .unavailable(.unrecognizedWindowTitle))
+    }
+
     func testEmailAndEnterpriseLabelsKeepWindowsOffProfilesWithACollidingName() throws {
         let catalog = try ChromiumProfileCatalog(localStateData: Data("""
         {"profile": {"info_cache": {

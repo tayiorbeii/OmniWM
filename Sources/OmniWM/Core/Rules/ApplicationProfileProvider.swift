@@ -125,13 +125,22 @@ struct ChromiumProfileCatalog: Equatable, Sendable {
     }
 
     private func shouldShowLocalName(of entry: Entry, besideGaiaName gaiaName: String) -> Bool {
-        if gaiaName.caseInsensitiveCompare(entry.localNameToDisplay) == .orderedSame { return false }
+        if Self.equalsIgnoringASCIICase(gaiaName, entry.localNameToDisplay) { return false }
         if !entry.isUsingDefaultName || !entry.enterpriseLabel.isEmpty { return true }
         return entries.contains { other in
             guard other.id != entry.id, other.gaiaNameToDisplay == gaiaName else { return false }
             return other.isUsingDefaultName
-                || other.gaiaNameToDisplay.caseInsensitiveCompare(other.localNameToDisplay) == .orderedSame
+                || Self.equalsIgnoringASCIICase(other.gaiaNameToDisplay, other.localNameToDisplay)
         }
+    }
+
+    private static func equalsIgnoringASCIICase(_ lhs: String, _ rhs: String) -> Bool {
+        lhs.utf16.count == rhs.utf16.count
+            && zip(lhs.utf16, rhs.utf16).allSatisfy { asciiLowercased($0) == asciiLowercased($1) }
+    }
+
+    private static func asciiLowercased(_ unit: UTF16.CodeUnit) -> UTF16.CodeUnit {
+        (0x41 ... 0x5A).contains(unit) ? unit + 0x20 : unit
     }
 }
 
