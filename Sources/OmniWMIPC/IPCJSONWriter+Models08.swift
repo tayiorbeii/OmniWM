@@ -4,6 +4,10 @@
 import Foundation
 
 extension IPCJSONWriter {
+    mutating func value(_ value: borrowing IPCWindowGroupIssueCode) throws {
+        try self.value(value.rawValue)
+    }
+
     mutating func value(_ value: borrowing IPCWindowGroupIssue) throws {
         begin(123)
         var first = true
@@ -48,6 +52,51 @@ extension IPCJSONWriter {
         try self.value(value.name)
         self.key("scope", &first)
         try self.value(value.scope)
+        end(125)
+    }
+
+    mutating func value(_ value: borrowing IPCWindowGroupProfile) throws {
+        begin(123)
+        var first = true
+        self.key("id", &first)
+        try self.value(value.id)
+        self.key("name", &first)
+        try self.value(value.name)
+        end(125)
+    }
+
+    mutating func value(_ value: borrowing [IPCWindowGroupProfile]) throws {
+        begin(91)
+        var first = true
+        let span = value.span
+        var index = 0
+        while index < span.count {
+            item(&first)
+            try self.value(span[index])
+            index += 1
+        }
+        end(93)
+    }
+
+    mutating func value(_ value: borrowing IPCWindowGroupProfileUnavailableReason) throws {
+        try self.value(value.rawValue)
+    }
+
+    mutating func value(_ value: borrowing IPCWindowGroupProfileStatus) throws {
+        try self.value(value.rawValue)
+    }
+
+    mutating func value(_ value: borrowing IPCWindowGroupProfileFact) throws {
+        begin(123)
+        var first = true
+        self.key("profiles", &first)
+        try self.value(value.profiles)
+        if let fieldValue = value.reason {
+            self.key("reason", &first)
+            try self.value(fieldValue)
+        }
+        self.key("status", &first)
+        try self.value(value.status)
         end(125)
     }
 
@@ -104,6 +153,10 @@ extension IPCJSONWriter {
         try self.value(value.isAppHidden)
         if let fieldValue = value.matchedClause {
             self.key("matchedClause", &first)
+            try self.value(fieldValue)
+        }
+        if let fieldValue = value.profile {
+            self.key("profile", &first)
             try self.value(fieldValue)
         }
         if let fieldValue = value.title {
@@ -201,61 +254,5 @@ extension IPCJSONWriter {
             index += 1
         }
         end(93)
-    }
-
-    mutating func value(_ value: borrowing IPCAXWriteMetrics) throws {
-        begin(123)
-        var first = true
-        self.key("byApp", &first)
-        try self.value(value.byApp)
-        self.key("count", &first)
-        try self.value(value.count)
-        self.key("failureCount", &first)
-        try self.value(value.failureCount)
-        self.key("maxMicroseconds", &first)
-        try self.value(value.maxMicroseconds)
-        self.key("meanMicroseconds", &first)
-        try self.value(value.meanMicroseconds)
-        self.key("totalMicroseconds", &first)
-        try self.value(value.totalMicroseconds)
-        end(125)
-    }
-
-    mutating func value(_ value: borrowing IPCDisplayTickMetrics) throws {
-        begin(123)
-        var first = true
-        self.key("completionPastTargetCount", &first)
-        try self.value(value.completionPastTargetCount)
-        self.key("longTimestampGapCount", &first)
-        try self.value(value.longTimestampGapCount)
-        self.key("maxIntervalMicroseconds", &first)
-        try self.value(value.maxIntervalMicroseconds)
-        self.key("maxWorkMicroseconds", &first)
-        try self.value(value.maxWorkMicroseconds)
-        self.key("meanWorkMicroseconds", &first)
-        try self.value(value.meanWorkMicroseconds)
-        self.key("minCompletionSlackMicroseconds", &first)
-        try self.value(value.minCompletionSlackMicroseconds)
-        self.key("minEntrySlackMicroseconds", &first)
-        try self.value(value.minEntrySlackMicroseconds)
-        self.key("tickCount", &first)
-        try self.value(value.tickCount)
-        self.key("timingAnomalyCount", &first)
-        try self.value(value.timingAnomalyCount)
-        self.key("timingAnomalyPercent", &first)
-        try self.value(value.timingAnomalyPercent)
-        self.key("workExceededNominalPeriodCount", &first)
-        try self.value(value.workExceededNominalPeriodCount)
-        end(125)
-    }
-
-    mutating func value(_ value: borrowing IPCLayoutBuildMetrics) throws {
-        begin(123)
-        var first = true
-        self.key("completedRelayoutCycles", &first)
-        try self.value(value.completedRelayoutCycles)
-        self.key("totalBuilds", &first)
-        try self.value(value.totalBuilds)
-        end(125)
     }
 }

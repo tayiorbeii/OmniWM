@@ -81,6 +81,7 @@ struct CommandPaletteGroupWindow: Identifiable {
     let workspaceName: String
     let isAppHidden: Bool
     let unresolvedClauses: [SavedWindowGroupUnresolvedClause]
+    var profile: SavedWindowGroupProfileFact?
 }
 
 struct CommandPaletteGroupResolution {

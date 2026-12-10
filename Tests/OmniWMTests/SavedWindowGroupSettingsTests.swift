@@ -117,6 +117,30 @@ final class SavedWindowGroupSettingsTests: XCTestCase {
         ])
     }
 
+    func testProfileCriteriaRoundTripThroughLuauEvenWithoutAProvider() throws {
+        let id = notesID.uuidString
+        let source = groupsSource(
+            #"{ id = "\#(id)", name = "Work", scope = "allWorkspaces", "#
+                + #"include = { { bundleId = "com.google.Chrome", profile = "Work" } }, "#
+                + #"exclude = { { bundleId = "com.example.browser", profile = "Home" } } }"#
+        )
+        let decoded = try SettingsLuauFixture.decode(source)
+        let expected = SavedWindowGroup(
+            id: notesID,
+            name: "Work",
+            scope: .allWorkspaces,
+            include: [SavedWindowGroupMatcher(bundleId: "com.google.Chrome", profile: "Work")],
+            exclude: [SavedWindowGroupMatcher(bundleId: "com.example.browser", profile: "Home")]
+        )
+        XCTAssertEqual(decoded.savedWindowGroups, [expected])
+
+        var export = SettingsExport.defaults()
+        export.savedWindowGroups = [expected]
+        let text = try String(decoding: SettingsLuauDocument.initialSource(export), as: UTF8.self)
+        XCTAssertTrue(text.contains(#"profile = "Work""#), text)
+        XCTAssertEqual(try SettingsLuauFixture.decode(Data(text.utf8)).savedWindowGroups, [expected])
+    }
+
     func testSemanticallyInvalidDefinitionsLoadAsAuthoredWithoutRejectingTheFile() throws {
         var export = SettingsExport.defaults()
         export.savedWindowGroups = [

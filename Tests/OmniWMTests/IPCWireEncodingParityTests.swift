@@ -169,7 +169,7 @@ final class IPCWireEncodingParityTests: XCTestCase {
 
     func testAllResponseAndEventModelsMatchReference() throws {
         let messages = try fixtures().filter { $0.kind != "request" }
-        XCTAssertEqual(messages.count, 270)
+        XCTAssertEqual(messages.count, 272)
         for fixture in messages {
             for pretty in [false, true] {
                 if fixture.kind == "event" {

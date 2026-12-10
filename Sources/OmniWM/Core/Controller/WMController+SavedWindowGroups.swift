@@ -19,6 +19,7 @@ enum SavedWindowGroupQueryFailure: Error, Equatable {
 struct SavedWindowGroupSnapshotReader {
     let applicationInfo: (pid_t) -> AppInfoCache.AppInfo?
     let windowFacts: (WindowState, _ includeTitle: Bool) -> AXWindowFacts?
+    var profileProviders: ApplicationProfileProviderRegistry = .standard
 }
 
 extension WMController {
@@ -128,6 +129,9 @@ extension WMController {
                 .map { .known(bundleId: $0.bundleId, name: $0.name) } ?? .unavailable
             let requirements = group.windowFactRequirements(for: application)
             let window = requirements.needsWindowFacts ? reader.windowFacts(entry, requirements.needsTitle) : nil
+            let profile = requirements.needsProfile
+                ? profileFact(for: application, window: window, providers: reader.profileProviders)
+                : nil
             guard let current = workspaceManager.entry(for: token),
                   !axEventHandler.hasPendingWindowClose(token, workspaceId: current.workspaceId)
             else {
@@ -139,10 +143,25 @@ extension WMController {
                 workspaceId: current.workspaceId,
                 isAppHidden: workspaceManager.isAppHidden(pid: token.pid),
                 application: application,
-                window: window
+                window: window,
+                profile: profile
             ))
         }
         return SavedWindowGroupSnapshot(scope: scope, candidates: candidates, staleTokens: staleTokens)
+    }
+
+    private func profileFact(
+        for application: SavedWindowGroupCandidate.Application,
+        window: AXWindowFacts?,
+        providers: ApplicationProfileProviderRegistry
+    ) -> SavedWindowGroupProfileFact? {
+        guard case let .known(bundleId, _) = application,
+              let provider = providers.provider(forBundleId: bundleId)
+        else {
+            return nil
+        }
+        let title = window.flatMap { $0.attributeFetchSucceeded ? $0.title : nil }
+        return provider.profileFact(forWindowTitle: title)
     }
 }
 

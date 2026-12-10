@@ -221,6 +221,10 @@ extension IPCJSONWriter {
         }
         self.key("bundleId", &first)
         try self.value(value.bundleId)
+        if let fieldValue = value.profile {
+            self.key("profile", &first)
+            try self.value(fieldValue)
+        }
         if let fieldValue = value.titleRegex {
             self.key("titleRegex", &first)
             try self.value(fieldValue)
@@ -257,9 +261,5 @@ extension IPCJSONWriter {
         self.key("kind", &first)
         try self.value(value.kind)
         end(125)
-    }
-
-    mutating func value(_ value: borrowing IPCWindowGroupIssueCode) throws {
-        try self.value(value.rawValue)
     }
 }

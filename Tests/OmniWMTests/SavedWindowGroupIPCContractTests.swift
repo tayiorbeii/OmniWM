@@ -174,6 +174,66 @@ final class SavedWindowGroupIPCContractTests: XCTestCase {
         XCTAssertEqual(result["kind"] as? String, "window-group-resolution")
     }
 
+    func testProfileCriteriaAndDiagnosticsRender() throws {
+        let definition = IPCWindowGroupDefinition(
+            id: "6F1B5D0E-6A1F-4C0B-9D7E-0B5E2B9A1C01",
+            name: "Work Chrome",
+            scope: .allWorkspaces,
+            include: [IPCWindowGroupMatcher(bundleId: "com.google.Chrome", profile: "Work")],
+            exclude: [IPCWindowGroupMatcher(bundleId: "com.example.browser", profile: "Home")],
+            issues: [IPCWindowGroupIssue(
+                code: .unsupportedProfileProvider,
+                clause: IPCWindowGroupClauseRef(kind: .exclude, index: 0),
+                message: "no profile provider for com.example.browser"
+            )]
+        )
+        let inspect = CLIWindowGroupRenderer.formattedDefinition(definition, format: .table)
+        for expected in ["PROFILE", "Work", "Home", "unsupported-profile-provider", "no profile provider"] {
+            XCTAssertTrue(inspect.contains(expected), "missing \(expected) in\n\(inspect)")
+        }
+
+        func window(_ id: String, _ profile: IPCWindowGroupProfileFact) -> IPCWindowGroupWindow {
+            IPCWindowGroupWindow(
+                id: id,
+                workspace: nil,
+                app: IPCAppRef(name: "Google Chrome", bundleId: "com.google.Chrome"),
+                title: "Inbox",
+                isAppHidden: false,
+                matchedClause: profile.status == .resolved ? 0 : nil,
+                unresolvedClauses: profile.status == .resolved ? [] : [IPCWindowGroupUnresolvedClause(
+                    clause: IPCWindowGroupClauseRef(kind: .include, index: 0),
+                    facts: [.profile]
+                )],
+                profile: profile
+            )
+        }
+        let resolution = IPCWindowGroupResolution(
+            id: definition.id,
+            name: definition.name,
+            scope: .allWorkspaces,
+            workspace: nil,
+            status: .incomplete,
+            members: [window("window-a", .init(status: .resolved, profiles: [.init(id: "Profile 1", name: "Work")]))],
+            unresolved: [
+                window("window-b", .init(status: .unavailable, reason: .unrecognizedWindowTitle)),
+                window("window-c", .init(
+                    status: .ambiguous,
+                    profiles: [.init(id: "Profile 2", name: "Home"), .init(id: "Profile 3", name: "Home")]
+                ))
+            ],
+            stale: []
+        )
+        let text = CLIWindowGroupRenderer.formattedResolution(resolution, format: .table)
+        for expected in [
+            "Work [Profile 1]",
+            "unavailable: unrecognized-window-title",
+            "ambiguous: Home [Profile 2] | Home [Profile 3]",
+            "include[0]: profile"
+        ] {
+            XCTAssertTrue(text.contains(expected), "missing \(expected) in\n\(text)")
+        }
+    }
+
     func testNoMatchAndInvalidDefinitionFailureRenderDistinctly() throws {
         let noMatch = IPCWindowGroupResolution(
             id: "id",
