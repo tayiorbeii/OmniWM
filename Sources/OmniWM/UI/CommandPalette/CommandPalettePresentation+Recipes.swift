@@ -6,7 +6,13 @@ import Foundation
 extension CommandPalettePresentation {
     static func recipeSummary(_ recipe: SavedLayoutRecipe) -> String {
         var parts = [recipe.action == .gatherColumn ? "Gather into one column" : "Summon to this workspace"]
-        if let width = recipe.columnWidth { parts.append("width \(Int((width * 100).rounded()))%") }
+        if let width = recipe.columnWidth {
+            parts.append(
+                SavedLayoutRecipe.columnWidthRange.contains(width)
+                    ? "width \(Int((width * 100).rounded()))%"
+                    : recipeIssueDescription(.invalidColumnWidth)
+            )
+        }
         if let fullSpan = recipe.fullSpan { parts.append(fullSpan ? "full span" : "no full span") }
         if let tabbed = recipe.tabbed { parts.append(tabbed ? "tabbed" : "not tabbed") }
         switch recipe.focus {

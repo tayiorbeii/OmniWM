@@ -56,6 +56,21 @@ final class CommandPaletteRecipeTests: XCTestCase {
         XCTAssertEqual(palette.filteredRecipeItems.map(\.recipe.name), ["Research", "Chat"])
     }
 
+    func testRecipeRowsWithAnOutOfRangeWidthShowTheIssueInsteadOfAPercentage() throws {
+        let fixture = try makeFixture()
+        fixture.controller.settings.layoutRecipes = [1e20, -.infinity, .nan].map {
+            SavedLayoutRecipe(name: "Wide", group: "Browsers", action: .gatherColumn, columnWidth: $0)
+        }
+        let palette = palette(fixture)
+
+        for (index, item) in palette.recipeBrowser.items.enumerated() {
+            XCTAssertEqual(
+                CommandPaletteController.recipeRow(item, key: "r\(index)").subtitle,
+                "Gather into one column · columnWidth must be between 0.05 and 1."
+            )
+        }
+    }
+
     func testEnterAppliesTheSelectedRecipeThroughTheSharedApplyPath() async throws {
         let fixture = try makeFixture()
         let active = fixture.workspace("1")
