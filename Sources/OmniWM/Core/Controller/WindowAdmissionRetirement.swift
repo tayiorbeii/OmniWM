@@ -60,6 +60,7 @@ extension AXEventHandler {
             controller.cleanupScratchpadWindowResources(for: token)
         }
         controller.clearManualWindowOverride(for: token)
+        controller.forgetPinnedWindow(token)
         if policy.removesIdentityAliases {
             identityAliasesByWindowId.removeValue(forKey: token.windowId)
         }

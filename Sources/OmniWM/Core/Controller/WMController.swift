@@ -24,8 +24,8 @@ final class WMController {
     @ObservationIgnored
     private var appliedBorderLayoutConfig: BorderLayoutConfig
     let workspaceManager: WorkspaceManager
-    @ObservationIgnored
-    let windowMarkRegistry = WindowMarkRegistry()
+    @ObservationIgnored let windowMarkRegistry = WindowMarkRegistry()
+    @ObservationIgnored let pinnedFloats = PinnedFloatingWindows()
     let hotkeys = HotkeyCenter()
     let presentationShortcutCache: PresentationShortcutCache
     @ObservationIgnored
