@@ -46,6 +46,20 @@ extension NiriPinnedCanvasTests {
         try assertInsideCanvas(fixture.tokens[3], fixture)
     }
 
+    func testReenteringTheSplitAfterTheCanvasWasHiddenShowsTheFirstCanvasColumn() throws {
+        var fixture = makeFixture(count: 3)
+        XCTAssertTrue(fixture.pin(0))
+        fixture.engine.setProjectionExclusions(Set(fixture.tokens.dropFirst()), in: fixture.workspaceId)
+        XCTAssertNil(fixture.lanes())
+        fixture.state.selectedNodeId = fixture.window(0).id
+        fixture.state.activeColumnIndex = 0
+        fixture.state.jumpOffset(to: 0)
+
+        fixture.engine.setProjectionExclusions([fixture.tokens[2]], in: fixture.workspaceId)
+
+        try assertInsideCanvas(fixture.tokens[1], fixture)
+    }
+
     func testClosingThePinnedColumnForgetsItsLaneWidth() {
         var fixture = makeFixture()
         XCTAssertTrue(fixture.pin(0))

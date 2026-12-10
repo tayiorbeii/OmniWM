@@ -103,7 +103,10 @@ extension NiriLayoutEngine {
         gap: CGFloat
     ) -> (anchor: Int?, delta: CGFloat) {
         guard state.activeColumnIndex <= 0, let first = lanes.canvas.first else { return (nil, 0) }
-        return (first.durableIndex, -(lanes.primary.cachedWidth + gap))
+        let stripSpan = lanes.canvas.reduce(-gap) { $0 + $1.column.cachedWidth + gap }
+        let latestStart = max(-gap, stripSpan - lanes.geometry.canvasWorkingFrame.width + gap)
+        let viewStart = (state.viewOffset - lanes.primary.cachedWidth - gap).clamped(to: -gap ... latestStart)
+        return (first.durableIndex, viewStart - state.viewOffset)
     }
 
     private func cachePinnedCanvasSpans(_ lanes: NiriPinnedCanvasLanes, workingWidth: CGFloat, gap: CGFloat) {
