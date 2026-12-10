@@ -4,6 +4,65 @@
 import Foundation
 
 extension IPCJSONWriter {
+    mutating func value(_ value: borrowing IPCWindowGroupMatcher) throws {
+        begin(123)
+        var first = true
+        if let fieldValue = value.appNameSubstring {
+            self.key("appNameSubstring", &first)
+            try self.value(fieldValue)
+        }
+        if let fieldValue = value.axRole {
+            self.key("axRole", &first)
+            try self.value(fieldValue)
+        }
+        if let fieldValue = value.axSubrole {
+            self.key("axSubrole", &first)
+            try self.value(fieldValue)
+        }
+        self.key("bundleId", &first)
+        try self.value(value.bundleId)
+        if let fieldValue = value.profile {
+            self.key("profile", &first)
+            try self.value(fieldValue)
+        }
+        if let fieldValue = value.titleRegex {
+            self.key("titleRegex", &first)
+            try self.value(fieldValue)
+        }
+        if let fieldValue = value.titleSubstring {
+            self.key("titleSubstring", &first)
+            try self.value(fieldValue)
+        }
+        end(125)
+    }
+
+    mutating func value(_ value: borrowing [IPCWindowGroupMatcher]) throws {
+        begin(91)
+        var first = true
+        let span = value.span
+        var index = 0
+        while index < span.count {
+            item(&first)
+            try self.value(span[index])
+            index += 1
+        }
+        end(93)
+    }
+
+    mutating func value(_ value: borrowing IPCWindowGroupClauseKind) throws {
+        try self.value(value.rawValue)
+    }
+
+    mutating func value(_ value: borrowing IPCWindowGroupClauseRef) throws {
+        begin(123)
+        var first = true
+        self.key("index", &first)
+        try self.value(value.index)
+        self.key("kind", &first)
+        try self.value(value.kind)
+        end(125)
+    }
+
     mutating func value(_ value: borrowing IPCWindowGroupIssueCode) throws {
         try self.value(value.rawValue)
     }
@@ -187,72 +246,5 @@ extension IPCJSONWriter {
 
     mutating func value(_ value: borrowing IPCWindowGroupResolutionStatus) throws {
         try self.value(value.rawValue)
-    }
-
-    mutating func value(_ value: borrowing IPCWindowGroupResolution) throws {
-        begin(123)
-        var first = true
-        self.key("id", &first)
-        try self.value(value.id)
-        self.key("members", &first)
-        try self.value(value.members)
-        self.key("name", &first)
-        try self.value(value.name)
-        self.key("scope", &first)
-        try self.value(value.scope)
-        self.key("stale", &first)
-        try self.value(value.stale)
-        self.key("status", &first)
-        try self.value(value.status)
-        self.key("unresolved", &first)
-        try self.value(value.unresolved)
-        if let fieldValue = value.workspace {
-            self.key("workspace", &first)
-            try self.value(fieldValue)
-        }
-        end(125)
-    }
-
-    mutating func value(_ value: borrowing IPCAXWriteMetricsBucket) throws {
-        begin(123)
-        var first = true
-        if let fieldValue = value.app {
-            self.key("app", &first)
-            try self.value(fieldValue)
-        }
-        if let fieldValue = value.bundleId {
-            self.key("bundleId", &first)
-            try self.value(fieldValue)
-        }
-        self.key("context", &first)
-        try self.value(value.context)
-        self.key("count", &first)
-        try self.value(value.count)
-        self.key("failureCount", &first)
-        try self.value(value.failureCount)
-        self.key("lane", &first)
-        try self.value(value.lane)
-        self.key("maxMicroseconds", &first)
-        try self.value(value.maxMicroseconds)
-        self.key("meanMicroseconds", &first)
-        try self.value(value.meanMicroseconds)
-        self.key("pid", &first)
-        try self.value(value.pid)
-        self.key("totalMicroseconds", &first)
-        try self.value(value.totalMicroseconds)
-        end(125)
-    }
-
-    mutating func value(_ value: borrowing [IPCAXWriteMetricsBucket]) throws {
-        begin(91)
-        var first = true
-        let span = value.span
-        var index = 0
-        while index < span.count {
-            item(&first)
-            try self.value(span[index])
-            index += 1
-        }
-        end(93)
     }
 }

@@ -133,8 +133,15 @@ extension NiriLayoutEngine {
         let viewportMaxSpan = min(workingSpan - 2 * gap, column.edgePeekCap ?? .infinity)
         let maximumSpan = max(bounds.min, min(viewportMaxSpan, bounds.max ?? viewportMaxSpan))
         let requestedSpan = originalSpan + (leadingEdge ? -delta : delta)
+        var current: ViewportState?
+        if leadingEdge, horizontal, hasPinnedCanvases, states[resize.workspaceId]?.pinnedCanvas != nil {
+            viewportState { current = $0 }
+        }
+        let canvasLimit = current.map {
+            pinnedCanvasLeadingSpanLimit(for: column, state: $0, workingFrame: context.monitorFrame, gap: gap)
+        } ?? .infinity
         let span = constrainedProjectedPrimarySpan(
-            requestedSpan.clamped(to: bounds.min ... maximumSpan),
+            min(requestedSpan, canvasLimit).clamped(to: bounds.min ... maximumSpan),
             for: NiriProjectedColumn(
                 column: column,
                 windows: projectedWindows(in: column, workspaceId: resize.workspaceId),

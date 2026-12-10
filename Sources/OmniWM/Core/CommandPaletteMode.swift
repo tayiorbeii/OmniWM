@@ -11,6 +11,7 @@ enum CommandPaletteMode: String, CaseIterable, Codable {
     case applications
     case files
     case groups
+    case recipes
 
-    static let unifiedSearchModes = allCases.filter { $0 != .groups }
+    static let unifiedSearchModes = allCases.filter { $0 != .groups && $0 != .recipes }
 }

@@ -113,7 +113,7 @@ extension NiriLayoutEngine {
         target: NiriColumnMoveTarget,
         context: NiriInteractionContext
     ) -> Int? {
-        let projectedColumns = projectedColumns(in: context.workspaceId)
+        let projectedColumns = viewportProjectedColumns(in: context.workspaceId)
         guard let currentProjectedIndex = projectedColumns.firstIndex(where: { $0.column === column }) else {
             return nil
         }

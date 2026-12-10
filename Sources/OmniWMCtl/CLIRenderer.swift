@@ -85,6 +85,13 @@ enum CLIRenderer {
              .unknownGroup,
              .invalidGroup,
              .groupScopeUnavailable,
+             .invalidRecipeName,
+             .unknownRecipe,
+             .invalidRecipe,
+             .groupNoMatch,
+             .groupIncomplete,
+             .focusUnresolved,
+             .recipeStepFailed,
              .busy,
              .invalidArguments,
              .invalidRequest,
@@ -176,6 +183,10 @@ enum CLIRenderer {
                 return "\(status)\n\(formattedWindowGather(gather, format: format))"
             case let .windowGroup(definition)?:
                 return "\(status)\n\(CLIWindowGroupRenderer.formattedDefinition(definition, format: format))"
+            case let .windowRecipe(definition)?:
+                return "\(status)\n\(CLIWindowRecipeRenderer.formattedDefinitions([definition], format: format))"
+            case let .windowRecipeApply(result)?:
+                return "\(status)\n\(CLIWindowRecipeRenderer.formattedApply(result, format: format))"
             default:
                 return status
             }
@@ -232,6 +243,10 @@ enum CLIRenderer {
              .windowGroup,
              .windowGroupResolution:
             return CLIWindowGroupRenderer.formatted(payload, format: format)
+        case .windowRecipes,
+             .windowRecipe,
+             .windowRecipeApply:
+            return CLIWindowRecipeRenderer.formatted(payload, format: format)
         case let .shellWidgets(payload):
             return formattedShellWidgets(payload, format: format)
         case let .dwindleTree(payload):
@@ -327,13 +342,14 @@ extension CLIRenderer {
         let windowMarkRows = payload.windowMarkActions.map { [$0.path, $0.summary, "window-mark"] }
         let windowGatherRows = payload.windowGatherActions.map { [$0.path, $0.summary, "window-gather"] }
         let windowGroupRows = payload.windowGroupActions.map { [$0.path, $0.summary, "window-group"] }
+        let windowRecipeRows = payload.windowRecipeActions.map { [$0.path, $0.summary, "window-recipe"] }
         let dwindleRows = payload.dwindleActions.map { [$0.path, $0.summary, "dwindle"] }
         let shellRows = payload.shellActions.map { [$0.path, $0.summary, "shell"] }
 
         return CLITableRenderer.formatRows(
             headers: ["PATH", "SUMMARY", "SURFACE"],
             rows: commandRows + workspaceRows + windowRows + windowMarkRows + windowGatherRows + windowGroupRows +
-                dwindleRows + shellRows,
+                windowRecipeRows + dwindleRows + shellRows,
             format: format
         )
     }
@@ -366,6 +382,7 @@ extension CLIRenderer {
             ["window-mark-actions", String(payload.windowMarkActions.count)],
             ["window-gather-actions", String(payload.windowGatherActions.count)],
             ["window-group-actions", String(payload.windowGroupActions.count)],
+            ["window-recipe-actions", String(payload.windowRecipeActions.count)],
             ["dwindle-actions", String(payload.dwindleActions.count)],
             ["shell-actions", String(payload.shellActions.count)],
             ["subscriptions", String(payload.subscriptions.count)]

@@ -22,6 +22,7 @@ public struct IPCRequest: Codable, Equatable, Sendable {
         case windowMark(IPCWindowMarkRequest)
         case windowGather(IPCWindowGatherRequest)
         case windowGroup(IPCWindowGroupRequest)
+        case windowRecipe(IPCWindowRecipeRequest)
         case dwindle(IPCDwindleRequest)
         case shell(IPCShellRequest)
         case subscribe(IPCSubscribeRequest)
@@ -93,6 +94,15 @@ public struct IPCRequest: Codable, Equatable, Sendable {
         )
     }
 
+    public init(id: String, windowRecipe: IPCWindowRecipeRequest, authorizationToken: String? = nil) {
+        self.init(
+            id: id,
+            kind: .windowRecipe,
+            authorizationToken: authorizationToken,
+            payload: .windowRecipe(windowRecipe)
+        )
+    }
+
     public init(id: String, dwindle: IPCDwindleRequest, authorizationToken: String? = nil) {
         self.init(id: id, kind: .dwindle, authorizationToken: authorizationToken, payload: .dwindle(dwindle))
     }
@@ -156,6 +166,8 @@ public struct IPCRequest: Codable, Equatable, Sendable {
             payload = .windowGather(try container.decode(IPCWindowGatherRequest.self, forKey: .payload))
         case .windowGroup:
             payload = .windowGroup(try container.decode(IPCWindowGroupRequest.self, forKey: .payload))
+        case .windowRecipe:
+            payload = .windowRecipe(try container.decode(IPCWindowRecipeRequest.self, forKey: .payload))
         case .dwindle:
             payload = .dwindle(try container.decode(IPCDwindleRequest.self, forKey: .payload))
         case .shell:
@@ -192,6 +204,8 @@ public struct IPCRequest: Codable, Equatable, Sendable {
         case let .windowGather(payload):
             try container.encode(payload, forKey: .payload)
         case let .windowGroup(payload):
+            try container.encode(payload, forKey: .payload)
+        case let .windowRecipe(payload):
             try container.encode(payload, forKey: .payload)
         case let .dwindle(payload):
             try container.encode(payload, forKey: .payload)

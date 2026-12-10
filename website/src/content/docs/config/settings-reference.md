@@ -801,6 +801,50 @@ Only the default Chrome data folder is read. A Chrome instance started with a di
 
 This relies on Chrome's current title and `Local State` formats, which Chrome does not document and may change. Chrome Beta, Canary, Brave, Edge, Arc, and other Chromium browsers have no provider yet.
 
+## layoutRecipes
+
+**Unreleased:** available when building from `main`.
+
+Array of named layout recipes. A recipe names a [saved window group](#savedwindowgroups) and one action, and runs only when you apply it with [`omniwmctl window recipe apply`](/reference/cli/actions/#layout-recipes) or from the command palette's [Recipes mode](/features/command-palette/#layout-recipes). Recipes store matching intent only, never window IDs, and loading them has no effect on any window. The default is an empty list.
+
+| Key | Type | Description |
+| --- | --- | --- |
+| `id` | string (UUID) | Stable recipe identity. Generate one with `uuidgen`. |
+| `name` | string | Recipe name. Leading and trailing whitespace is ignored; names are case-sensitive and must be unique and free of control characters. |
+| `group` | string | Name of the saved window group whose current members the recipe uses. |
+| `action` | string | `"gatherColumn"` forms the members into one Niri column on the current workspace with [`window gather`](/reference/cli/actions/#window-gather); `"summon"` moves the members on other workspaces next to the focused window on the current workspace, each to the right of the previous one. |
+| `columnWidth` *(optional)* | number | `gatherColumn` only. Column width as a proportion of the working area, from `0.05` to `1`. |
+| `fullSpan` *(optional)* | boolean | `gatherColumn` only. `true` makes the column full span and `false` turns full span off. Cannot be combined with `columnWidth` when `true`. |
+| `tabbed` *(optional)* | boolean | `gatherColumn` only. `true` shows the column as tabs and `false` as a normal column. |
+| `focus` *(optional)* | string | `"firstMember"` focuses the group's first member, `"mark"` focuses the window that has the `focusMark` [window mark](/reference/cli/actions/#window-marks) when it is applied, and `"keep"` (the default) adds no focus step. |
+| `focusMark` *(optional)* | string | Mark name for `focus = "mark"`. The name is looked up each time the recipe is applied; the mark must be on a member of the group. |
+
+Options left out are not changed. The group's `scope` decides where members come from: an `activeWorkspace` group gathers within the current workspace, and an `allWorkspaces` group gathers from every workspace.
+
+A recipe with an invalid name, a duplicate name or ID, a missing or invalid group, a `columnWidth` out of range, `columnWidth` with `fullSpan = true`, column options on a `summon` recipe, or a missing or unused `focusMark` still loads, but reports an invalid definition instead of applying.
+
+```lua
+return {
+    layoutRecipes = {
+        {
+            id = "0D7C1E52-5B0A-4F3E-8C11-6A1D2B3C4D01",
+            name = "Research",
+            group = "Browsers",
+            action = "gatherColumn",
+            columnWidth = 0.5,
+            tabbed = true,
+            focus = "firstMember",
+        },
+        {
+            id = "0D7C1E52-5B0A-4F3E-8C11-6A1D2B3C4D02",
+            name = "Bring browsers",
+            group = "Browsers",
+            action = "summon",
+        },
+    },
+}
+```
+
 ## shellPermissions
 
 **Settings > Network & Permissions** writes these decisions to the app’s `settings.luau`. They are separate from widget `settings.luau` declarations and `shell.luau` layout/options. External edits are live-reloaded. The section is optional: missing widget/program lists are empty, and missing service switches default to on.

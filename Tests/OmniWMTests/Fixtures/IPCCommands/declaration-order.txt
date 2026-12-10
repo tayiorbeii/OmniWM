@@ -46,6 +46,11 @@ move-column-to-workspace
 move-column-to-workspace-up
 move-column-to-workspace-down
 toggle-column-tabbed
+toggle-pinned-canvas
+pin-column
+unpin-column
+widen-pinned-lane
+narrow-pinned-lane
 cycle-size-forward
 cycle-size-backward
 cycle-window-primary-span-forward

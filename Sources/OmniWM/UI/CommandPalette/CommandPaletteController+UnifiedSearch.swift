@@ -230,7 +230,8 @@ extension CommandPaletteController {
                     )
                 }
             }
-        case .groups:
+        case .groups,
+             .recipes:
             []
         }
     }

@@ -129,4 +129,5 @@ The full schema is documented key by key in the [Settings Reference](/config/set
 | [`workspaces`](/config/settings-reference/#workspaces) | Workspace definitions |
 | [`appRules`](/config/settings-reference/#apprules) | Per-app window rules |
 | [`savedWindowGroups`](/config/settings-reference/#savedwindowgroups) | Named, read-only window groups resolved on request |
+| [`layoutRecipes`](/config/settings-reference/#layoutrecipes) | Named recipes that gather or summon a saved group's windows on request |
 | [`monitor*Overrides`](/config/settings-reference/#per-monitor-overrides) | Per-monitor bar, orientation, Niri, Dwindle, and gap overrides |

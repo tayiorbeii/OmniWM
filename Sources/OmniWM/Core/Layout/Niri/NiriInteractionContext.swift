@@ -9,6 +9,7 @@ struct NiriInteractionContext {
     let workingFrame: CGRect
     let gaps: CGFloat
     let orientation: Monitor.Orientation
+    var sizingWorkingFrame: CGRect?
 
     var primaryOrigin: CGFloat {
         orientation == .horizontal ? workingFrame.minX : workingFrame.minY
@@ -62,7 +63,8 @@ struct NiriInteractionContext {
             motion: motion,
             workingFrame: workingFrame,
             gaps: gaps,
-            orientation: orientation
+            orientation: orientation,
+            sizingWorkingFrame: sizingWorkingFrame
         )
     }
 }

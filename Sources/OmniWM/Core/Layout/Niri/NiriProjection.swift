@@ -246,7 +246,11 @@ extension NiriLayoutEngine {
         }
 
         state.selectedNodeId = selectedWindow.id
-        state.activeColumnIndex = durableIndex
+        if selectedColumn !== pinnedCanvasPrimaryColumn(in: workspaceId)
+            || !columns(in: workspaceId).indices.contains(state.activeColumnIndex)
+        {
+            state.activeColumnIndex = durableIndex
+        }
         return selectedWindow
     }
 
@@ -296,7 +300,7 @@ extension NiriLayoutEngine {
         fromContainerIndex: Int?,
         previousProjectedAnchor: NiriProjectedViewportAnchor? = nil
     ) {
-        let projectedColumns = projectedColumns(in: context.workspaceId)
+        let (projectedColumns, context) = viewportProjection(context: context, state: &state)
         guard !isLiveColumnMoveActive(in: context.workspaceId),
               !projectedColumns.isEmpty,
               let targetColumn = column(of: node),
@@ -360,8 +364,9 @@ extension NiriLayoutEngine {
         viewFrame: CGRect? = nil,
         scale: CGFloat = 2
     ) -> NiriWindow? {
-        let projectedColumns = projectedColumns(in: context.workspaceId)
+        let ((projectedColumns, context), rebase) = rebasedViewportProjection(context: context, state: &state)
         guard !projectedColumns.isEmpty else { return nil }
+        let (currentOffset, projectedOffset) = (currentOffset + rebase, projectedOffset + rebase)
 
         return withProjectedPrimarySpans(
             projectedColumns,
@@ -418,9 +423,10 @@ extension NiriLayoutEngine {
         context: NiriInteractionContext,
         _ operation: () -> Result
     ) -> Result {
+        let sizingFrame = context.sizingWorkingFrame ?? context.workingFrame
         resolvePrimaryContainerSpans(
             in: context.workspaceId,
-            workingFrame: context.workingFrame,
+            workingFrame: sizingFrame,
             gaps: context.gaps,
             orientation: context.orientation,
             motion: context.motion
@@ -430,13 +436,13 @@ extension NiriLayoutEngine {
         }
         for projectedColumn in projectedColumns {
             let span = singleWindowScrollRect(
-                in: context.workspaceId, workingFrame: context.workingFrame,
+                in: context.workspaceId, workingFrame: sizingFrame,
                 gaps: LayoutGaps(horizontal: context.gaps, vertical: context.gaps)
             )
             .map { context.orientation == .horizontal ? $0.width : $0.height }
             ?? projectedPrimarySpan(
                 for: projectedColumn,
-                workingFrame: context.workingFrame,
+                workingFrame: sizingFrame,
                 gap: context.gaps,
                 orientation: context.orientation
             )
@@ -465,7 +471,7 @@ extension NiriLayoutEngine {
         context: NiriInteractionContext,
         _ operation: ([NiriContainer], inout ViewportState) -> Result
     ) -> Result? {
-        let projectedColumns = projectedColumns(in: context.workspaceId)
+        let (projectedColumns, context) = viewportProjection(context: context, state: &state)
         guard !projectedColumns.isEmpty else { return nil }
 
         var projectedState = state

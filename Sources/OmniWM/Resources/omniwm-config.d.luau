@@ -126,7 +126,7 @@ export type OmniWMSettings = {
         maxTotalBytes: number?,
     }?,
     commandPalette: {
-        disabledModes: { "windows" | "menu" | "clipboard" | "commands" | "applications" | "files" | "groups" }?,
+        disabledModes: { "windows" | "menu" | "clipboard" | "commands" | "applications" | "files" | "groups" | "recipes" }?,
         openExpanded: boolean?,
         searchedModes: { "windows" | "menu" | "clipboard" | "commands" | "applications" | "files" }?,
         unifiedSearch: boolean?,
@@ -253,6 +253,17 @@ export type OmniWMSettings = {
         shellExecutable: string?,
         terminal: ("defaultTerminal" | "builtIn" | "terminal" | "ghostty" | "iterm" | "kitty" | "background")?,
     }?,
+    layoutRecipes: { {
+        action: "gatherColumn" | "summon",
+        columnWidth: number?,
+        focus: ("firstMember" | "mark" | "keep")?,
+        focusMark: string?,
+        fullSpan: boolean?,
+        group: string,
+        id: string,
+        name: string,
+        tabbed: boolean?,
+    } }?,
     monitorBarOverrides: { {
         autoHide: boolean?,
         backgroundOpacity: number?,
@@ -867,10 +878,12 @@ export type ConfigCommands = {
     read moveWindowDownOrToWorkspaceDown: () -> ConfigAction,
     read moveWindowUp: () -> ConfigAction,
     read moveWindowUpOrToWorkspaceUp: () -> ConfigAction,
+    read narrowPinnedLane: () -> ConfigAction,
     read openCommandPalette: (() -> ConfigAction)
         & ((palette_mode: "windows" | "menu" | "clipboard" | "commands" | "applications" | "files") -> ConfigAction),
     read openMenuAnywhere: () -> ConfigAction,
     read openSettings: () -> ConfigAction,
+    read pinColumn: () -> ConfigAction,
     read preselect: ((word2: "clear") -> ConfigAction)
         & ((direction: "left" | "right" | "up" | "down") -> ConfigAction),
     read raiseAllFloatingWindows: () -> ConfigAction,
@@ -902,6 +915,7 @@ export type ConfigCommands = {
     read toggleFullscreen: () -> ConfigAction,
     read toggleNativeFullscreen: () -> ConfigAction,
     read toggleOverview: () -> ConfigAction,
+    read togglePinnedCanvas: () -> ConfigAction,
     read toggleQuakeTerminal: () -> ConfigAction,
     read toggleShortcutPause: () -> ConfigAction,
     read toggleSplit: () -> ConfigAction,
@@ -909,9 +923,11 @@ export type ConfigCommands = {
     read toggleWindowMode: () -> ConfigAction,
     read toggleWorkspaceBar: () -> ConfigAction,
     read toggleWorkspaceLayout: () -> ConfigAction,
+    read unpinColumn: () -> ConfigAction,
     read volumeDown: () -> ConfigAction,
     read volumeMute: () -> ConfigAction,
     read volumeUp: () -> ConfigAction,
+    read widenPinnedLane: () -> ConfigAction,
     read windowSwitcher: ((switcher_direction: "next" | "previous") -> ConfigAction)
         & ((switcher_direction: "next" | "previous", switcher_scope: "active-workspace" | "visible-workspaces" | "all-workspaces") -> ConfigAction),
 }

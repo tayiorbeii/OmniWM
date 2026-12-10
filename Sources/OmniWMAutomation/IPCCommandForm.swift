@@ -78,6 +78,11 @@ package struct IPCCommandForm: Sendable {
         .init(.column(.moveToWorkspaceUp), words: ["move-column-to-workspace", "up"], layoutCompatibility: .niri),
         .init(.column(.moveToWorkspaceDown), words: ["move-column-to-workspace", "down"], layoutCompatibility: .niri),
         .init(.column(.toggleTabbed), layoutCompatibility: .niri),
+        .init(.column(.togglePinnedCanvas), layoutCompatibility: .niri),
+        .init(.column(.pin), layoutCompatibility: .niri),
+        .init(.column(.unpin), layoutCompatibility: .niri),
+        .init(.column(.widenPinnedLane), layoutCompatibility: .niri),
+        .init(.column(.narrowPinnedLane), layoutCompatibility: .niri),
         .init(.sizing(.cycleSizeForward), words: ["cycle-size", "forward"]),
         .init(.sizing(.cycleSizeBackward), words: ["cycle-size", "backward"]),
         .init(

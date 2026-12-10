@@ -166,6 +166,7 @@ enum ActionCatalog {
         appendFullscreenBindings(&specs)
         appendDirectionalColumnBindings(&specs)
         appendColumnOrderBindings(&specs)
+        appendPinnedCanvasBindings(&specs)
         appendColumnEdgeFocusBindings(&specs)
         appendColumnIndexFocusBindings(&specs)
         appendWindowIndexFocusBindings(&specs)

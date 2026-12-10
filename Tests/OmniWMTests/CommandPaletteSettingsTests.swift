@@ -37,7 +37,7 @@ final class CommandPaletteSettingsTests: XCTestCase {
     }
 
     @MainActor
-    func testGroupsCannotBeAUnifiedSearchMode() throws {
+    func testGroupsAndRecipesCannotBeUnifiedSearchModes() throws {
         let source = "return { commandPalette = { searchedModes = { 'groups', 'windows' } } }"
         XCTAssertEqual(try SettingsLuauFixture.decode(Data(source.utf8)).commandPalette.searchedModes, [.windows])
 
@@ -45,6 +45,11 @@ final class CommandPaletteSettingsTests: XCTestCase {
         settings.setMode(.groups, searched: true)
         XCTAssertFalse(settings.searchedModes.contains(.groups))
         XCTAssertFalse(CommandPaletteMode.unifiedSearchModes.contains(.groups))
+        let recipesSource = "return { commandPalette = { searchedModes = { 'recipes', 'files' } } }"
+        XCTAssertEqual(try SettingsLuauFixture.decode(Data(recipesSource.utf8)).commandPalette.searchedModes, [.files])
+        settings.setMode(.recipes, searched: true)
+        XCTAssertFalse(settings.searchedModes.contains(.recipes))
+        XCTAssertFalse(CommandPaletteMode.unifiedSearchModes.contains(.recipes))
         XCTAssertEqual(
             SettingsExport.CommandPalette.settingsWireNames["searchedModes"],
             CommandPaletteMode.unifiedSearchModes.map(\.rawValue)

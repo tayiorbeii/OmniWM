@@ -93,6 +93,32 @@ extension ActionCatalog {
         ])
     }
 
+    static func appendPinnedCanvasBindings(_ specs: inout [ActionSpec]) {
+        let keywords = ["pin", "pinned", "canvas", "lane", "freeze", "anchor", "sticky"]
+        specs.append(contentsOf: [
+            action(
+                id: "togglePinnedCanvas", command: .column(.togglePinnedCanvas), category: .column,
+                binding: .unassigned, keywords: keywords
+            ),
+            action(
+                id: "pinColumn", command: .column(.pin), category: .column,
+                binding: .unassigned, visibility: .advanced, keywords: keywords
+            ),
+            action(
+                id: "unpinColumn", command: .column(.unpin), category: .column,
+                binding: .unassigned, visibility: .advanced, keywords: keywords
+            ),
+            action(
+                id: "widenPinnedLane", command: .column(.widenPinnedLane), category: .column,
+                binding: .unassigned, visibility: .advanced, keywords: keywords + ["grow", "wider"]
+            ),
+            action(
+                id: "narrowPinnedLane", command: .column(.narrowPinnedLane), category: .column,
+                binding: .unassigned, visibility: .advanced, keywords: keywords + ["shrink", "narrower"]
+            )
+        ])
+    }
+
     static func appendColumnEdgeFocusBindings(_ specs: inout [ActionSpec]) {
         specs.append(contentsOf: [
             action(

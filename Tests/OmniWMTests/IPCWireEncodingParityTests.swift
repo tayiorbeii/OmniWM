@@ -46,7 +46,7 @@ final class IPCWireEncodingParityTests: XCTestCase {
 
     func testAllRequestModelsMatchReference() throws {
         let requests = try fixtures().filter { $0.kind == "request" }
-        XCTAssertEqual(requests.count, 379)
+        XCTAssertEqual(requests.count, 381)
         for fixture in requests {
             let request = try IPCWire.decodeRequest(from: fixture.data)
             XCTAssertEqual(try IPCWire.encodeRequestLine(request), try reference(request), fixture.name)
@@ -95,7 +95,8 @@ final class IPCWireEncodingParityTests: XCTestCase {
         let capabilities = IPCCapabilitiesQueryResult(
             appVersion: nil, authorizationRequired: true, windowIdScope: "session", queries: [],
             commands: [], captureActions: [], ruleActions: [], workspaceActions: [], windowActions: descriptors,
-            windowMarkActions: [], windowGatherActions: [], windowGroupActions: [], dwindleActions: [],
+            windowMarkActions: [], windowGatherActions: [], windowGroupActions: [], windowRecipeActions: [],
+            dwindleActions: [],
             shellActions: [],
             subscriptions: []
         )
@@ -117,7 +118,8 @@ final class IPCWireEncodingParityTests: XCTestCase {
         let capabilities = IPCCapabilitiesQueryResult(
             appVersion: nil, authorizationRequired: true, windowIdScope: "session", queries: [],
             commands: descriptors, captureActions: [], ruleActions: [], workspaceActions: [], windowActions: [],
-            windowMarkActions: [], windowGatherActions: [], windowGroupActions: [], dwindleActions: [],
+            windowMarkActions: [], windowGatherActions: [], windowGroupActions: [], windowRecipeActions: [],
+            dwindleActions: [],
             shellActions: [],
             subscriptions: []
         )
@@ -169,7 +171,7 @@ final class IPCWireEncodingParityTests: XCTestCase {
 
     func testAllResponseAndEventModelsMatchReference() throws {
         let messages = try fixtures().filter { $0.kind != "request" }
-        XCTAssertEqual(messages.count, 272)
+        XCTAssertEqual(messages.count, 280)
         for fixture in messages {
             for pretty in [false, true] {
                 if fixture.kind == "event" {

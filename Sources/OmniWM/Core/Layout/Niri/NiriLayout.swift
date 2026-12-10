@@ -138,7 +138,14 @@ extension NiriLayoutEngine {
             )
         }
         let selection = NiriViewportSelection(state: state, workspaceId: workspaceId)
+        let sampling = NiriViewportSampling(
+            viewOffset: viewOffsetOverride ?? state.viewOffset, settledVisibilityOffset: settledVisibilityOffset,
+            isSettled: isSettled, tucksStationaryEdges: tucksStationaryEdges
+        )
         if layoutIfAccordion(projectedColumns, selection: selection, context: context, result: &result) { return }
+        if layoutPinnedCanvas(projectedColumns, selection, context, sampling, into: &result) {
+            return
+        }
         if let single = singleWindowLayoutContext(in: workspaceId, excluding: excludedTokens) {
             layoutSingleWindow(
                 single, context: context, result: &result,
@@ -148,14 +155,7 @@ extension NiriLayoutEngine {
             return
         }
         layoutProjectedColumns(
-            projectedColumns, selection: selection,
-            context: context,
-            sampling: NiriViewportSampling(
-                viewOffset: viewOffsetOverride ?? state.viewOffset,
-                settledVisibilityOffset: settledVisibilityOffset,
-                isSettled: isSettled, tucksStationaryEdges: tucksStationaryEdges
-            ),
-            result: &result
+            projectedColumns, selection: selection, context: context, sampling: sampling, result: &result
         )
     }
 

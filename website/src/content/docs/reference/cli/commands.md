@@ -22,7 +22,7 @@ omniwmctl <command> [arguments...] [--format json|ndjson|table|tsv|text] [--json
 | `query` | remote | Query OmniWM state, registries, and protocol capabilities |
 | `rule` | remote | Manage persisted window rules and reapply them to windows |
 | `workspace` | remote | Perform workspace actions such as focusing, moving, or renaming by workspace name |
-| `window` | remote | Perform window actions using session-scoped opaque IDs; it also supports [window marks](/reference/cli/actions/#window-marks) [window gather](/reference/cli/actions/#window-gather), and read-only [saved window groups](/reference/cli/actions/#saved-window-groups) |
+| `window` | remote | Perform window actions using session-scoped opaque IDs; it also supports [window marks](/reference/cli/actions/#window-marks) [window gather](/reference/cli/actions/#window-gather), read-only [saved window groups](/reference/cli/actions/#saved-window-groups), and [layout recipes](/reference/cli/actions/#layout-recipes) |
 | `shell` | remote | Set [values for Luau bar widgets](/reference/cli/actions/#shell-widgets) or open their popouts |
 | `subscribe` | remote | Stream the subscribe handshake plus live event envelopes as JSON |
 | `watch` | remote | Consume subscription events and run a child command once per event |
@@ -154,6 +154,11 @@ Workspace IDs are global, so `switch-workspace 3` targets workspace `3` wherever
 | `command move-column-to-workspace up` | — | niri | Move focused column to the adjacent workspace above |
 | `command move-column-to-workspace down` | — | niri | Move focused column to the adjacent workspace below |
 | `command toggle-column-tabbed` | — | niri | Toggle tabbed mode for the focused column |
+| `command toggle-pinned-canvas` | — | niri | Pin the focused column in a fixed lane, or unpin it to resume normal scrolling |
+| `command pin-column` | — | niri | Pin the focused column in a fixed lane beside an independently scrolling canvas |
+| `command unpin-column` | — | niri | Unpin the workspace's pinned column and resume normal scrolling |
+| `command widen-pinned-lane` | — | niri | Widen the pinned lane by 5% of the layout area |
+| `command narrow-pinned-lane` | — | niri | Narrow the pinned lane by 5% of the layout area |
 | `command toggle-container-full-primary-span` | — | niri | Toggle full-primary-span mode for the focused container |
 | `command expand-container-to-available-primary-span` | — | niri | Expand the focused container into available primary-axis space |
 | `command cycle-window-primary-span forward` | — | niri | Cycle window primary-span presets forward |
