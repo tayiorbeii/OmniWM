@@ -8,7 +8,7 @@ import XCTest
 
 @MainActor
 final class NiriPinnedCanvasTests: XCTestCase {
-    private struct Fixture {
+    struct Fixture {
         let engine: NiriLayoutEngine
         let workspaceId: WorkspaceDescriptor.ID
         let frame: CGRect
@@ -64,7 +64,7 @@ final class NiriPinnedCanvasTests: XCTestCase {
         }
     }
 
-    private func makeFixture(count: Int = 4, width: CGFloat = 0.5) -> Fixture {
+    func makeFixture(count: Int = 4, width: CGFloat = 0.5) -> Fixture {
         let engine = NiriLayoutEngine()
         let workspaceId = WorkspaceDescriptor.ID()
         let frame = CGRect(x: 0, y: 0, width: 1_500, height: 900)

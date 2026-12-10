@@ -299,14 +299,14 @@ extension NiriLayoutEngine {
         let anchor = columns.indices.contains(currentIndex + 1)
             ? columns[currentIndex + 1]
             : currentIndex > 0 ? columns[currentIndex - 1] : nil
-        if currentIndex != 0 {
-            if interactiveResize?.workspaceId == workspaceId { clearInteractiveResize() }
-            root.insertChild(column, at: 0)
-        }
         workspace.pinnedCanvas = NiriPinnedCanvasIntent(
             primaryColumnId: column.id,
             primaryRatio: workspace.pinnedCanvas?.primaryRatio ?? NiriPinnedCanvasIntent.defaultPrimaryRatio
         )
+        if currentIndex != 0 {
+            if interactiveResize?.workspaceId == workspaceId { clearInteractiveResize() }
+            root.insertChild(column, at: 0)
+        }
         state.activatePrevColumnOnRemoval = nil
         state.viewOffsetToRestore = nil
         guard let anchor, let anchorIndex = columnIndex(of: anchor, in: workspaceId) else {
