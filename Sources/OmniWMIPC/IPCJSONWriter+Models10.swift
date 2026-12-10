@@ -261,8 +261,4 @@ extension IPCJSONWriter {
             try argument("scratchpadIndex", index, &first)
         }
     }
-
-    mutating func value(_ value: borrowing IPCCommandPaletteMode) throws {
-        try self.value(value.rawValue)
-    }
 }
