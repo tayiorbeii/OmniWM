@@ -32,6 +32,7 @@ final class NiriLayoutEngine {
     }
 
     private(set) var hasWidthPresetRechecks = false
+    var accordionWorkspaces = NiriAccordionWorkspaces()
 
     var visibleContainerCount: Int
     var infiniteLoop: Bool

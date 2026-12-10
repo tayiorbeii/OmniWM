@@ -52,6 +52,15 @@ extension DwindleGroupDrag {
     }
 }
 
+extension AccordionAxis {
+    var localizedDisplayName: String {
+        switch self {
+        case .horizontal: "Horizontal"
+        case .vertical: "Vertical"
+        }
+    }
+}
+
 extension TrackpadScrollStyle {
     var localizedDisplayName: String {
         switch self {

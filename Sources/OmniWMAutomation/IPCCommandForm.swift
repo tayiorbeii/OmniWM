@@ -135,6 +135,7 @@ package struct IPCCommandForm: Sendable {
         .init(.presentation(.quakeTerminal)),
         .init(.workspaceLayout(.toggle)),
         .init(.workspaceLayout(.set), arguments: [.layout]),
+        .init(.workspaceLayout(.toggleAccordion), layoutCompatibility: .niri),
         .init(.fullscreen(.managed)),
         .init(.fullscreen(.native)),
         .init(.presentation(.overview)),

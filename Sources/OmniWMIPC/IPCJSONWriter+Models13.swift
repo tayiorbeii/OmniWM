@@ -5,6 +5,13 @@ import Foundation
 import OmniWMAutomation
 
 extension IPCJSONWriter {
+    mutating func fields2(_ value: borrowing IPCRuleDefinition, _ first: inout Bool) throws {
+        if let fieldValue = value.titleSubstring {
+            self.key("titleSubstring", &first)
+            try self.value(fieldValue)
+        }
+    }
+
     mutating func value(_ value: borrowing IPCRuleDefinition) throws {
         begin(123)
         var first = true

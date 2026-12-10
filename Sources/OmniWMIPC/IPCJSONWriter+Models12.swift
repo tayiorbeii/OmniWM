@@ -18,7 +18,8 @@ extension IPCJSONWriter {
         switch value {
         case let .set(layout):
             try argument("layout", layout, &first)
-        case .toggle:
+        case .toggle,
+             .toggleAccordion:
             break
         }
     }
@@ -270,13 +271,6 @@ extension IPCJSONWriter {
         }
         if let fieldValue = value.titleRegex {
             self.key("titleRegex", &first)
-            try self.value(fieldValue)
-        }
-    }
-
-    mutating func fields2(_ value: borrowing IPCRuleDefinition, _ first: inout Bool) throws {
-        if let fieldValue = value.titleSubstring {
-            self.key("titleSubstring", &first)
             try self.value(fieldValue)
         }
     }

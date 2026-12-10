@@ -26,8 +26,10 @@ extension NiriLayoutHandler {
                   let monitor = controller.workspaceManager.monitor(for: wsId)
             else { continue }
 
-            let layoutType = controller.settings.workspaces.layoutType(for: workspace.name)
-            if layoutType == .dwindle { continue }
+            let workspaceSettings = controller.settings.workspaces
+            if workspaceSettings.layoutType(for: workspace.name) == .dwindle { continue }
+            let accordion = workspaceSettings.isAccordion(for: workspace.name)
+            if accordion != engine.isAccordion(in: wsId) { syncAccordion(accordion, in: wsId) }
             let isActiveWorkspace = controller.workspaceManager.activeWorkspaceOrFirst(on: monitor.id)?.id == wsId
 
             guard let snapshot = makeWorkspaceSnapshot(

@@ -140,6 +140,7 @@ extension IPCAutomationManifest {
         .presentation(.quakeTerminal): "Toggle the configured Quake terminal.",
         .workspaceLayout(.toggle): "Toggle the current workspace between Niri and Dwindle.",
         .workspaceLayout(.set): "Set the current workspace layout explicitly.",
+        .workspaceLayout(.toggleAccordion): "Toggle the accordion layout for the current Niri workspace.",
         .fullscreen(.managed): "Toggle OmniWM-managed fullscreen.",
         .fullscreen(.native): "Toggle native macOS fullscreen.",
         .presentation(.overview): "Toggle the overview surface.",

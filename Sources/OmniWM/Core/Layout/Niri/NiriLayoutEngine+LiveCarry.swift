@@ -11,7 +11,8 @@ extension NiriLayoutEngine {
     ) -> Bool {
         guard let move = liveColumnMove,
               move.workspaceId == source.workspaceId,
-              target.workspaceId != source.workspaceId
+              target.workspaceId != source.workspaceId,
+              !isAccordion(in: target.workspaceId)
         else { return false }
         return findNode(by: move.windowId, in: source.workspaceId) is NiriWindow
     }

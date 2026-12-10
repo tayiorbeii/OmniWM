@@ -15,6 +15,7 @@ extension NiriLayoutEngine {
     ) -> Bool {
         assertSanctionedMutation()
         guard liveColumnMove == nil, interactiveMove == nil, interactiveResize == nil,
+              !isAccordion(in: context.workspaceId),
               let window = findNode(by: windowId, in: context.workspaceId) as? NiriWindow,
               !window.isFullscreen,
               !isExcludedFromProjection(windowToken, in: context.workspaceId),
