@@ -749,7 +749,9 @@ Array of named window groups. A group stores matching intent, never live window 
 
 Each `include` and `exclude` clause uses the [`appRules`](#apprules) matcher keys: `bundleId` (required and nonempty), plus optional `appNameSubstring`, `titleSubstring`, `titleRegex`, `axRole`, and `axSubrole`. Titles select current windows; they do not give a window a durable identity.
 
-A definition with an invalid name, a duplicate name or ID, no inclusion clauses, an empty bundle ID, or an invalid regular expression still loads, but that group reports an invalid definition instead of resolving.
+A clause can also set `profile` to select windows of one application profile. `profile` is valid only with a `bundleId` that has a profile provider; the only provider is Google Chrome (`com.google.Chrome`). The value is matched exactly, and case-sensitively, against the profile's name as shown in Chrome's profile menu (for example `"Work"`) or its profile directory (for example `"Profile 1"`). See [Chrome profiles](#chrome-profiles).
+
+A definition with an invalid name, a duplicate name or ID, no inclusion clauses, an empty bundle ID, an invalid regular expression, an empty `profile`, or a `profile` on an application without a profile provider still loads, but that group reports an invalid definition instead of resolving.
 
 ```lua
 return {
@@ -766,9 +768,28 @@ return {
                 { bundleId = "com.apple.Safari", titleRegex = "^Private" },
             },
         },
+        {
+            id = "0C7E1A55-3B9D-4E27-8F64-2D1C9B7A5E10",
+            name = "Work Chrome",
+            scope = "allWorkspaces",
+            include = {
+                { bundleId = "com.google.Chrome", profile = "Work" },
+            },
+        },
     },
 }
 ```
+
+### Chrome profiles
+
+Chrome does not expose a window's profile through the Accessibility API, and OmniWM does not use AppleScript or any extra permission to ask Chrome. Instead, when a group with a `profile` clause is resolved, the Chrome provider combines two facts:
+
+- The profile list in Chrome's `~/Library/Application Support/Google/Chrome/Local State` file. Its directory, name, and Google account name give each profile the label Chrome shows for it, such as `Alex (Work)`. The file is read only while resolving such a group, and is read again only after it changes.
+- The window's full Accessibility title. When more than one profile exists, Chrome ends each browser window title with ` - Google Chrome - <label>`. Only the text after the last ` - Google Chrome` counts, so a page title cannot claim another profile.
+
+The provider never guesses. When it cannot tell which profile owns a window, the window is listed as unresolved with the missing `profile` fact and the result is `incomplete`. This happens when `Local State` is missing or unreadable, the title cannot be read, or the title has no recognized label, as with DevTools windows. When two profiles share a label, the window still matches if every profile with that label is selected (for example, both are named `Home`), and is unresolved otherwise.
+
+This relies on Chrome's current title and `Local State` formats, which Chrome does not document and may change. Chrome Beta, Canary, Brave, Edge, Arc, and other Chromium browsers have no provider yet.
 
 ## shellPermissions
 
