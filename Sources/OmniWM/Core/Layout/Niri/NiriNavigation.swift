@@ -94,14 +94,25 @@ extension NiriLayoutEngine {
     ) -> NiriNode? {
         guard let step = direction.primaryStep(for: orientation) else { return nil }
 
-        guard let newSelection = moveSelectionByColumns(
-            steps: step,
-            currentSelection: currentSelection,
-            in: context.workspaceId,
-            targetRowIndex: targetSiblingIndex
-        ) else {
-            return nil
+        let pinnedLanes = pinnedCanvasLanes(for: context)
+        if let pinnedLanes { normalizePinnedCanvasAnchor(&state, lanes: pinnedLanes, gap: context.gaps) }
+        let neighbor = if let pinnedLanes {
+            pinnedCanvasNeighbor(
+                steps: step,
+                currentSelection: currentSelection,
+                lanes: pinnedLanes,
+                state: &state,
+                targetRowIndex: targetSiblingIndex
+            )
+        } else {
+            moveSelectionByColumns(
+                steps: step,
+                currentSelection: currentSelection,
+                in: context.workspaceId,
+                targetRowIndex: targetSiblingIndex
+            )
         }
+        guard let newSelection = neighbor else { return nil }
 
         state.activatePrevColumnOnRemoval = nil
 
@@ -207,7 +218,7 @@ extension NiriLayoutEngine {
     ) {
         assertSanctionedMutation()
         guard !isLiveColumnMoveActive(in: context.workspaceId) else { return }
-        if !projectionExclusions(in: context.workspaceId).isEmpty {
+        if !projectionExclusions(in: context.workspaceId).isEmpty || pinnedCanvasLanes(for: context) != nil {
             ensureProjectedSelectionVisible(
                 node: node,
                 context: context,
@@ -293,7 +304,7 @@ extension NiriLayoutEngine {
         }
     }
 
-    private func projectedRow(in targetColumn: NiriProjectedColumn, targetRowIndex: Int?) -> NiriWindow? {
+    func projectedRow(in targetColumn: NiriProjectedColumn, targetRowIndex: Int?) -> NiriWindow? {
         let targetRows = targetColumn.windows
         guard !targetRows.isEmpty else {
             return nil
