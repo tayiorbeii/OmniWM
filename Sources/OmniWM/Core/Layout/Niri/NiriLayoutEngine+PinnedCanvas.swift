@@ -18,7 +18,7 @@ extension NiriLayoutEngine {
         return intent
     }
 
-    private func clearPinnedCanvas(_ workspace: NiriWorkspaceState) {
+    func clearPinnedCanvas(_ workspace: NiriWorkspaceState) {
         workspace.pinnedCanvas = nil
         hasPinnedCanvases = states.values.contains { $0.pinnedCanvas != nil }
     }
@@ -382,7 +382,8 @@ extension NiriLayoutEngine {
     func pinColumn(
         _ column: NiriContainer,
         context: NiriInteractionContext,
-        state: inout ViewportState
+        state: inout ViewportState,
+        traveler: WindowToken? = nil
     ) -> Bool {
         assertSanctionedMutation()
         let workspaceId = context.workspaceId
@@ -397,10 +398,16 @@ extension NiriLayoutEngine {
         let anchor = columns.indices.contains(currentIndex + 1)
             ? columns[currentIndex + 1]
             : currentIndex > 0 ? columns[currentIndex - 1] : nil
+        let members = column.windowNodes
+        let travelerToken = traveler.flatMap { token in members.contains { $0.token == token } ? token : nil }
+            ?? members.first { $0.id == state.selectedNodeId }?.token
+            ?? (column.activeWindow ?? members.first)?.token
         workspace.pinnedCanvas = NiriPinnedCanvasIntent(
             primaryColumnId: column.id,
-            primaryRatio: workspace.pinnedCanvas?.primaryRatio ?? NiriPinnedCanvasIntent.defaultPrimaryRatio
+            primaryRatio: workspace.pinnedCanvas?.primaryRatio ?? NiriPinnedCanvasIntent.defaultPrimaryRatio,
+            travelerToken: travelerToken
         )
+        workspace.suspendedPinnedColumn = nil
         hasPinnedCanvases = true
         if currentIndex != 0 {
             if interactiveResize?.workspaceId == workspaceId { clearInteractiveResize() }
@@ -436,6 +443,7 @@ extension NiriLayoutEngine {
             normalizePinnedCanvasAnchor(&state, lanes: lanes, gap: context.gaps)
         }
         clearPinnedCanvas(workspace)
+        workspace.suspendedPinnedColumn = nil
         if wasPinned, let selected = state.selectedNodeId.flatMap({ findNode(by: $0, in: context.workspaceId) }) {
             ensureSelectionVisible(node: selected, context: context, state: &state)
         }

@@ -130,6 +130,7 @@ final class NiriWorkspaceState {
     var layoutHistory = NiriLayoutHistory()
     var accordionActiveColumnId: NodeId?
     var pinnedCanvas: NiriPinnedCanvasIntent?
+    var suspendedPinnedColumn: NiriSuspendedPinnedColumn?
 
     init(workspaceId: WorkspaceDescriptor.ID) {
         root = NiriRoot(workspaceId: workspaceId)

@@ -23,7 +23,12 @@ extension NiriLayoutHandler {
     func pinColumn(containing handle: WindowHandle) -> StructuralMutationOutcome {
         performStructuralMutation(handle: handle) { ctx, state in
             guard let column = ctx.engine.column(of: ctx.windowNode),
-                  ctx.engine.pinColumn(column, context: ctx.interactionContext(motion: ctx.motion), state: &state)
+                  ctx.engine.pinColumn(
+                      column,
+                      context: ctx.interactionContext(motion: ctx.motion),
+                      state: &state,
+                      traveler: ctx.windowNode.token
+                  )
             else { return nil }
             return NiriStructuralMutation(operation: .columnMoved)
         }

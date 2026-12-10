@@ -223,7 +223,7 @@ extension NiriLayoutEngine {
         state.selectedNodeId = incoming[activeIndex].id
     }
 
-    private func removeStaleNodes(for windows: [NiriWindow], in workspaceId: WorkspaceDescriptor.ID) {
+    func removeStaleNodes(for windows: [NiriWindow], in workspaceId: WorkspaceDescriptor.ID) {
         guard let workspaceState = states[workspaceId] else { return }
         for window in windows {
             if let stale = workspaceState.nodesByToken[window.token], stale !== window {
