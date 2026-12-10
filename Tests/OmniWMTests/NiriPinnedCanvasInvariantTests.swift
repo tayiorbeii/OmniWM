@@ -348,6 +348,68 @@ extension NiriPinnedCanvasTests {
         XCTAssertEqual(fixture.engine.pinnedCanvasIntent(in: fixture.workspaceId)?.primaryRatio, 0.6)
     }
 
+    func testLeftEdgeResizeMeasuresPartlyHiddenColumnsAsDrawn() throws {
+        var fixture = makeFixture(count: 5, width: 0.2)
+        XCTAssertTrue(fixture.engine.consumeWindow(
+            fixture.window(4), into: fixture.column(2), enteringFrom: .right,
+            context: fixture.context, state: &fixture.state
+        ))
+        XCTAssertTrue(fixture.pin(0))
+        fixture.engine.setProjectionExclusions([fixture.tokens[4]], in: fixture.workspaceId)
+        fixture.show(1)
+        fixture.state.jumpOffset(to: -100)
+        let lanes = try XCTUnwrap(fixture.lanes())
+        let drawnDistance = lanes.canvas[0 ..< 2].reduce(0) { distance, projected in
+            distance + fixture.engine.projectedPrimarySpan(
+                for: projected, workingFrame: lanes.geometry.canvasWorkingFrame,
+                gap: fixture.gap, orientation: .horizontal
+            ) + fixture.gap
+        }
+        fixture.state.rebaseOffset(by: -drawnDistance)
+        fixture.state.activeColumnIndex = 3
+        let start = try XCTUnwrap(fixture.layout().frames[fixture.tokens[1]])
+        let anchor = CGPoint(x: start.minX, y: start.midY)
+        XCTAssertTrue(fixture.engine.interactiveResizeBegin(
+            windowId: fixture.window(1).id, edges: .left, startLocation: anchor,
+            in: fixture.workspaceId, orientation: .horizontal, viewOffset: fixture.state.viewOffset
+        ))
+        var state = fixture.state
+        _ = fixture.engine.interactiveResizeUpdate(
+            currentLocation: CGPoint(x: anchor.x - 400, y: anchor.y),
+            monitorFrame: fixture.frame,
+            gaps: LayoutGaps(horizontal: fixture.gap, vertical: fixture.gap),
+            viewportState: { update in update(&state) }
+        )
+        fixture.state = state
+
+        let frame = try XCTUnwrap(fixture.layout().frames[fixture.tokens[1]])
+        XCTAssertEqual(frame.minX, lanes.geometry.canvasWorkingFrame.minX + fixture.gap, accuracy: 1)
+    }
+
+    func testClickFocusAcrossAMinimizedCanvasColumnKeepsTheDrawnCanvas() throws {
+        let (controller, workspaceId, windows) = try makePinnedController(named: "74")
+        let engine = try XCTUnwrap(controller.niriEngine)
+        controller.workspaceManager.withEngineMutationScope {
+            engine.setProjectionExclusions([windows[2].token], in: workspaceId)
+        }
+        let gap = controller.innerGap(for: try XCTUnwrap(controller.workspaceManager.monitor(for: workspaceId)))
+        var state = controller.workspaceManager.niriViewportState(for: workspaceId)
+        state.selectedNodeId = windows[1].id
+        state.activeColumnIndex = 1
+        state.jumpOffset(to: -gap)
+        let firstSpan = try XCTUnwrap(engine.column(of: windows[1])).cachedWidth
+
+        controller.niriLayoutHandler.activateNode(
+            windows[3], in: workspaceId, state: &state,
+            options: .init(
+                ensureVisible: false, layoutRefresh: false, axFocus: false, clickFocusWithoutScrolling: true
+            )
+        )
+
+        XCTAssertEqual(state.activeColumnIndex, 3)
+        XCTAssertEqual(state.viewOffset, -gap - firstSpan - gap, accuracy: 0.5)
+    }
+
     func testPinnedCanvasCommandsStayOutOfLayoutHistory() {
         for action in [ColumnAction.togglePinnedCanvas, .pin, .unpin, .widenPinnedLane, .narrowPinnedLane] {
             XCTAssertNil(CommandHandler.layoutChangeCoverage(of: .column(action)), "\(action)")

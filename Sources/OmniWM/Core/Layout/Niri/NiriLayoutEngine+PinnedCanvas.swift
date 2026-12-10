@@ -326,14 +326,34 @@ extension NiriLayoutEngine {
         var state = state
         normalizePinnedCanvasAnchor(&state, lanes: lanes, gap: gap)
         let anchorIndex = projectedActiveColumnIndex(state: state, columns: lanes.canvas, in: workspaceId)
-        func position(_ index: Int) -> CGFloat {
-            lanes.canvas[..<index].reduce(0) { $0 + $1.column.cachedWidth + gap }
-        }
-        let leftEdge = lanes.geometry.canvasWorkingFrame.minX + position(columnIndex)
-            - (position(anchorIndex) + state.viewOffset)
+        let leftEdge = lanes.geometry.canvasWorkingFrame.minX + canvasPosition(of: columnIndex, in: lanes, gap: gap)
+            - (canvasPosition(of: anchorIndex, in: lanes, gap: gap) + state.viewOffset)
         let edgeTravel: CGFloat = anchorIndex > columnIndex ? 2 : 1
         let room = (leftEdge - lanes.geometry.canvasWorkingFrame.minX - gap) / edgeTravel
         return column.cachedWidth + max(0, room)
+    }
+
+    func canvasPosition(of index: Int, in lanes: NiriPinnedCanvasLanes, gap: CGFloat) -> CGFloat {
+        lanes.canvas[..<index].reduce(0) { position, projected in
+            position + projectedPrimarySpan(
+                for: projected, workingFrame: lanes.geometry.canvasWorkingFrame, gap: gap, orientation: .horizontal
+            ) + gap
+        }
+    }
+
+    func rebasePinnedCanvasAnchor(
+        to column: NiriContainer,
+        lanes: NiriPinnedCanvasLanes,
+        state: inout ViewportState,
+        gap: CGFloat
+    ) {
+        normalizePinnedCanvasAnchor(&state, lanes: lanes, gap: gap)
+        guard let target = lanes.canvas.firstIndex(where: { $0.column === column }) else { return }
+        let current = projectedActiveColumnIndex(state: state, columns: lanes.canvas, in: lanes.workspaceId)
+        state.rebaseOffset(
+            by: canvasPosition(of: current, in: lanes, gap: gap) - canvasPosition(of: target, in: lanes, gap: gap)
+        )
+        state.activeColumnIndex = lanes.canvas[target].durableIndex
     }
 
     func pinColumn(

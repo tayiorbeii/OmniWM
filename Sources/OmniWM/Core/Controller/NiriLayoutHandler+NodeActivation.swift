@@ -131,12 +131,6 @@ extension NiriLayoutHandler {
         let gap = controller.innerGap(for: monitor)
         let workingFrame = controller.niriWorkingFrame(for: monitor)
         let orientation = controller.settings.monitors.effectiveOrientation(for: monitor)
-        if let lanes = engine.pinnedCanvasLanes(
-            in: workspaceId, workingFrame: workingFrame, gap: gap,
-            orientation: orientation, scale: controller.backingScaleFactor(for: monitor)
-        ) {
-            engine.normalizePinnedCanvasAnchor(&state, lanes: lanes, gap: gap)
-        }
         let currentIndex = min(max(state.activeColumnIndex, 0), columns.count - 1)
         guard currentIndex != targetIndex else { return }
 
@@ -148,6 +142,13 @@ extension NiriLayoutHandler {
                     gaps: gap,
                     contentInset: engine.tabContentInset(for: column)
                 )
+            }
+            if let lanes = engine.pinnedCanvasLanes(
+                in: workspaceId, workingFrame: workingFrame, gap: gap,
+                orientation: orientation, scale: controller.backingScaleFactor(for: monitor)
+            ) {
+                engine.rebasePinnedCanvasAnchor(to: column, lanes: lanes, state: &state, gap: gap)
+                return
             }
             rebaseViewportAnchor(
                 indices: (from: currentIndex, to: targetIndex),
