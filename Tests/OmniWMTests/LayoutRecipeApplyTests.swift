@@ -140,6 +140,35 @@ final class LayoutRecipeApplyTests: XCTestCase {
         XCTAssertEqual(repeated.windows.map(\.status), [.unchanged, .unchanged, .unchanged])
     }
 
+    func testFullSpanStepComparesTheAxisItToggles() async throws {
+        let fixture = try makeFixture()
+        let active = fixture.workspace("1")
+        fixture.add([1, 11], to: active)
+        fixture.add([2], to: fixture.workspace("2"))
+        _ = fixture.manager.setManagedFocus(fixture.token(11), in: active, onMonitor: fixture.monitors[0].id)
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
+        fixture.select(11, in: active)
+        fixture.controller.settings.savedWindowGroups = [browsers(scope: .allWorkspaces)]
+        fixture.controller.settings.layoutRecipes = [
+            SavedLayoutRecipe(name: "Gather", group: "Browsers", action: .gatherColumn),
+            SavedLayoutRecipe(name: "Wide", group: "Browsers", action: .gatherColumn, fullSpan: true)
+        ]
+        XCTAssertEqual(
+            try fixture.controller.applyLayoutRecipe(named: "Gather", reader: reader()).get().outcome,
+            .applied
+        )
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
+        let column = try XCTUnwrap(fixture.node(1, in: active).flatMap {
+            fixture.engine.findColumn(containing: $0, in: active)
+        })
+        column.isFullHeight = true
+
+        let application = try fixture.controller.applyLayoutRecipe(named: "Wide", reader: reader()).get()
+
+        XCTAssertEqual(application.steps.first { $0.step == .fullSpan }?.status, .applied)
+        XCTAssertTrue(column.isFullWidth)
+    }
+
     func testStaleOrIneligibleTokenIsRefusedBeforeAnyChange() async throws {
         let fixture = try makeFixture()
         let active = fixture.workspace("1")

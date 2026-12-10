@@ -423,11 +423,12 @@ extension WMController {
         case .fullSpan:
             guard let fullSpan = recipe.fullSpan,
                   let handle = layoutRecipeAnchorHandle(plan),
-                  let column = layoutRecipeColumn(handle)
+                  let column = layoutRecipeColumn(handle),
+                  let orientation = layoutRecipeOrientation(handle)
             else {
                 return .failed
             }
-            guard column.isFullPrimarySpan != fullSpan else { return .unchanged }
+            guard column.isFullPrimarySpan(orientation) != fullSpan else { return .unchanged }
             return handler.toggleContainerFullPrimarySpan(target: .window(handle)) ? .applied : .failed
         case .tabbed:
             guard let tabbed = recipe.tabbed,
@@ -448,6 +449,16 @@ extension WMController {
         plan.members.first.flatMap { workspaceManager.handle(for: $0) }
     }
 
+    private func layoutRecipeOrientation(_ handle: WindowHandle) -> Monitor.Orientation? {
+        guard let engine = niriEngine,
+              let workspaceId = workspaceManager.entry(for: handle.id)?.workspaceId,
+              let monitor = workspaceManager.monitor(for: workspaceId)
+        else {
+            return nil
+        }
+        return niriLayoutHandler.resolvedOrientation(for: workspaceId, monitor: monitor, engine: engine)
+    }
+
     private func layoutRecipeColumn(_ handle: WindowHandle) -> NiriContainer? {
         guard let engine = niriEngine,
               let workspaceId = workspaceManager.entry(for: handle.id)?.workspaceId,
@@ -460,7 +471,7 @@ extension WMController {
 }
 
 extension NiriContainer {
-    var isFullPrimarySpan: Bool {
-        isFullWidth || isFullHeight
+    func isFullPrimarySpan(_ orientation: Monitor.Orientation) -> Bool {
+        orientation == .vertical ? isFullHeight : isFullWidth
     }
 }
