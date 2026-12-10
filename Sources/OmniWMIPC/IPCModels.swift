@@ -22,6 +22,7 @@ public enum IPCRequestKind: String, Codable, Equatable, Sendable {
     case window
     case windowMark = "window-mark"
     case windowGather = "window-gather"
+    case windowGroup = "window-group"
     case dwindle
     case shell
     case subscribe
@@ -38,6 +39,7 @@ public enum IPCResponseKind: String, Codable, Equatable, Sendable {
     case window
     case windowMark = "window-mark"
     case windowGather = "window-gather"
+    case windowGroup = "window-group"
     case dwindle
     case shell
     case subscribe
@@ -65,6 +67,8 @@ public enum IPCResponseKind: String, Codable, Equatable, Sendable {
             self = .windowMark
         case .windowGather:
             self = .windowGather
+        case .windowGroup:
+            self = .windowGroup
         case .dwindle:
             self = .dwindle
         case .shell:
@@ -113,6 +117,10 @@ public enum IPCErrorCode: String, Codable, Equatable, Sendable, Error {
     case wrongWorkspace = "wrong_workspace"
     case membershipMismatch = "membership_mismatch"
     case focusConflict = "focus_conflict"
+    case invalidGroupName = "invalid_group_name"
+    case unknownGroup = "unknown_group"
+    case invalidGroup = "invalid_group"
+    case groupScopeUnavailable = "group_scope_unavailable"
     case busy
     case internalError = "internal_error"
 }

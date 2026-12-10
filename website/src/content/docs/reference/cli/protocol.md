@@ -13,7 +13,7 @@ sidebar:
 {
   "version": 23,
   "id": "<uuid>",
-  "kind": "<ping|version|command|capture|query|rule|workspace|window|window-mark|window-gather|dwindle|shell|subscribe>",
+  "kind": "<ping|version|command|capture|query|rule|workspace|window|window-mark|window-gather|window-group|dwindle|shell|subscribe>",
   "authorizationToken": "<token>",
   "payload": { ... }
 }
@@ -225,10 +225,10 @@ Both fields are required. `from` is `workspace`, `monitor`, or `all`; `omniwmctl
   "version": 23,
   "id": "<request-id>",
   "ok": true,
-  "kind": "<ping|version|command|capture|query|rule|workspace|window|window-mark|window-gather|dwindle|shell|subscribe>",
+  "kind": "<ping|version|command|capture|query|rule|workspace|window|window-mark|window-gather|window-group|dwindle|shell|subscribe>",
   "status": "<success|executed|ignored|error|subscribed>",
   "result": {
-    "kind": "<pong|version|capture|workspace-bar|active-workspace|focused-monitor|apps|metrics|focused-window|windows|workspaces|displays|dwindle-tree|rules|rule-actions|queries|commands|subscriptions|capabilities|subscribed|window-marks|window-gather|shell-widgets>",
+    "kind": "<pong|version|capture|workspace-bar|active-workspace|focused-monitor|apps|metrics|focused-window|windows|workspaces|displays|dwindle-tree|rules|rule-actions|queries|commands|subscriptions|capabilities|subscribed|window-marks|window-gather|window-groups|window-group|window-group-resolution|shell-widgets>",
     "payload": { ... }
   }
 }
@@ -246,6 +246,8 @@ A `window-gather` response has `kind: "window-gather"` and, unless OmniWM is dis
 - `windows`: one entry per requested ID, in request order, with `windowId`, `status`, and an optional `reason`. The status is `moved` or `unchanged` after a gather, `unchanged` when nothing changed, and otherwise `blocked` (no problem was found with it before the request was refused), `refused`, or `unresolved` (the ID does not name a managed window). The per-window reasons are `invalid_window_id`, `stale_window_id`, `duplicate_window`, `not_found`, `outside_reach`, `scratchpad`, `native_fullscreen`, `app_hidden`, `minimized`, `native_withdrawn`, `floating`, `unsupported_layout`, `layout_conflict`, and `layout_fullscreen`.
 
 A gather returns `status: "executed"` once OmniWM has published the whole change in one model update and requested one relayout; window frames settle afterwards. An already satisfied request returns `no_change` with `status: "ignored"`. A refusal changes nothing and returns `status: "error"`; its `code` comes from the request-level reason, or for `window_refused` from the first refused window in request order: `invalid_arguments` for malformed or duplicate IDs and an empty list, `stale_window_id`, `not_found` for unknown windows or no destination, `unsupported_layout`, `ineligible_window`, `does_not_fit`, or `workspace_state_conflict` for `layout_conflict`. While OmniWM is disabled or Overview is open, the request returns `ignored_disabled` or `ignored_overview` with `status: "ignored"`.
+
+`window group` requests use `kind: "window-group"` with a payload of `{"name": "list"}`, `{"name": "inspect", "group": "<name>"}`, or `{"name": "resolve", "group": "<name>"}`. `list` returns `result.kind: "window-groups"` with a `groups` array of `id`, `name`, `scope` (`active-workspace` or `all-workspaces`), `inclusionCount`, `exclusionCount`, and `isValid`. `inspect` returns `result.kind: "window-group"` with the definition's `id`, `name`, `scope`, `include` and `exclude` matchers, and `issues` (`code`, optional `clause` with `kind` and `index`, optional `message`). `resolve` returns `result.kind: "window-group-resolution"` with `status` (`resolved`, `no-match`, or `incomplete`), the captured `workspace` for `active-workspace` groups, ordered `members`, `unresolved` windows, and `stale` window IDs. Each window has a session-scoped `id`, optional `workspace`, `app`, and `title`, `isAppHidden`, `matchedClause` for members, and `unresolvedClauses` naming the clause and missing `facts` (`application`, `title`, or `accessibility-role`). An `invalid_group` or `group_scope_unavailable` failure includes the `window-group` definition as its result.
 
 A `dwindle` response has no `result`. `status: "executed"` means OmniWM accepted the new tree and asked for a relayout. An unchanged tree returns `no_change` with `status: "ignored"`, and a refused one changes nothing. [Replace](/reference/cli/queries/#replace) lists the checks and their codes.
 

@@ -733,6 +733,43 @@ return {
 }
 ```
 
+## savedWindowGroups
+
+**Unreleased:** available when building from `main`.
+
+Array of named window groups. A group stores matching intent, never live window IDs or marks, and is resolved on request against the managed windows that exist at that moment. Loading or saving groups never focuses, reveals, moves, or relayouts a window. The default is an empty list. Inspect and resolve groups with [`omniwmctl window group`](/reference/cli/actions/#saved-window-groups).
+
+| Key | Type | Description |
+| --- | --- | --- |
+| `id` | string (UUID) | Stable group identity. Generate one with `uuidgen` and keep it unchanged when editing. |
+| `name` | string | Group name. Leading and trailing whitespace is ignored; names are case-sensitive and must be unique and free of control characters. Group names are independent of window mark names. |
+| `scope` | string | `"activeWorkspace"` (the active workspace on the focused monitor, captured when the group is resolved) or `"allWorkspaces"`. There is no default and no fallback to another monitor or workspace. |
+| `include` | array of tables | Matcher clauses; a window matching any clause is a member. At least one is required. |
+| `exclude` *(optional)* | array of tables | Matcher clauses that remove windows from the group; an exclusion always wins. Defaults to empty. |
+
+Each `include` and `exclude` clause uses the [`appRules`](#apprules) matcher keys: `bundleId` (required and nonempty), plus optional `appNameSubstring`, `titleSubstring`, `titleRegex`, `axRole`, and `axSubrole`. Titles select current windows; they do not give a window a durable identity.
+
+A definition with an invalid name, a duplicate name or ID, no inclusion clauses, an empty bundle ID, or an invalid regular expression still loads, but that group reports an invalid definition instead of resolving.
+
+```lua
+return {
+    savedWindowGroups = {
+        {
+            id = "6F1B5D0E-6A1F-4C0B-9D7E-0B5E2B9A1C01",
+            name = "Browsers",
+            scope = "allWorkspaces",
+            include = {
+                { bundleId = "com.apple.Safari" },
+                { bundleId = "org.mozilla.firefox" },
+            },
+            exclude = {
+                { bundleId = "com.apple.Safari", titleRegex = "^Private" },
+            },
+        },
+    },
+}
+```
+
 ## shellPermissions
 
 **Settings > Network & Permissions** writes these decisions to the app’s `settings.luau`. They are separate from widget `settings.luau` declarations and `shell.luau` layout/options. External edits are live-reloaded. The section is optional: missing widget/program lists are empty, and missing service switches default to on.

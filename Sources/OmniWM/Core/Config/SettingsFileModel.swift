@@ -38,6 +38,7 @@ struct SettingsFileModel: Codable, Equatable {
     var monitorDwindleOverrides: [MonitorDwindleSettings]
     var monitorGapOverrides: [MonitorGapSettings]
     var shellPermissions: ShellPermissionDecisions
+    var savedWindowGroups: [SavedWindowGroup]
 
     struct General: Codable, Equatable {
         var hotkeysEnabled: Bool
@@ -161,6 +162,7 @@ extension SettingsFileModel {
             .decodeIfPresent([MonitorGapSettings].self, forKey: .monitorGapOverrides) ?? []
         shellPermissions = try container
             .decodeIfPresent(ShellPermissionDecisions.self, forKey: .shellPermissions) ?? ShellPermissionDecisions()
+        savedWindowGroups = try container.decodeIfPresent([SavedWindowGroup].self, forKey: .savedWindowGroups) ?? []
     }
 }
 
@@ -201,6 +203,7 @@ extension SettingsFileModel {
         monitorGapOverrides = export.monitorGapSettings
         shellPermissions = export.shellPermissions
         appTheming = export.appTheming
+        savedWindowGroups = export.savedWindowGroups
     }
 
     func toSettingsExport() -> SettingsExport {
@@ -249,7 +252,8 @@ extension SettingsFileModel {
             quakeTerminal: quakeTerminal,
             appTheming: appTheming,
             tabRailAppIcons: appearance.tabRailAppIcons,
-            shellPermissions: shellPermissions
+            shellPermissions: shellPermissions,
+            savedWindowGroups: savedWindowGroups
         )
         general.applyWorkspaceBehavior(to: &export)
         return export

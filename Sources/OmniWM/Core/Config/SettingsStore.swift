@@ -100,6 +100,10 @@ final class SettingsStore {
         }
     }
 
+    var savedWindowGroups = SettingsStore.defaultExport.savedWindowGroups {
+        didSet { scheduleSave() }
+    }
+
     @discardableResult
     func setScriptAppRules(_ rules: [AppRule]) -> Bool {
         ruleSet.setScriptRules(rules, configured: appRules)
@@ -475,6 +479,7 @@ extension SettingsStore {
         workspaceBar.applyAppearance(export.workspaceBar, monitorOverrides: export.monitorBarSettings)
 
         appRules = export.appRules
+        savedWindowGroups = export.savedWindowGroups
         monitors.orientationOverrides = export.monitorOrientationSettings
         niri.monitorOverrides = export.monitorNiriSettings
 

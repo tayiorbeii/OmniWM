@@ -124,6 +124,7 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
     weak var wmController: WMController?
     let focusSession: CommandPaletteFocusSession
     let actionExecutor: CommandPaletteActionExecutor
+    let groupBrowser = CommandPaletteGroupBrowser()
     private let menuSession: CommandPaletteMenuSession
     private var isProgrammaticDismiss = false
     var isConfirmingClipboardClear = false
@@ -210,6 +211,7 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
         menuSession.resetCache()
         isMenuLoading = false
         resetLauncherState(settings: wmController.settings)
+        groupBrowser.load(wmController.savedWindowGroupCatalog)
         beginUnifiedSearchSession(requestedMode: mode, settings: wmController.settings)
         searchText = ""
         selectedItemID = nil
@@ -310,7 +312,8 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
         case .commands:
             .commands(CommandPaletteSearch.filterCommandItems(commandItems, query: searchText))
         case .applications,
-             .files:
+             .files,
+             .groups:
             .launcher
         }
     }
@@ -421,6 +424,7 @@ extension CommandPaletteController {
 
     private func clearPresentedContent() {
         menuSession.resetCache()
+        groupBrowser.clear()
         actionFeedbackText = nil
         searchText = ""
         selectedItemID = nil

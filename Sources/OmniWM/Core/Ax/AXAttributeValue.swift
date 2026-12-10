@@ -53,4 +53,13 @@ enum AXAttributeValue {
         }
         return ScreenCoordinateSpace.toAppKit(rect: CGRect(origin: position, size: size))
     }
+
+    static func isReadFailure(_ value: CFTypeRef?) -> Bool {
+        guard let value, CFGetTypeID(value) == AXValueGetTypeID() else { return false }
+        let axValue = unsafeDowncast(value, to: AXValue.self)
+        guard AXValueGetType(axValue) == .axError else { return false }
+        var error = AXError.success
+        guard AXValueGetValue(axValue, .axError, &error) else { return true }
+        return error != .noValue && error != .attributeUnsupported
+    }
 }

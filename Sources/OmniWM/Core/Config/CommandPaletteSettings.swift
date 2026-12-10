@@ -25,6 +25,7 @@ extension SettingsExport.CommandPalette {
         }
         disabledModes = try modes(.disabledModes, default: [])
         searchedModes = try modes(.searchedModes, default: Self.defaultSearchedModes)
+            .filter(CommandPaletteMode.unifiedSearchModes.contains)
         openExpanded = try container.decodeIfPresent(Bool.self, forKey: .openExpanded) ?? false
     }
 
@@ -95,7 +96,7 @@ final class CommandPaletteSettings {
 
     func setMode(_ mode: CommandPaletteMode, searched: Bool) {
         if searched {
-            guard !searchedModes.contains(mode) else { return }
+            guard CommandPaletteMode.unifiedSearchModes.contains(mode), !searchedModes.contains(mode) else { return }
             searchedModes.append(mode)
         } else {
             searchedModes.removeAll { $0 == mode }
@@ -127,7 +128,9 @@ final class CommandPaletteSettings {
 
 extension SettingsExport.CommandPalette: SettingsWireNames {
     static var settingsWireNames: [String: [String]] {
-        let names = CommandPaletteMode.allCases.map(\.rawValue)
-        return [CodingKeys.disabledModes.stringValue: names, CodingKeys.searchedModes.stringValue: names]
+        [
+            CodingKeys.disabledModes.stringValue: CommandPaletteMode.allCases.map(\.rawValue),
+            CodingKeys.searchedModes.stringValue: CommandPaletteMode.unifiedSearchModes.map(\.rawValue)
+        ]
     }
 }

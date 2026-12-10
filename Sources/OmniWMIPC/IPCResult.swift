@@ -24,6 +24,9 @@ public enum IPCResultKind: String, Codable, Equatable, Sendable {
     case subscribed
     case windowMarks = "window-marks"
     case windowGather = "window-gather"
+    case windowGroups = "window-groups"
+    case windowGroup = "window-group"
+    case windowGroupResolution = "window-group-resolution"
     case metrics
     case shellWidgets = "shell-widgets"
     case dwindleTree = "dwindle-tree"
@@ -81,6 +84,9 @@ public struct IPCResult: Codable, Equatable, Sendable {
         case subscribed(IPCSubscribeResult)
         case windowMarks(IPCWindowMarksResult)
         case windowGather(IPCWindowGatherResult)
+        case windowGroups(IPCWindowGroupsResult)
+        case windowGroup(IPCWindowGroupDefinition)
+        case windowGroupResolution(IPCWindowGroupResolution)
         case metrics(IPCMetricsQueryResult)
         case shellWidgets(IPCShellWidgetsQueryResult)
         case dwindleTree(IPCDwindleTreeQueryResult)
@@ -178,6 +184,18 @@ public struct IPCResult: Codable, Equatable, Sendable {
         self.init(kind: .windowGather, payload: .windowGather(windowGather))
     }
 
+    public init(windowGroups: IPCWindowGroupsResult) {
+        self.init(kind: .windowGroups, payload: .windowGroups(windowGroups))
+    }
+
+    public init(windowGroup: IPCWindowGroupDefinition) {
+        self.init(kind: .windowGroup, payload: .windowGroup(windowGroup))
+    }
+
+    public init(windowGroupResolution: IPCWindowGroupResolution) {
+        self.init(kind: .windowGroupResolution, payload: .windowGroupResolution(windowGroupResolution))
+    }
+
     public init(metrics: IPCMetricsQueryResult) {
         self.init(kind: .metrics, payload: .metrics(metrics))
     }
@@ -238,6 +256,12 @@ public struct IPCResult: Codable, Equatable, Sendable {
             payload = .windowMarks(try container.decode(IPCWindowMarksResult.self, forKey: .payload))
         case .windowGather:
             payload = .windowGather(try container.decode(IPCWindowGatherResult.self, forKey: .payload))
+        case .windowGroups:
+            payload = .windowGroups(try container.decode(IPCWindowGroupsResult.self, forKey: .payload))
+        case .windowGroup:
+            payload = .windowGroup(try container.decode(IPCWindowGroupDefinition.self, forKey: .payload))
+        case .windowGroupResolution:
+            payload = .windowGroupResolution(try container.decode(IPCWindowGroupResolution.self, forKey: .payload))
         case .metrics:
             payload = .metrics(try container.decode(IPCMetricsQueryResult.self, forKey: .payload))
         case .dwindleTree:
@@ -291,6 +315,12 @@ public struct IPCResult: Codable, Equatable, Sendable {
         case let .windowMarks(payload):
             try container.encode(payload, forKey: .payload)
         case let .windowGather(payload):
+            try container.encode(payload, forKey: .payload)
+        case let .windowGroups(payload):
+            try container.encode(payload, forKey: .payload)
+        case let .windowGroup(payload):
+            try container.encode(payload, forKey: .payload)
+        case let .windowGroupResolution(payload):
             try container.encode(payload, forKey: .payload)
         case let .metrics(payload):
             try container.encode(payload, forKey: .payload)

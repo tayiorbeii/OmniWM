@@ -10,4 +10,7 @@ enum CommandPaletteMode: String, CaseIterable, Codable {
     case commands
     case applications
     case files
+    case groups
+
+    static let unifiedSearchModes = allCases.filter { $0 != .groups }
 }

@@ -81,6 +81,10 @@ enum CLIRenderer {
              .wrongWorkspace,
              .membershipMismatch,
              .focusConflict,
+             .invalidGroupName,
+             .unknownGroup,
+             .invalidGroup,
+             .groupScopeUnavailable,
              .busy,
              .invalidArguments,
              .invalidRequest,
@@ -170,6 +174,8 @@ enum CLIRenderer {
                 return "\(status)\n\(CLIDiagnosticsRenderer.formattedCapture(capture, format: format))"
             case let .windowGather(gather)?:
                 return "\(status)\n\(formattedWindowGather(gather, format: format))"
+            case let .windowGroup(definition)?:
+                return "\(status)\n\(CLIWindowGroupRenderer.formattedDefinition(definition, format: format))"
             default:
                 return status
             }
@@ -222,6 +228,10 @@ enum CLIRenderer {
             return formattedWindowMarks(payload, format: format)
         case let .windowGather(payload):
             return formattedWindowGather(payload, format: format)
+        case .windowGroups,
+             .windowGroup,
+             .windowGroupResolution:
+            return CLIWindowGroupRenderer.formatted(payload, format: format)
         case let .shellWidgets(payload):
             return formattedShellWidgets(payload, format: format)
         case let .dwindleTree(payload):
@@ -316,13 +326,14 @@ extension CLIRenderer {
         let windowRows = payload.windowActions.map { [$0.path, $0.summary, "window"] }
         let windowMarkRows = payload.windowMarkActions.map { [$0.path, $0.summary, "window-mark"] }
         let windowGatherRows = payload.windowGatherActions.map { [$0.path, $0.summary, "window-gather"] }
+        let windowGroupRows = payload.windowGroupActions.map { [$0.path, $0.summary, "window-group"] }
         let dwindleRows = payload.dwindleActions.map { [$0.path, $0.summary, "dwindle"] }
         let shellRows = payload.shellActions.map { [$0.path, $0.summary, "shell"] }
 
         return CLITableRenderer.formatRows(
             headers: ["PATH", "SUMMARY", "SURFACE"],
-            rows: commandRows + workspaceRows + windowRows + windowMarkRows + windowGatherRows + dwindleRows +
-                shellRows,
+            rows: commandRows + workspaceRows + windowRows + windowMarkRows + windowGatherRows + windowGroupRows +
+                dwindleRows + shellRows,
             format: format
         )
     }
@@ -354,6 +365,7 @@ extension CLIRenderer {
             ["window-actions", String(payload.windowActions.count)],
             ["window-mark-actions", String(payload.windowMarkActions.count)],
             ["window-gather-actions", String(payload.windowGatherActions.count)],
+            ["window-group-actions", String(payload.windowGroupActions.count)],
             ["dwindle-actions", String(payload.dwindleActions.count)],
             ["shell-actions", String(payload.shellActions.count)],
             ["subscriptions", String(payload.subscriptions.count)]

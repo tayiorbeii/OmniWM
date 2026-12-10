@@ -94,6 +94,7 @@ final class IPCCaptureContractTests: XCTestCase {
             windowActions: [],
             windowMarkActions: [],
             windowGatherActions: [],
+            windowGroupActions: [],
             dwindleActions: [],
             shellActions: [],
             subscriptions: []
@@ -104,6 +105,7 @@ final class IPCCaptureContractTests: XCTestCase {
             windowActions: [],
             windowMarkActions: [],
             windowGatherActions: [],
+            windowGroupActions: [],
             dwindleActions: [],
             shellActions: []
         )

@@ -65,6 +65,8 @@ struct AXWindowFacts: Equatable, Sendable {
     let attributeFetchSucceeded: Bool
     var isMain: Bool?
     var isModal: Bool?
+    var roleReadFailed = false
+    var subroleReadFailed = false
 }
 
 struct AXWindowDecisionEvidence: Equatable, Sendable {

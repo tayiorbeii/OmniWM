@@ -76,7 +76,7 @@ extension AXWindowService {
 
         let fullscreenButtonValue = attributeValue(.fullScreenButton)
         let buttonState = fullscreenButtonState(fullscreenButtonValue)
-        return makeWindowFacts(
+        var facts = makeWindowFacts(
             AXWindowFactAttributeValues(
                 role: AXAttributeValue.stringValue(attributeValue(.role)),
                 subrole: AXAttributeValue.stringValue(attributeValue(.subrole)),
@@ -93,6 +93,9 @@ extension AXWindowService {
             bundleId: bundleId,
             attributeFetchSucceeded: buttonState.succeeded
         )
+        facts.roleReadFailed = AXAttributeValue.isReadFailure(attributeValue(.role))
+        facts.subroleReadFailed = AXAttributeValue.isReadFailure(attributeValue(.subrole))
+        return facts
     }
 
     private static func fullscreenButtonState(_ value: CFTypeRef?) -> (enabled: Bool?, succeeded: Bool) {

@@ -18,6 +18,7 @@ final class SettingsControlCoverageTests: XCTestCase {
             .generalHotkeysEnabled,
             .scratchpadsLabels
         ],
+        "Saved window groups are defined in the file and browsed from the command palette.": [.savedWindowGroups],
         "The Hidden Bar page edits the active shell profile. Its base values can be set in the file.": [
             .hiddenBarEnabled, .hiddenBarRehideIntervalSeconds
         ],

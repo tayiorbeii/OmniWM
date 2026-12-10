@@ -51,6 +51,10 @@ struct CommandPaletteEnvironment {
     var ownBundleIdentifier: () -> String? = { Bundle.main.bundleIdentifier }
     var ownProcessIdentifier: () -> pid_t = { NSRunningApplication.current.processIdentifier }
     var presentationShortcuts: (WMController) -> PresentationShortcuts = { $0.presentationShortcuts() }
+    var savedWindowGroupReader: (WMController) -> SavedWindowGroupSnapshotReader = {
+        $0.defaultSavedWindowGroupReader
+    }
+
     var fetchMenuItems: (pid_t) -> [MenuItemModel] = { MenuAnywhereFetcher().fetchMenuItemsSync(for: $0) }
     var applicationActivationNotifications: NotificationCenter = NSWorkspace.shared.notificationCenter
     var performCommand: (WMController, HotkeyCommand) -> ExternalCommandResult = { controller, command in

@@ -99,6 +99,11 @@ actor IPCApplicationBridge {
                 IPCWindowGatherRequestExecutor(controller: controller, sessionToken: sessionToken)
                     .response(for: windowGather, id: request.id)
             }
+        case let .windowGroup(windowGroup):
+            return await MainActor.run {
+                IPCWindowGroupRequestExecutor(controller: controller, sessionToken: sessionToken)
+                    .response(for: windowGroup, id: request.id)
+            }
         case let .dwindle(dwindle):
             return await MainActor.run {
                 IPCDwindleRequestExecutor(controller: controller, sessionToken: sessionToken)
@@ -142,6 +147,7 @@ actor IPCApplicationBridge {
              .window,
              .windowMark,
              .windowGather,
+             .windowGroup,
              .dwindle,
              .shell,
              .subscribe:

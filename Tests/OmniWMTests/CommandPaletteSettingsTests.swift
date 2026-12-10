@@ -37,6 +37,21 @@ final class CommandPaletteSettingsTests: XCTestCase {
     }
 
     @MainActor
+    func testGroupsCannotBeAUnifiedSearchMode() throws {
+        let source = "return { commandPalette = { searchedModes = { 'groups', 'windows' } } }"
+        XCTAssertEqual(try SettingsLuauFixture.decode(Data(source.utf8)).commandPalette.searchedModes, [.windows])
+
+        let settings = CommandPaletteSettings()
+        settings.setMode(.groups, searched: true)
+        XCTAssertFalse(settings.searchedModes.contains(.groups))
+        XCTAssertFalse(CommandPaletteMode.unifiedSearchModes.contains(.groups))
+        XCTAssertEqual(
+            SettingsExport.CommandPalette.settingsWireNames["searchedModes"],
+            CommandPaletteMode.unifiedSearchModes.map(\.rawValue)
+        )
+    }
+
+    @MainActor
     func testSettingsOwnerImportsAndExportsCommandPalette() {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

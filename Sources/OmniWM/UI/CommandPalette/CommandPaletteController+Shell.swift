@@ -13,6 +13,7 @@ extension CommandPaletteController {
         case .commands: "command"
         case .applications: "app.fill"
         case .files: "folder"
+        case .groups: "square.stack.3d.up"
         }
     }
 
@@ -38,6 +39,10 @@ extension CommandPaletteController {
             return "No applications found"
         case .files:
             return "No files found"
+        case .groups:
+            return searchText.isEmpty
+                ? "No saved window groups. Add them to savedWindowGroups in settings.luau."
+                : "No saved window groups found"
         }
     }
 
@@ -120,6 +125,8 @@ extension CommandPaletteController {
         case .applications,
              .files:
             launcherRows(into: &data, size: size)
+        case .groups:
+            groupRows(into: &data, limit: Float(size.height))
         }
     }
 
@@ -433,6 +440,7 @@ extension CommandPaletteMode {
         case .commands: "command"
         case .applications: "square.grid.3x3"
         case .files: "folder"
+        case .groups: "square.stack.3d.up"
         }
     }
 }

@@ -5,8 +5,8 @@ enum SettingsFieldID: String, CaseIterable {
     case appRules, appTheming, appearance, borders, clipboard, commandPalette, dwindle, focus, gaps, general, gestures
     case hiddenBar, hotkeys, island, keyboardModes, launcher, monitorBarOverrides, monitorDwindleOverrides
     case monitorGapOverrides, monitorNiriOverrides, monitorOrientationOverrides, monitors, mouseWarp, niri, overview
-    case quakeTerminal, routing, scratchpads, shellPermissions, statusBar, statusMenu, windowSwitcher, workspaceBar
-    case workspaces
+    case quakeTerminal, routing, savedWindowGroups, scratchpads, shellPermissions, statusBar, statusMenu, windowSwitcher
+    case workspaceBar, workspaces
     case appThemingCustom = "appTheming.custom"
     case appThemingGhostty = "appTheming.ghostty"
     case appThemingGhosttyEnabled = "appTheming.ghostty.enabled"

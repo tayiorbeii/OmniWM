@@ -72,8 +72,24 @@ struct CompiledWindowRule {
         bundleId: borrowing String?, appName: borrowing String?, title: String?,
         role: borrowing String?, subrole: borrowing String?
     ) -> Bool {
-        guard matchesApp(bundleId: bundleId, appName: appName) else { return false }
+        matchesApp(bundleId: bundleId, appName: appName)
+            && matchesTitle(title)
+            && matchesAccessibilityRole(role: role, subrole: subrole)
+    }
 
+    var requiresAccessibilityRole: Bool {
+        requiresRole || requiresSubrole
+    }
+
+    var requiresRole: Bool {
+        nonEmpty(rule.axRole) != nil
+    }
+
+    var requiresSubrole: Bool {
+        nonEmpty(rule.axSubrole) != nil
+    }
+
+    func matchesTitle(_ title: String?) -> Bool {
         if let titleSubstring = nonEmpty(rule.titleSubstring) {
             guard let title,
                   title.localizedCaseInsensitiveContains(titleSubstring)
@@ -90,15 +106,21 @@ struct CompiledWindowRule {
             }
         }
 
-        if let axRole = nonEmpty(rule.axRole), role != axRole {
-            return false
-        }
-
-        if let axSubrole = nonEmpty(rule.axSubrole), subrole != axSubrole {
-            return false
-        }
-
         return true
+    }
+
+    func matchesAccessibilityRole(role: borrowing String?, subrole: borrowing String?) -> Bool {
+        matchesRole(role) && matchesSubrole(subrole)
+    }
+
+    func matchesRole(_ role: borrowing String?) -> Bool {
+        guard let axRole = nonEmpty(rule.axRole) else { return true }
+        return role == axRole
+    }
+
+    func matchesSubrole(_ subrole: borrowing String?) -> Bool {
+        guard let axSubrole = nonEmpty(rule.axSubrole) else { return true }
+        return subrole == axSubrole
     }
 
     private func nonEmpty(_ value: String?) -> String? {

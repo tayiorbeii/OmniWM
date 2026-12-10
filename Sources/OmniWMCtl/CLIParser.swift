@@ -223,6 +223,9 @@ enum CLIParser {
         if arguments.first == "gather" {
             return try parseWindowGatherRequest(id: id, arguments: Array(arguments.dropFirst()))
         }
+        if arguments.first == "group" {
+            return try parseWindowGroupRequest(id: id, arguments: Array(arguments.dropFirst()))
+        }
 
         guard let request = IPCWindowRequest(actionWords: arguments) else {
             throw CLIParseError.usage(usageText)
@@ -273,6 +276,7 @@ enum CLIParser {
         let windowLines = IPCAutomationManifest.windowActionDescriptors.map(\.path)
         let windowMarkLines = IPCAutomationManifest.windowMarkActionDescriptors.map(\.path)
         let windowGatherLines = IPCAutomationManifest.windowGatherActionDescriptors.map(\.path)
+        let windowGroupLines = IPCAutomationManifest.windowGroupActionDescriptors.map(\.path)
         let shellLines = IPCAutomationManifest.shellActionDescriptors.map(\.path)
         let captureLines = IPCAutomationManifest.captureActionDescriptors.map(\.path)
 
@@ -294,6 +298,7 @@ enum CLIParser {
         lines += windowLines.map { "  omniwmctl \($0)" }
         lines += windowMarkLines.map { "  omniwmctl \($0)" }
         lines += windowGatherLines.map { "  omniwmctl \($0)" }
+        lines += windowGroupLines.map { "  omniwmctl \($0)" }
         lines += shellLines.map { "  omniwmctl \($0)" }
         lines += [
             "  omniwmctl subscribe <\(subscriptionNames)> [--no-send-initial] [--reconnect] [--format json|ndjson]",

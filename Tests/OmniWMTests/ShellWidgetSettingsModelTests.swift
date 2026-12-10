@@ -3,6 +3,7 @@
 
 import Foundation
 @testable import OmniWM
+import OmniWMAutomation
 import XCTest
 
 final class ShellWidgetSettingsModelTests: XCTestCase {
@@ -146,7 +147,10 @@ final class ShellWidgetSettingsModelTests: XCTestCase {
         )
         let launcher = try XCTUnwrap(ShellRootSettings.load("launcher", directories: [defaults]))
         XCTAssertNil(launcher.options["mode"]?.defaultValue)
-        XCTAssertEqual(Set(launcher.options["mode"]?.choices ?? []), Set(CommandPaletteMode.allCases.map(\.rawValue)))
+        XCTAssertEqual(
+            Set(launcher.options["mode"]?.choices ?? []),
+            Set(IPCCommandPaletteMode.allCases.map(\.rawValue))
+        )
         let status = try XCTUnwrap(ShellRootSettings.load(
             "status", directories: [styles.appendingPathComponent("celestial")]
         ))
