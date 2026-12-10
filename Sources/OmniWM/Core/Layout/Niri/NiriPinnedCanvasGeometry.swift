@@ -25,24 +25,37 @@ struct NiriPinnedCanvasGeometry: Equatable {
 
     let primaryFrame: CGRect
     let canvasWorkingFrame: CGRect
+    let laneSide: NiriPinnedLaneSide
 
     init?(
         workingFrame: CGRect,
         gap: CGFloat,
         primaryRatio: CGFloat,
         orientation: Monitor.Orientation,
-        scale: CGFloat
+        scale: CGFloat,
+        laneSide: NiriPinnedLaneSide = .left
     ) {
         guard orientation == .horizontal, workingFrame.width > workingFrame.height else { return nil }
         let ratio = primaryRatio.clamped(to: NiriPinnedCanvasIntent.primaryRatioRange)
         let scale = max(scale, 1)
         let primarySpan = (((workingFrame.width - gap) * ratio - gap) * scale).rounded(.down) / scale
-        let primaryStart = ((workingFrame.minX + gap) * scale).rounded() / scale
-        let canvasStart = primaryStart + primarySpan
-        let canvasSpan = workingFrame.maxX - canvasStart
+        let primaryStart: CGFloat
+        let canvasStart: CGFloat
+        let canvasSpan: CGFloat
+        switch laneSide {
+        case .left:
+            primaryStart = ((workingFrame.minX + gap) * scale).rounded() / scale
+            canvasStart = primaryStart + primarySpan
+            canvasSpan = workingFrame.maxX - canvasStart
+        case .right:
+            primaryStart = ((workingFrame.maxX - gap) * scale).rounded() / scale - primarySpan
+            canvasStart = workingFrame.minX
+            canvasSpan = primaryStart - canvasStart
+        }
         guard primarySpan >= Self.minimumLaneSpan,
               canvasSpan - 2 * gap >= Self.minimumLaneSpan
         else { return nil }
+        self.laneSide = laneSide
         primaryFrame = CGRect(
             x: primaryStart,
             y: workingFrame.minY,
@@ -55,6 +68,12 @@ struct NiriPinnedCanvasGeometry: Equatable {
             width: canvasSpan,
             height: workingFrame.height
         )
+    }
+}
+
+extension NiriPinnedCanvasGeometry {
+    var laneEdge: AxisHideEdge {
+        laneSide == .left ? .minimum : .maximum
     }
 }
 

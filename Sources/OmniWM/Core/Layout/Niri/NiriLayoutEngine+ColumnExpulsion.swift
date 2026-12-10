@@ -165,7 +165,14 @@ extension NiriLayoutEngine {
         window.detach()
         switch slot {
         case .before where pinnedCanvasIntent(in: workspaceId)?.primaryColumnId == currentColumn.id:
-            root.insertAfter(newColumn, reference: currentColumn)
+            if pinnedWindowPolicy.laneSide == .right {
+                root.appendChild(newColumn)
+            } else {
+                root.insertAfter(newColumn, reference: currentColumn)
+            }
+        case .after where pinnedWindowPolicy.laneSide == .right
+            && pinnedCanvasIntent(in: workspaceId)?.primaryColumnId == currentColumn.id:
+            root.appendChild(newColumn)
         case .before:
             root.insertBefore(newColumn, reference: currentColumn)
         case .after:

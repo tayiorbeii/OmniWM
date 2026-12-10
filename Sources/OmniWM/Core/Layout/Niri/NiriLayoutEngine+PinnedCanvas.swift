@@ -67,7 +67,8 @@ extension NiriLayoutEngine {
                   gap: gap,
                   primaryRatio: ratio,
                   orientation: orientation,
-                  scale: scale
+                  scale: scale,
+                  laneSide: pinnedWindowPolicy.laneSide
               )
         else { return nil }
         return NiriPinnedCanvasLanes(workspaceId: workspaceId, primary: primary, canvas: canvas, geometry: geometry)
@@ -242,8 +243,9 @@ extension NiriLayoutEngine {
         )
         guard primary.isTabbed, windows.count > 1 else { return }
         let activeWindow = projectedActiveWindow(in: primary, workspaceId: workspaceId)
+        let hideSide = lanes.geometry.laneEdge.encodedHideSide
         for window in windows where window !== activeWindow {
-            result.hiddenHandles[window.token] = AxisHideEdge.minimum.encodedHideSide
+            result.hiddenHandles[window.token] = hideSide
         }
     }
 
@@ -252,16 +254,17 @@ extension NiriLayoutEngine {
         context: NiriCalculationContext,
         result: inout LayoutResult
     ) {
-        let boundary = lanes.geometry.canvasWorkingFrame.minX - 0.5
+        let edge = lanes.geometry.laneEdge
+        let canvasFrame = lanes.geometry.canvasWorkingFrame
         for projected in lanes.canvas {
             guard let rendered = projected.column.renderedFrame,
                   let canonical = projected.column.frame,
-                  rendered.minX < boundary,
+                  edge == .minimum ? rendered.minX < canvasFrame.minX - 0.5 : rendered.maxX > canvasFrame.maxX + 0.5,
                   !projected.windows.allSatisfy({ result.hiddenHandles[$0.token] != nil })
             else { continue }
             let parked = context.area.hiddenRenderedContainerRect(
                 canonicalRect: canonical,
-                edge: .minimum,
+                edge: edge,
                 orientation: context.orientation,
                 hiddenPlacementMonitor: context.hiddenPlacementMonitor,
                 hiddenPlacementMonitors: context.hiddenPlacementMonitors
@@ -274,7 +277,7 @@ extension NiriLayoutEngine {
                 projected.column.edgeHiddenFrame = nil
             }
             for window in projected.windows {
-                result.hiddenHandles[window.token] = AxisHideEdge.minimum.encodedHideSide
+                result.hiddenHandles[window.token] = edge.encodedHideSide
                 result.edgeHiddenFrames.removeValue(forKey: window.token)
                 guard let frame = result.frames[window.token] else { continue }
                 let parkedFrame = frame.offsetBy(dx: dx, dy: dy)
@@ -299,16 +302,18 @@ extension NiriLayoutEngine {
             updateActiveTileIdx(for: currentSelection.id, in: currentColumn)
         }
         let canvas = lanes.canvas
+        let towardCanvas = lanes.geometry.laneSide == .left ? 1 : -1
         if currentColumn === lanes.primary {
-            guard steps > 0 else { return nil }
-            let anchor = canvas.firstIndex { $0.durableIndex == state.activeColumnIndex } ?? 0
-            let target = anchor + steps - 1
+            guard steps * towardCanvas > 0 else { return nil }
+            let anchor = canvas.firstIndex { $0.durableIndex == state.activeColumnIndex }
+                ?? (towardCanvas > 0 ? 0 : canvas.count - 1)
+            let target = anchor + steps - towardCanvas
             guard canvas.indices.contains(target) else { return nil }
             return projectedRow(in: canvas[target], targetRowIndex: targetRowIndex)
         }
         guard let currentIndex = canvas.firstIndex(where: { $0.column === currentColumn }) else { return nil }
         let target = currentIndex + steps
-        if target < 0 {
+        if towardCanvas > 0 ? target < 0 : target >= canvas.count {
             let primary = NiriProjectedColumn(
                 column: lanes.primary,
                 windows: projectedWindows(in: lanes.primary, workspaceId: workspaceId),
@@ -338,6 +343,14 @@ extension NiriLayoutEngine {
         let anchorIndex = projectedActiveColumnIndex(state: state, columns: lanes.canvas, in: workspaceId)
         let leftEdge = lanes.geometry.canvasWorkingFrame.minX + canvasPosition(of: columnIndex, in: lanes, gap: gap)
             - (canvasPosition(of: anchorIndex, in: lanes, gap: gap) + state.viewOffset)
+        if lanes.geometry.laneSide == .right {
+            guard anchorIndex <= columnIndex else { return .infinity }
+            let rightEdge = leftEdge + projectedPrimarySpan(
+                for: lanes.canvas[columnIndex], workingFrame: lanes.geometry.canvasWorkingFrame,
+                gap: gap, orientation: .horizontal
+            )
+            return column.cachedWidth + max(0, lanes.geometry.canvasWorkingFrame.maxX - gap - rightEdge)
+        }
         let edgeTravel: CGFloat = anchorIndex > columnIndex ? 2 : 1
         let room = (leftEdge - lanes.geometry.canvasWorkingFrame.minX - gap) / edgeTravel
         return column.cachedWidth + max(0, room)

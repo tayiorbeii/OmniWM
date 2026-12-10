@@ -134,7 +134,10 @@ extension NiriLayoutEngine {
         let maximumSpan = max(bounds.min, min(viewportMaxSpan, bounds.max ?? viewportMaxSpan))
         let requestedSpan = originalSpan + (leadingEdge ? -delta : delta)
         var current: ViewportState?
-        if leadingEdge, horizontal, hasPinnedCanvases, states[resize.workspaceId]?.pinnedCanvas != nil {
+        if horizontal, hasPinnedCanvases,
+           pinnedWindowPolicy.laneSide == .left ? leadingEdge : resize.edges.contains(.right),
+           states[resize.workspaceId]?.pinnedCanvas != nil
+        {
             viewportState { current = $0 }
         }
         let canvasLimit = current.map {
