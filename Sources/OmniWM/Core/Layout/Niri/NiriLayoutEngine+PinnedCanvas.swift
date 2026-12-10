@@ -5,19 +5,28 @@ import CoreGraphics
 
 extension NiriLayoutEngine {
     func pinnedCanvasIntent(in workspaceId: WorkspaceDescriptor.ID) -> NiriPinnedCanvasIntent? {
-        guard let workspace = states[workspaceId], let intent = workspace.pinnedCanvas else { return nil }
+        guard hasPinnedCanvases, let workspace = states[workspaceId], let intent = workspace.pinnedCanvas else {
+            return nil
+        }
         guard !isPinnedCanvasInteractionActive(in: workspaceId, pinnedColumnId: intent.primaryColumnId) else {
             return workspace.root.columns.contains { $0.id == intent.primaryColumnId } ? intent : nil
         }
         guard workspace.root.columns.first?.id == intent.primaryColumnId else {
-            workspace.pinnedCanvas = nil
+            clearPinnedCanvas(workspace)
             return nil
         }
         return intent
     }
 
+    private func clearPinnedCanvas(_ workspace: NiriWorkspaceState) {
+        workspace.pinnedCanvas = nil
+        hasPinnedCanvases = states.values.contains { $0.pinnedCanvas != nil }
+    }
+
+    @inline(__always)
     func pinnedCanvasPrimaryColumn(in workspaceId: WorkspaceDescriptor.ID) -> NiriContainer? {
-        guard let intent = pinnedCanvasIntent(in: workspaceId),
+        guard hasPinnedCanvases, !isAccordion(in: workspaceId),
+              let intent = pinnedCanvasIntent(in: workspaceId),
               !isPinnedCanvasInteractionActive(in: workspaceId, pinnedColumnId: intent.primaryColumnId)
         else { return nil }
         return root(for: workspaceId)?.columns.first
@@ -65,7 +74,8 @@ extension NiriLayoutEngine {
     }
 
     func pinnedCanvasLanes(for context: NiriInteractionContext) -> NiriPinnedCanvasLanes? {
-        pinnedCanvasLanes(
+        guard hasPinnedCanvases else { return nil }
+        return pinnedCanvasLanes(
             in: context.workspaceId,
             workingFrame: context.sizingWorkingFrame ?? context.workingFrame,
             gap: context.gaps,
@@ -152,7 +162,7 @@ extension NiriLayoutEngine {
         _ sampling: NiriViewportSampling,
         into result: inout LayoutResult
     ) -> Bool {
-        guard let lanes = pinnedCanvasLanes(
+        guard hasPinnedCanvases, let lanes = pinnedCanvasLanes(
             in: selection.workspaceId, projection: projectedColumns, workingFrame: context.area.workingFrame,
             gap: context.primaryGap, orientation: context.orientation, scale: context.area.scale
         ) else { return false }
@@ -378,6 +388,7 @@ extension NiriLayoutEngine {
             primaryColumnId: column.id,
             primaryRatio: workspace.pinnedCanvas?.primaryRatio ?? NiriPinnedCanvasIntent.defaultPrimaryRatio
         )
+        hasPinnedCanvases = true
         if currentIndex != 0 {
             if interactiveResize?.workspaceId == workspaceId { clearInteractiveResize() }
             root.insertChild(column, at: 0)
@@ -411,7 +422,7 @@ extension NiriLayoutEngine {
         if let lanes = pinnedCanvasLanes(for: context) {
             normalizePinnedCanvasAnchor(&state, lanes: lanes, gap: context.gaps)
         }
-        workspace.pinnedCanvas = nil
+        clearPinnedCanvas(workspace)
         if wasPinned, let selected = state.selectedNodeId.flatMap({ findNode(by: $0, in: context.workspaceId) }) {
             ensureSelectionVisible(node: selected, context: context, state: &state)
         }

@@ -143,7 +143,7 @@ extension NiriLayoutHandler {
                     contentInset: engine.tabContentInset(for: column)
                 )
             }
-            if let lanes = engine.pinnedCanvasLanes(
+            if engine.hasPinnedCanvases, let lanes = engine.pinnedCanvasLanes(
                 in: workspaceId, workingFrame: workingFrame, gap: gap,
                 orientation: orientation, scale: controller.backingScaleFactor(for: monitor)
             ) {

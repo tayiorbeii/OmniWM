@@ -410,6 +410,27 @@ extension NiriPinnedCanvasTests {
         XCTAssertEqual(state.viewOffset, -gap - firstSpan - gap, accuracy: 0.5)
     }
 
+    func testAccordionSuspendsThePinnedSplitAndThePinResumesAfterwards() throws {
+        var fixture = makeFixture(count: 3)
+        XCTAssertTrue(fixture.pin(0))
+        let primaryFrame = try XCTUnwrap(fixture.lanes()).geometry.primaryFrame
+        XCTAssertEqual(try XCTUnwrap(fixture.layout().frames[fixture.tokens[0]]).minX, primaryFrame.minX, accuracy: 0.5)
+
+        fixture.engine.setAccordion(true, in: fixture.workspaceId)
+
+        XCTAssertNil(fixture.lanes())
+        XCTAssertNotNil(fixture.engine.pinnedCanvasIntent(in: fixture.workspaceId))
+        let accordionFrame = try XCTUnwrap(fixture.layout().frames[fixture.tokens[0]])
+        XCTAssertNotEqual(accordionFrame.width, primaryFrame.width, accuracy: 1)
+
+        fixture.engine.setAccordion(false, in: fixture.workspaceId)
+
+        XCTAssertNotNil(fixture.lanes())
+        let resumed = try XCTUnwrap(fixture.layout().frames[fixture.tokens[0]])
+        XCTAssertEqual(resumed.minX, primaryFrame.minX, accuracy: 0.5)
+        XCTAssertEqual(resumed.width, primaryFrame.width, accuracy: 0.5)
+    }
+
     func testPinnedCanvasCommandsStayOutOfLayoutHistory() {
         for action in [ColumnAction.togglePinnedCanvas, .pin, .unpin, .widenPinnedLane, .narrowPinnedLane] {
             XCTAssertNil(CommandHandler.layoutChangeCoverage(of: .column(action)), "\(action)")
