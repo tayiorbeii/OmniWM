@@ -6,7 +6,6 @@ import Foundation
 
 class NiriRoot: NiriContainer {
     let workspaceId: WorkspaceDescriptor.ID
-    var pinnedCanvas: NiriPinnedCanvasIntent?
 
     private var nodeIndex: [NodeId: NiriNode]?
     private var _cachedColumns: [NiriContainer]?
@@ -82,17 +81,6 @@ class NiriRoot: NiriContainer {
         }
         addToIndex(self)
         return index
-    }
-
-    override func insertionIndex(_ index: Int, for child: NiriNode) -> Int {
-        guard let pinnedId = pinnedCanvas?.primaryColumnId, child.id != pinnedId,
-              children.first?.id == pinnedId
-        else { return index }
-        return max(index, 1)
-    }
-
-    func releasePin(of column: NiriNode) {
-        if pinnedCanvas?.primaryColumnId == column.id { pinnedCanvas = nil }
     }
 
     func findNode(by id: NodeId) -> NiriNode? {

@@ -20,7 +20,6 @@ class NiriNode {
     }
 
     var size: CGFloat = 1.0
-    weak var pinReleasedFrom: NiriRoot?
 
     var frame: CGRect?
     var renderedFrame: CGRect?
@@ -71,20 +70,7 @@ class NiriNode {
         child.detach()
         child.parent = self
         children.append(child)
-        didAdopt(child)
-    }
-
-    func insertionIndex(_ index: Int, for _: NiriNode) -> Int {
-        index
-    }
-
-    private func didAdopt(_ child: NiriNode) {
-        let root = findRoot()
-        root?.registerNode(child)
-        if let releasedFrom = child.pinReleasedFrom {
-            child.pinReleasedFrom = nil
-            if releasedFrom !== root { releasedFrom.releasePin(of: child) }
-        }
+        findRoot()?.registerNode(child)
     }
 
     func insertBefore(_ child: NiriNode, reference: NiriNode) {
@@ -93,8 +79,8 @@ class NiriNode {
         }
         child.detach()
         child.parent = self
-        children.insert(child, at: insertionIndex(index, for: child))
-        didAdopt(child)
+        children.insert(child, at: index)
+        findRoot()?.registerNode(child)
     }
 
     func insertAfter(_ child: NiriNode, reference: NiriNode) {
@@ -103,14 +89,13 @@ class NiriNode {
         }
         child.detach()
         child.parent = self
-        children.insert(child, at: insertionIndex(index + 1, for: child))
-        didAdopt(child)
+        children.insert(child, at: index + 1)
+        findRoot()?.registerNode(child)
     }
 
     func detach() {
         guard let parent else { return }
         let root = findRoot()
-        if let pinRoot = parent as? NiriRoot, pinRoot.pinnedCanvas?.primaryColumnId == id { pinReleasedFrom = pinRoot }
         parent.children.removeAll { $0 === self }
         self.parent = nil
         root?.unregisterNode(self)
@@ -118,10 +103,6 @@ class NiriNode {
 
     func remove() {
         detach()
-        if let releasedFrom = pinReleasedFrom {
-            pinReleasedFrom = nil
-            releasedFrom.releasePin(of: self)
-        }
         children.removeAll()
     }
 
@@ -139,8 +120,8 @@ class NiriNode {
     func insertChild(_ child: NiriNode, at index: Int) {
         child.detach()
         child.parent = self
-        let clampedIndex = max(0, min(insertionIndex(index, for: child), children.count))
+        let clampedIndex = max(0, min(index, children.count))
         children.insert(child, at: clampedIndex)
-        didAdopt(child)
+        findRoot()?.registerNode(child)
     }
 }

@@ -27,7 +27,7 @@ Niri columns can extend into outer gaps. The gaps define the layout area; they d
 
 Pinning keeps the column's windows, tabs and width. `Pin Focused Column` pins another column instead, returning the previous one to the start of the canvas. `Unpin Column` or `Toggle Pinned Column` again restores ordinary scrolling. `Widen Pinned Column Lane` and `Narrow Pinned Column Lane` change the lane in steps of 5%, between 20% and 80% of the layout area.
 
-Each workspace keeps its own pinned column while OmniWM runs. The workspace uses the ordinary layout whenever the canvas is empty, the monitor is in portrait or vertical orientation, or either lane would be narrower than 320 points; the pin applies again once there is room. Closing the pinned column's last window ends the pin.
+Each workspace keeps its own pinned column while OmniWM runs. The workspace uses the ordinary layout whenever the canvas is empty, the monitor is in portrait or vertical orientation, or either lane would be narrower than 320 points; the pin applies again once there is room. Closing the pinned column's last window, or moving the pinned column out of the first position or to another workspace, for example by an undo, ends the pin.
 
 ## Hyprland Dwindle (BSP)
 

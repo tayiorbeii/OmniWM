@@ -123,10 +123,7 @@ final class NiriWorkspaceState {
     var fullSpanViewportRestore: NiriFullSpanViewportRestore?
     var layoutHistory = NiriLayoutHistory()
     var accordionActiveColumnId: NodeId?
-    var pinnedCanvas: NiriPinnedCanvasIntent? {
-        get { root.pinnedCanvas }
-        set { root.pinnedCanvas = newValue }
-    }
+    var pinnedCanvas: NiriPinnedCanvasIntent?
 
     init(workspaceId: WorkspaceDescriptor.ID) {
         root = NiriRoot(workspaceId: workspaceId)

@@ -89,6 +89,7 @@ extension NiriPinnedCanvasTests {
 
         fixture.engine.removeWindow(token: fixture.tokens[0], in: fixture.workspaceId)
 
+        XCTAssertNil(fixture.lanes())
         XCTAssertNil(fixture.engine.states[fixture.workspaceId]?.pinnedCanvas)
         XCTAssertTrue(fixture.pin(1))
         XCTAssertEqual(
@@ -117,6 +118,7 @@ extension NiriPinnedCanvasTests {
             to: NiriWorkspaceDestination(workspaceId: other, orientation: .horizontal),
             sourceState: &fixture.state, targetState: &otherState
         ))
+        XCTAssertNil(fixture.lanes())
         fixture.engine.removeWindow(token: fixture.tokens[1], in: fixture.workspaceId)
         XCTAssertNotNil(fixture.engine.moveColumnToWorkspace(
             pinned, from: other,
@@ -156,7 +158,9 @@ extension NiriPinnedCanvasTests {
         }
     }
 
-    func testClickFocusingThePinnedColumnKeepsTheCanvasAnchor() throws {
+    private func makePinnedController(
+        named name: String
+    ) throws -> (controller: WMController, workspaceId: WorkspaceDescriptor.ID, windows: [NiriWindow]) {
         let screen = CGRect(x: 0, y: 0, width: 1_600, height: 900)
         let controller = WindowAdmissionTestSupport.controller(prefix: "NiriPinnedCanvasAnchorTests")
         let manager = controller.workspaceManager
@@ -167,9 +171,9 @@ extension NiriPinnedCanvasTests {
             )
         ])
         let workspaceId = try XCTUnwrap(WindowAdmissionTestSupport.workspace(
-            named: "72", layoutType: .niri, controller: controller
+            named: name, layoutType: .niri, controller: controller
         ))
-        _ = manager.focusWorkspace(named: "72")
+        _ = manager.focusWorkspace(named: name)
         let tokens = (1 ... 4).map { WindowToken(pid: 890_722, windowId: 722_000 + $0) }
         for token in tokens {
             _ = WindowAdmissionTestSupport.track(token, in: workspaceId, controller: controller)
@@ -181,7 +185,12 @@ extension NiriPinnedCanvasTests {
         }
         manager.withNiriViewportState(for: workspaceId) { $0.selectedNodeId = windows[0].id }
         controller.niriLayoutHandler.pinFocusedColumn()
-        var state = manager.niriViewportState(for: workspaceId)
+        return (controller, workspaceId, windows)
+    }
+
+    func testClickFocusingThePinnedColumnKeepsTheCanvasAnchor() throws {
+        let (controller, workspaceId, windows) = try makePinnedController(named: "72")
+        var state = controller.workspaceManager.niriViewportState(for: workspaceId)
         state.activeColumnIndex = 3
         state.selectedNodeId = windows[3].id
 
@@ -194,6 +203,46 @@ extension NiriPinnedCanvasTests {
 
         XCTAssertEqual(state.selectedNodeId, windows[0].id)
         XCTAssertEqual(state.activeColumnIndex, 3)
+    }
+
+    func testReorderingThePinnedColumnAwayFromFirstEndsThePin() {
+        var fixture = makeFixture()
+        XCTAssertTrue(fixture.pin(0))
+        let pinned = fixture.column(0)
+        guard let root = fixture.engine.root(for: fixture.workspaceId) else { return XCTFail("missing root") }
+
+        root.insertChild(pinned, at: 2)
+
+        XCTAssertNil(fixture.lanes())
+        XCTAssertNil(fixture.engine.states[fixture.workspaceId]?.pinnedCanvas)
+        root.insertChild(pinned, at: 0)
+        XCTAssertNil(fixture.engine.pinnedCanvasIntent(in: fixture.workspaceId))
+    }
+
+    func testUndoingAReorderUnderThePinnedColumnEndsThePin() {
+        var fixture = makeFixture()
+        let workspaceId = fixture.workspaceId
+        let before = fixture.engine.layoutSnapshot(in: workspaceId, focused: nil)
+        fixture.engine.root(for: workspaceId)?.insertChild(fixture.column(1), at: 0)
+        if let before { fixture.engine.recordLayoutChange(in: workspaceId, since: before) }
+        XCTAssertTrue(fixture.pin(1))
+
+        XCTAssertNotNil(fixture.engine.stepLayoutHistory(.undo, in: workspaceId, focused: nil))
+
+        XCTAssertFalse(fixture.engine.columns(in: workspaceId).first === fixture.column(1))
+        XCTAssertNil(fixture.lanes())
+        XCTAssertNil(fixture.engine.states[workspaceId]?.pinnedCanvas)
+    }
+
+    func testDroppingThePinnedColumnWithoutRemovingItEndsThePin() {
+        var fixture = makeFixture()
+        XCTAssertTrue(fixture.pin(0))
+        XCTAssertTrue(fixture.engine.adjustPinnedCanvasRatio(by: 0.1, in: fixture.workspaceId))
+
+        fixture.column(0).detach()
+
+        XCTAssertNil(fixture.engine.pinnedCanvasIntent(in: fixture.workspaceId))
+        XCTAssertNil(fixture.engine.states[fixture.workspaceId]?.pinnedCanvas)
     }
 
     func testPinnedCanvasCommandsStayOutOfLayoutHistory() {

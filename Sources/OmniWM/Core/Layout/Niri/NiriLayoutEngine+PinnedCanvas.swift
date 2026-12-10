@@ -5,21 +5,28 @@ import CoreGraphics
 
 extension NiriLayoutEngine {
     func pinnedCanvasIntent(in workspaceId: WorkspaceDescriptor.ID) -> NiriPinnedCanvasIntent? {
-        guard let intent = states[workspaceId]?.pinnedCanvas,
-              root(for: workspaceId)?.columns.contains(where: { $0.id == intent.primaryColumnId }) == true
-        else { return nil }
+        guard let workspace = states[workspaceId], let intent = workspace.pinnedCanvas else { return nil }
+        guard !isPinnedCanvasInteractionActive(in: workspaceId) else {
+            return workspace.root.columns.contains { $0.id == intent.primaryColumnId } ? intent : nil
+        }
+        guard workspace.root.columns.first?.id == intent.primaryColumnId else {
+            workspace.pinnedCanvas = nil
+            return nil
+        }
         return intent
     }
 
     func pinnedCanvasPrimaryColumn(in workspaceId: WorkspaceDescriptor.ID) -> NiriContainer? {
-        guard let intent = states[workspaceId]?.pinnedCanvas,
-              let primary = root(for: workspaceId)?.columns.first,
-              primary.id == intent.primaryColumnId,
-              !isLiveColumnMoveActive(in: workspaceId),
-              liveStackDrop?.workspaceId != workspaceId,
-              interactiveMove?.workspaceId != workspaceId
-        else { return nil }
-        return primary
+        guard !isPinnedCanvasInteractionActive(in: workspaceId), pinnedCanvasIntent(in: workspaceId) != nil else {
+            return nil
+        }
+        return root(for: workspaceId)?.columns.first
+    }
+
+    private func isPinnedCanvasInteractionActive(in workspaceId: WorkspaceDescriptor.ID) -> Bool {
+        isLiveColumnMoveActive(in: workspaceId)
+            || liveStackDrop?.workspaceId == workspaceId
+            || interactiveMove?.workspaceId == workspaceId
     }
 
     func pinnedCanvasLanes(
@@ -305,7 +312,7 @@ extension NiriLayoutEngine {
               !column.windowNodes.isEmpty
         else { return false }
         let workspace = ensureState(for: workspaceId)
-        if workspace.pinnedCanvas?.primaryColumnId == column.id, currentIndex == 0 { return false }
+        if pinnedCanvasIntent(in: workspaceId)?.primaryColumnId == column.id { return false }
 
         let columns = root.columns
         let anchor = columns.indices.contains(currentIndex + 1)

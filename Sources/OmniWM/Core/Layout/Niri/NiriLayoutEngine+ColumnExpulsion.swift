@@ -164,6 +164,8 @@ extension NiriLayoutEngine {
 
         window.detach()
         switch slot {
+        case .before where currentColumn === pinnedCanvasPrimaryColumn(in: workspaceId):
+            root.insertAfter(newColumn, reference: currentColumn)
         case .before:
             root.insertBefore(newColumn, reference: currentColumn)
         case .after:
