@@ -102,6 +102,7 @@ enum CLICompletionSelector {
         if positionals.count == 1 { return Catalog.windowActionNames }
         if action == "gather" { return [Catalog.windowGatherReachFlag] }
         if action == "group" { return positionals.count == 2 ? Catalog.windowGroupActionNames : [] }
+        if action == "recipe" { return positionals.count == 2 ? Catalog.windowRecipeActionNames : [] }
         guard action == "mark" else { return [] }
         if positionals.count == 2 { return Catalog.windowMarkActionNames }
         return positionals.count == 3 && positionals.last == "list" ? Catalog.windowMarkListFlags : []

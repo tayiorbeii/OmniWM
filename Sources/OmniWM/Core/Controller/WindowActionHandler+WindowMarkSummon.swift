@@ -37,7 +37,8 @@ extension WindowActionHandler {
     func summonWindowRightOutcome(
         handle: WindowHandle,
         anchorToken: WindowToken,
-        anchorWorkspaceId: WorkspaceDescriptor.ID
+        anchorWorkspaceId: WorkspaceDescriptor.ID,
+        commitsFocus: Bool = true
     ) -> WindowSummonRightOutcome {
         guard let controller,
               let anchorEntry = controller.workspaceManager.entry(for: anchorToken),
@@ -76,7 +77,8 @@ extension WindowActionHandler {
         return summonWindowRight(
             handle: liveHandle,
             anchorToken: anchorToken,
-            anchorWorkspaceId: anchorWorkspaceId
+            anchorWorkspaceId: anchorWorkspaceId,
+            commitsFocus: commitsFocus
         ) ? .summoned : .actionFailed
     }
 }

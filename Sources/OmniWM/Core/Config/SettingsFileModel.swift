@@ -39,6 +39,7 @@ struct SettingsFileModel: Codable, Equatable {
     var monitorGapOverrides: [MonitorGapSettings]
     var shellPermissions: ShellPermissionDecisions
     var savedWindowGroups: [SavedWindowGroup]
+    var layoutRecipes: [SavedLayoutRecipe]
 
     struct General: Codable, Equatable {
         var hotkeysEnabled: Bool
@@ -146,21 +147,18 @@ extension SettingsFileModel {
         appRules = try container.decode([AppRule].self, forKey: .appRules)
         monitorBarOverrides = try container
             .decodeIfPresent([MonitorBarSettings].self, forKey: .monitorBarOverrides) ?? []
-        monitorOrientationOverrides = try container.decodeIfPresent(
-            [MonitorOrientationSettings].self,
-            forKey: .monitorOrientationOverrides
-        ) ?? []
+        monitorOrientationOverrides = try container
+            .decodeIfPresent([MonitorOrientationSettings].self, forKey: .monitorOrientationOverrides) ?? []
         monitorNiriOverrides = try container
             .decodeIfPresent([MonitorNiriSettings].self, forKey: .monitorNiriOverrides) ?? []
-        monitorDwindleOverrides = try container.decodeIfPresent(
-            [MonitorDwindleSettings].self,
-            forKey: .monitorDwindleOverrides
-        ) ?? []
+        monitorDwindleOverrides = try container
+            .decodeIfPresent([MonitorDwindleSettings].self, forKey: .monitorDwindleOverrides) ?? []
         monitorGapOverrides = try container
             .decodeIfPresent([MonitorGapSettings].self, forKey: .monitorGapOverrides) ?? []
         shellPermissions = try container
             .decodeIfPresent(ShellPermissionDecisions.self, forKey: .shellPermissions) ?? ShellPermissionDecisions()
         savedWindowGroups = try container.decodeIfPresent([SavedWindowGroup].self, forKey: .savedWindowGroups) ?? []
+        layoutRecipes = try container.decodeIfPresent([SavedLayoutRecipe].self, forKey: .layoutRecipes) ?? []
     }
 }
 
@@ -202,6 +200,7 @@ extension SettingsFileModel {
         shellPermissions = export.shellPermissions
         appTheming = export.appTheming
         savedWindowGroups = export.savedWindowGroups
+        layoutRecipes = export.layoutRecipes
     }
 
     func toSettingsExport() -> SettingsExport {
@@ -251,7 +250,8 @@ extension SettingsFileModel {
             appTheming: appTheming,
             tabRailAppIcons: appearance.tabRailAppIcons,
             shellPermissions: shellPermissions,
-            savedWindowGroups: savedWindowGroups
+            savedWindowGroups: savedWindowGroups,
+            layoutRecipes: layoutRecipes
         )
         general.applyWorkspaceBehavior(to: &export)
         return export
