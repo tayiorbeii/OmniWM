@@ -19,6 +19,7 @@ extension NiriLayoutHandler {
             padding: CGFloat(controller.settings.niri.accordionPadding),
             axis: controller.settings.niri.accordionAxis
         )
+        engine.pinnedWindowPolicy = controller.settings.niri.pinnedWindowPolicy
         engine.animationClock = controller.animationClock
         engine.edgePicturesAvailable = ScreenCapturePermissionMonitor.shared.isGranted
         controller.niriEngine = engine
@@ -124,6 +125,14 @@ extension NiriLayoutHandler {
             controller.niriEngine?.policies = policies
         }
         refreshResolvedMonitorSettings(rebalanceChangedSpans: true)
+        controller.layoutRefreshController.requestRelayout(reason: .layoutConfigChanged)
+    }
+
+    func updateNiriPinnedWindowPolicy(_ policy: NiriPinnedWindowPolicy) {
+        guard let controller, let engine = controller.niriEngine, engine.pinnedWindowPolicy != policy else { return }
+        controller.workspaceManager.withEngineMutationScope {
+            engine.pinnedWindowPolicy = policy
+        }
         controller.layoutRefreshController.requestRelayout(reason: .layoutConfigChanged)
     }
 }

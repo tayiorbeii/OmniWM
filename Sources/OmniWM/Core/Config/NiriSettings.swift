@@ -166,6 +166,31 @@ final class NiriSettings {
         didSet { onChange?() }
     }
 
+    var pinnedLaneSide = NiriSettings.defaults.pinnedLaneSide ?? .left {
+        didSet { onChange?() }
+    }
+
+    var pinnedFollowsWorkspaces = NiriSettings.defaults.pinnedFollowsWorkspaces ?? true {
+        didSet { onChange?() }
+    }
+
+    var pinnedFollowScope = NiriSettings.defaults.pinnedFollowScope ?? .window {
+        didSet { onChange?() }
+    }
+
+    var pinnedFollowConflict = NiriSettings.defaults.pinnedFollowConflict ?? .stack {
+        didSet { onChange?() }
+    }
+
+    var pinnedWindowPolicy: NiriPinnedWindowPolicy {
+        NiriPinnedWindowPolicy(
+            laneSide: pinnedLaneSide,
+            followsWorkspaces: pinnedFollowsWorkspaces,
+            followScope: pinnedFollowScope,
+            followConflict: pinnedFollowConflict
+        )
+    }
+
     var monitorOverrides: [MonitorNiriSettings] = [] {
         didSet { onChange?() }
     }
@@ -195,7 +220,11 @@ final class NiriSettings {
             keepStripEndsOnScreen: keepStripEndsOnScreen,
             showSharedEdgePreviews: showSharedEdgePreviews,
             accordionPadding: accordionPadding,
-            accordionAxis: accordionAxis
+            accordionAxis: accordionAxis,
+            pinnedLaneSide: pinnedLaneSide,
+            pinnedFollowsWorkspaces: pinnedFollowsWorkspaces,
+            pinnedFollowScope: pinnedFollowScope,
+            pinnedFollowConflict: pinnedFollowConflict
         )
     }
 
@@ -234,6 +263,10 @@ final class NiriSettings {
             niri.accordionPadding ?? baseline.accordionPadding ?? 30
         )
         accordionAxis = niri.accordionAxis ?? baseline.accordionAxis ?? .horizontal
+        pinnedLaneSide = niri.pinnedLaneSide ?? baseline.pinnedLaneSide ?? .left
+        pinnedFollowsWorkspaces = niri.pinnedFollowsWorkspaces ?? baseline.pinnedFollowsWorkspaces ?? true
+        pinnedFollowScope = niri.pinnedFollowScope ?? baseline.pinnedFollowScope ?? .window
+        pinnedFollowConflict = niri.pinnedFollowConflict ?? baseline.pinnedFollowConflict ?? .stack
     }
 
     func settings(for monitor: Monitor) -> MonitorNiriSettings? {

@@ -186,6 +186,10 @@ extension WMController {
         niriLayoutHandler.updateNiriStripPolicies(niriStripPolicies)
     }
 
+    func applyNiriPinnedWindowPolicy() {
+        niriLayoutHandler.updateNiriPinnedWindowPolicy(settings.niri.pinnedWindowPolicy)
+    }
+
     func applyNiriDefaultSpanSettings() {
         updateNiriConfig(defaultContainerPrimarySpan: settings.niri.defaultContainerPrimarySpan)
         applyNiriStripPolicies()
@@ -227,6 +231,7 @@ extension WMController {
             accordionAxis: settings.niri.accordionAxis
         )
         applyNiriStripPolicies()
+        applyNiriPinnedWindowPolicy()
 
         if dwindleEngine == nil {
             enableDwindleLayout()

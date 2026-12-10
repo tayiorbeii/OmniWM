@@ -39,7 +39,11 @@ final class LayoutSectionsSettingsExportTests: XCTestCase {
             "keepStripEndsOnScreen": .boolean(false),
             "showSharedEdgePreviews": .boolean(false),
             "accordionPadding": SettingsLuauFixture.number(30),
-            "accordionAxis": .string("horizontal")
+            "accordionAxis": .string("horizontal"),
+            "pinnedLaneSide": .string("left"),
+            "pinnedFollowsWorkspaces": .boolean(true),
+            "pinnedFollowScope": .string("window"),
+            "pinnedFollowConflict": .string("stack")
         ]))
         XCTAssertEqual(tree["dwindle"], .record([
             "smartSplit": .boolean(false),

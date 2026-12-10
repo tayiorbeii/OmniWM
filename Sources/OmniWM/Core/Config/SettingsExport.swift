@@ -25,6 +25,8 @@ struct SettingsExport: Equatable {
     var workspaceAutoBackAndForth = false
     var workspaceSwitchWrapAround = true
     var restoreReopenedAppWindows = false
+    var floatingPinnedFollowsWorkspaces = true
+    var floatingPinnedKeepRaised = true
 
     var hotkeyBindings: [HotkeyBinding]
     var systemHyperTrigger: SystemHyperTrigger
@@ -141,6 +143,10 @@ struct SettingsExport: Equatable {
         var showSharedEdgePreviews: Bool?
         var accordionPadding: Double?
         var accordionAxis: AccordionAxis?
+        var pinnedLaneSide: NiriPinnedLaneSide?
+        var pinnedFollowsWorkspaces: Bool?
+        var pinnedFollowScope: NiriPinnedFollowScope?
+        var pinnedFollowConflict: NiriPinnedFollowConflict?
     }
 
     struct Dwindle: Codable, Equatable {

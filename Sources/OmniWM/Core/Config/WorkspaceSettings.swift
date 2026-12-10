@@ -48,6 +48,14 @@ final class WorkspaceSettings {
         _restoreReopenedAppWindows
     }
 
+    var floatingPinnedFollowsWorkspaces = WorkspaceSettings.defaults.floatingPinnedFollowsWorkspaces {
+        didSet { onChange?(false) }
+    }
+
+    var floatingPinnedKeepRaised = WorkspaceSettings.defaults.floatingPinnedKeepRaised {
+        didSet { onChange?(false) }
+    }
+
     var focusBorderFadeIn = WorkspaceSettings.defaults.focusBorderFadeIn {
         didSet {
             guard oldValue != focusBorderFadeIn else { return }
@@ -64,6 +72,8 @@ final class WorkspaceSettings {
         export.workspaceAutoBackAndForth = autoBackAndForth
         export.workspaceSwitchWrapAround = switchWrapAround
         export.restoreReopenedAppWindows = restoreReopenedAppWindows
+        export.floatingPinnedFollowsWorkspaces = floatingPinnedFollowsWorkspaces
+        export.floatingPinnedKeepRaised = floatingPinnedKeepRaised
         export.focusBorderFadeIn = focusBorderFadeIn
         export.focusBorderFadeInDuration = focusBorderFadeInDuration
     }
@@ -72,6 +82,8 @@ final class WorkspaceSettings {
         autoBackAndForth = export.workspaceAutoBackAndForth
         switchWrapAround = export.workspaceSwitchWrapAround
         restoreReopenedAppWindows = export.restoreReopenedAppWindows
+        floatingPinnedFollowsWorkspaces = export.floatingPinnedFollowsWorkspaces
+        floatingPinnedKeepRaised = export.floatingPinnedKeepRaised
         focusBorderFadeIn = export.focusBorderFadeIn
         focusBorderFadeInDuration = export.focusBorderFadeInDuration
     }

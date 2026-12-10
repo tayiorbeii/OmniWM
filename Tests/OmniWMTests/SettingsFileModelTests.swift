@@ -300,6 +300,68 @@ final class SettingsFileModelTests: XCTestCase {
         }
     }
 
+    func testPinnedWindowSettingsDefaultAndRoundTrip() throws {
+        var export = SettingsExport.defaults()
+        XCTAssertEqual(export.niri.pinnedLaneSide, .left)
+        XCTAssertEqual(export.niri.pinnedFollowsWorkspaces, true)
+        XCTAssertEqual(export.niri.pinnedFollowScope, .window)
+        XCTAssertEqual(export.niri.pinnedFollowConflict, .stack)
+        XCTAssertTrue(export.floatingPinnedFollowsWorkspaces)
+        XCTAssertTrue(export.floatingPinnedKeepRaised)
+
+        export.niri.pinnedFollowsWorkspaces = false
+        export.floatingPinnedFollowsWorkspaces = false
+        export.floatingPinnedKeepRaised = false
+        for side in NiriPinnedLaneSide.allCases {
+            for scope in NiriPinnedFollowScope.allCases {
+                for conflict in NiriPinnedFollowConflict.allCases {
+                    export.niri.pinnedLaneSide = side
+                    export.niri.pinnedFollowScope = scope
+                    export.niri.pinnedFollowConflict = conflict
+                    let data = try SettingsLuauDocument.initialSource(export)
+                    let tree = try SettingsLuauFixture.fields(in: data)
+                    XCTAssertEqual(tree["niri"]?["pinnedLaneSide"], .string(side.rawValue))
+                    XCTAssertEqual(tree["niri"]?["pinnedFollowScope"], .string(scope.rawValue))
+                    XCTAssertEqual(tree["niri"]?["pinnedFollowConflict"], .string(conflict.rawValue))
+                    XCTAssertEqual(tree["niri"]?["pinnedFollowsWorkspaces"], .boolean(false))
+                    XCTAssertEqual(tree["general"]?["floatingPinnedFollowsWorkspaces"], .boolean(false))
+                    XCTAssertEqual(tree["general"]?["floatingPinnedKeepRaised"], .boolean(false))
+                    XCTAssertEqual(try SettingsLuauFixture.decode(data), export)
+                }
+            }
+        }
+    }
+
+    func testMissingPinnedWindowSettingsFallBackToDefaults() throws {
+        let keys = [
+            "pinnedLaneSide = ", "pinnedFollowsWorkspaces = ", "pinnedFollowScope = ", "pinnedFollowConflict = ",
+            "floatingPinnedFollowsWorkspaces = ", "floatingPinnedKeepRaised = "
+        ]
+        let withoutKeys = try canonicalDefaultLines { lines in
+            for key in keys {
+                let index = try XCTUnwrap(lines.firstIndex {
+                    $0.trimmingCharacters(in: .whitespaces).hasPrefix(key)
+                }, key)
+                lines.remove(at: index)
+            }
+        }
+
+        let result = try SettingsLuauDocument(withoutKeys).export
+
+        XCTAssertEqual(result, SettingsExport.defaults())
+    }
+
+    func testUnknownPinnedFollowConflictIsRejectedWithItsChoices() throws {
+        let source = ["return { niri = {", "pinnedFollowConflict = 'swap'", "} }"]
+        XCTAssertThrowsError(try SettingsLuauDocument(Data(source.joined(separator: "\n").utf8))) {
+            XCTAssertEqual(
+                $0.localizedDescription,
+                #"settings.luau:2: niri.pinnedFollowConflict: Unsupported choice "swap". "#
+                    + #"Expected one of "stack", "replace", "stayHome"."#
+            )
+        }
+    }
+
     func testDefaultLuauOmitsUnassignableHotkeyActions() throws {
         let source = String(
             decoding: try SettingsLuauDocument.initialSource(.defaults()),

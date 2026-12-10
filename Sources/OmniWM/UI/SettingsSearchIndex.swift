@@ -351,9 +351,9 @@ extension SettingsSearchIndex {
             route: SettingsRoute(section: section),
             keywords: aliases(for: section)
         )
-    } + settings + niriAccordionSettings + styleSettings + advancedSettings + networkSettings
+    } + settings + niriAccordionSettings + pinnedWindowSettings + styleSettings + advancedSettings + networkSettings
 
-    private static func setting(
+    static func setting(
         _ title: String,
         section: SettingsSection,
         tab: String? = nil,

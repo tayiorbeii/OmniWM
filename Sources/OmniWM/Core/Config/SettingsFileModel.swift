@@ -59,6 +59,8 @@ struct SettingsFileModel: Codable, Equatable {
         var workspaceAutoBackAndForth: Bool?
         var workspaceSwitchWrapAround: Bool?
         var restoreReopenedAppWindows: Bool?
+        var floatingPinnedFollowsWorkspaces: Bool?
+        var floatingPinnedKeepRaised: Bool?
     }
 
     struct Monitors: Codable, Equatable {
@@ -90,7 +92,9 @@ extension SettingsFileModel.General {
             showSecureInputExplanation: export.showSecureInputExplanation,
             workspaceAutoBackAndForth: export.workspaceAutoBackAndForth,
             workspaceSwitchWrapAround: export.workspaceSwitchWrapAround,
-            restoreReopenedAppWindows: export.restoreReopenedAppWindows
+            restoreReopenedAppWindows: export.restoreReopenedAppWindows,
+            floatingPinnedFollowsWorkspaces: export.floatingPinnedFollowsWorkspaces,
+            floatingPinnedKeepRaised: export.floatingPinnedKeepRaised
         )
     }
 
@@ -98,6 +102,8 @@ extension SettingsFileModel.General {
         export.workspaceAutoBackAndForth = workspaceAutoBackAndForth ?? false
         export.workspaceSwitchWrapAround = workspaceSwitchWrapAround ?? true
         export.restoreReopenedAppWindows = restoreReopenedAppWindows ?? false
+        export.floatingPinnedFollowsWorkspaces = floatingPinnedFollowsWorkspaces ?? true
+        export.floatingPinnedKeepRaised = floatingPinnedKeepRaised ?? true
         export.focusBorderFadeIn = focusBorderFadeIn ?? false
         export.focusBorderFadeInDuration = FocusBorderFadeDuration.normalized(
             focusBorderFadeInDuration ?? FocusBorderFadeDuration.defaultValue
@@ -343,6 +349,10 @@ extension SettingsExport.Niri {
         niri.moveWindowStacksIntoColumn = moveWindowStacksIntoColumn ?? true
         niri.accordionPadding = accordionPadding ?? 30
         niri.accordionAxis = accordionAxis ?? .horizontal
+        niri.pinnedLaneSide = pinnedLaneSide ?? .left
+        niri.pinnedFollowsWorkspaces = pinnedFollowsWorkspaces ?? true
+        niri.pinnedFollowScope = pinnedFollowScope ?? .window
+        niri.pinnedFollowConflict = pinnedFollowConflict ?? .stack
         return niri
     }
 }
