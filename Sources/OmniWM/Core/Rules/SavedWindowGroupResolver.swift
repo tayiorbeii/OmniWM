@@ -42,6 +42,14 @@ struct SavedWindowGroupCandidate: Equatable, Sendable {
     enum Application: Equatable, Sendable {
         case known(bundleId: String?, name: String?)
         case unavailable
+
+        var bundleId: String? {
+            if case let .known(bundleId, _) = self { bundleId } else { nil }
+        }
+
+        var name: String? {
+            if case let .known(_, name) = self { name } else { nil }
+        }
     }
 
     let token: WindowToken
@@ -49,12 +57,25 @@ struct SavedWindowGroupCandidate: Equatable, Sendable {
     let isAppHidden: Bool
     let application: Application
     let window: AXWindowFacts?
+
+    var capturedTitle: String? {
+        guard let window, window.attributeFetchSucceeded else { return nil }
+        return window.title
+    }
 }
 
 struct SavedWindowGroupSnapshot: Equatable, Sendable {
     let scope: SavedWindowGroupResolvedScope
     let candidates: [SavedWindowGroupCandidate]
     let staleTokens: [WindowToken]
+}
+
+protocol SavedWindowGroupResolvedWindow {
+    var token: WindowToken { get }
+    var workspaceId: WorkspaceDescriptor.ID { get }
+    var isAppHidden: Bool { get }
+    var application: SavedWindowGroupCandidate.Application { get }
+    var title: String? { get }
 }
 
 struct SavedWindowGroupResolution: Equatable, Sendable {
@@ -64,19 +85,23 @@ struct SavedWindowGroupResolution: Equatable, Sendable {
         case incomplete
     }
 
-    struct Member: Equatable, Sendable {
+    struct Member: Equatable, Sendable, SavedWindowGroupResolvedWindow {
         let token: WindowToken
         let workspaceId: WorkspaceDescriptor.ID
         let isAppHidden: Bool
         let clauseIndex: Int
         let unresolvedClauses: [SavedWindowGroupUnresolvedClause]
+        var application: SavedWindowGroupCandidate.Application = .unavailable
+        var title: String?
     }
 
-    struct UnresolvedCandidate: Equatable, Sendable {
+    struct UnresolvedCandidate: Equatable, Sendable, SavedWindowGroupResolvedWindow {
         let token: WindowToken
         let workspaceId: WorkspaceDescriptor.ID
         let isAppHidden: Bool
         let clauses: [SavedWindowGroupUnresolvedClause]
+        var application: SavedWindowGroupCandidate.Application = .unavailable
+        var title: String?
     }
 
     let group: SavedWindowGroup
@@ -239,7 +264,9 @@ enum SavedWindowGroupResolver {
                 workspaceId: candidate.workspaceId,
                 isAppHidden: candidate.isAppHidden,
                 clauseIndex: clauseIndex,
-                unresolvedClauses: inclusions.unresolved
+                unresolvedClauses: inclusions.unresolved,
+                application: candidate.application,
+                title: candidate.capturedTitle
             ))
         }
 
@@ -262,7 +289,9 @@ enum SavedWindowGroupResolver {
             token: candidate.token,
             workspaceId: candidate.workspaceId,
             isAppHidden: candidate.isAppHidden,
-            clauses: clauses
+            clauses: clauses,
+            application: candidate.application,
+            title: candidate.capturedTitle
         )
     }
 

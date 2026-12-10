@@ -118,42 +118,26 @@ struct IPCWindowGroupRequestExecutor {
             scope: IPCWindowGroupScope(resolution.group.scope),
             workspace: workspace,
             status: IPCWindowGroupResolutionStatus(resolution.status),
-            members: resolution.members.map { member in
-                window(
-                    member.token,
-                    workspaceId: member.workspaceId,
-                    isAppHidden: member.isAppHidden,
-                    matchedClause: member.clauseIndex,
-                    unresolvedClauses: member.unresolvedClauses
-                )
+            members: resolution.members.map {
+                window($0, matchedClause: $0.clauseIndex, unresolvedClauses: $0.unresolvedClauses)
             },
-            unresolved: resolution.unresolved.map { candidate in
-                window(
-                    candidate.token,
-                    workspaceId: candidate.workspaceId,
-                    isAppHidden: candidate.isAppHidden,
-                    matchedClause: nil,
-                    unresolvedClauses: candidate.clauses
-                )
-            },
+            unresolved: resolution.unresolved.map { window($0, matchedClause: nil, unresolvedClauses: $0.clauses) },
             stale: resolution.stale.map { IPCWindowOpaqueID.encode(token: $0, sessionToken: sessionToken) }
         )
     }
 
     private func window(
-        _ token: WindowToken,
-        workspaceId: WorkspaceDescriptor.ID,
-        isAppHidden: Bool,
+        _ resolved: some SavedWindowGroupResolvedWindow,
         matchedClause: Int?,
         unresolvedClauses: [SavedWindowGroupUnresolvedClause]
     ) -> IPCWindowGroupWindow {
-        let title = AXWindowService.titlePreferFast(windowId: UInt32(token.windowId))
+        let application = resolved.application
         return IPCWindowGroupWindow(
-            id: IPCWindowOpaqueID.encode(token: token, sessionToken: sessionToken),
-            workspace: workspaceRef(workspaceId),
-            app: IPCAppRef(appInfo: reader.applicationInfo(token.pid)),
-            title: title?.isEmpty == false ? title : nil,
-            isAppHidden: isAppHidden,
+            id: IPCWindowOpaqueID.encode(token: resolved.token, sessionToken: sessionToken),
+            workspace: workspaceRef(resolved.workspaceId),
+            app: application.name.map { IPCAppRef(name: $0, bundleId: application.bundleId) },
+            title: SavedWindowGroupResolution.displayTitle(resolved.token, captured: resolved.title),
+            isAppHidden: resolved.isAppHidden,
             matchedClause: matchedClause,
             unresolvedClauses: unresolvedClauses.map(IPCWindowGroupUnresolvedClause.init)
         )

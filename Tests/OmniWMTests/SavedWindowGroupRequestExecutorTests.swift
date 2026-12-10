@@ -95,6 +95,55 @@ final class SavedWindowGroupRequestExecutorTests: XCTestCase {
         XCTAssertTrue(payload.stale.isEmpty)
     }
 
+    func testResolvedWindowsShowTheFactsTheyWereMatchedAgainst() throws {
+        let fixture = try makeFixture()
+        fixture.controller.settings.savedWindowGroups = [SavedWindowGroup(
+            name: "Docs",
+            scope: .allWorkspaces,
+            include: [.init(bundleId: "com.example.browser", titleSubstring: "Doc")]
+        )]
+        let snapshotLookups = fixture.controller.workspaceManager.allEntries().count
+        var lookups = 0
+        let reader = SavedWindowGroupSnapshotReader(
+            applicationInfo: { pid in
+                lookups += 1
+                let name = lookups <= snapshotLookups ? "Browser" : "Renamed"
+                return self.applicationInfo(pid).map {
+                    AppInfoCache.AppInfo(name: name, bundleId: $0.bundleId, icon: nil, activationPolicy: .regular)
+                }
+            },
+            windowFacts: { entry, _ in Self.facts(title: "Doc \(entry.token.windowId)") }
+        )
+        let executor = IPCWindowGroupRequestExecutor(
+            controller: fixture.controller,
+            sessionToken: sessionToken,
+            reader: reader
+        )
+
+        guard case let .windowGroupResolution(payload)? = executor.response(for: .resolve(name: "Docs"), id: "1")
+            .result?.payload
+        else {
+            return XCTFail("expected resolution")
+        }
+        XCTAssertEqual(payload.members.map(\.title), ["Doc \(browserOne.windowId)", "Doc \(browserTwo.windowId)"])
+        XCTAssertEqual(payload.members.map(\.app?.name), ["Browser", "Browser"])
+
+        lookups = 0
+        var environment = CommandPaletteEnvironment()
+        environment.savedWindowGroupReader = { _ in reader }
+        let resolvingPalette = CommandPaletteController(
+            motionPolicy: MotionPolicy(animationsEnabled: false),
+            environment: environment
+        )
+        resolvingPalette.wmController = fixture.controller
+        resolvingPalette.selectedMode = .groups
+        resolvingPalette.refreshGroupItems()
+        resolvingPalette.resolveSelectedGroup()
+        let members = try XCTUnwrap(resolvingPalette.selectedGroupResolution).members
+        XCTAssertEqual(members.map(\.title), ["Doc \(browserOne.windowId)", "Doc \(browserTwo.windowId)"])
+        XCTAssertEqual(members.map(\.appName), ["Browser", "Browser"])
+    }
+
     func testResolveReportsNoMatchAndIncompleteResultsDistinctly() throws {
         let fixture = try makeFixture()
         fixture.controller.settings.savedWindowGroups = [

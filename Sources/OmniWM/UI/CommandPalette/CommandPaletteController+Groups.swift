@@ -64,23 +64,20 @@ extension CommandPaletteController {
         let outcome = resolveGroup(item.group, controller: wmController, reader: reader)
         let resolution = try? outcome.get()
         func window(
-            _ token: WindowToken,
-            _ workspaceId: WorkspaceDescriptor.ID,
-            _ isAppHidden: Bool,
+            _ resolved: some SavedWindowGroupResolvedWindow,
             _ unresolvedClauses: [SavedWindowGroupUnresolvedClause]
         ) -> CommandPaletteGroupWindow {
-            let title = AXWindowService.titlePreferFast(windowId: UInt32(token.windowId))
-            let workspaceName = wmController.workspaceManager.descriptor(for: workspaceId).map {
+            let token = resolved.token
+            let workspaceName = wmController.workspaceManager.descriptor(for: resolved.workspaceId).map {
                 wmController.settings.workspaces.displayName(for: $0.name)
             }
-            let app = reader.applicationInfo(token.pid)
             return CommandPaletteGroupWindow(
                 id: token,
-                appName: app?.name ?? "PID \(token.pid)",
-                bundleIdentifier: app?.bundleId,
-                title: title?.isEmpty == false ? title : nil,
+                appName: resolved.application.name ?? "PID \(token.pid)",
+                bundleIdentifier: resolved.application.bundleId,
+                title: SavedWindowGroupResolution.displayTitle(token, captured: resolved.title),
                 workspaceName: workspaceName ?? "",
-                isAppHidden: isAppHidden,
+                isAppHidden: resolved.isAppHidden,
                 unresolvedClauses: unresolvedClauses
             )
         }
@@ -88,10 +85,10 @@ extension CommandPaletteController {
             itemID: item.id,
             outcome: outcome,
             members: resolution?.members.map {
-                window($0.token, $0.workspaceId, $0.isAppHidden, $0.unresolvedClauses)
+                window($0, $0.unresolvedClauses)
             } ?? [],
             unresolved: resolution?.unresolved.map {
-                window($0.token, $0.workspaceId, $0.isAppHidden, $0.clauses)
+                window($0, $0.clauses)
             } ?? []
         ))
     }

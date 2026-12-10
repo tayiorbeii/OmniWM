@@ -145,3 +145,11 @@ extension WMController {
         return SavedWindowGroupSnapshot(scope: scope, candidates: candidates, staleTokens: staleTokens)
     }
 }
+
+@MainActor
+extension SavedWindowGroupResolution {
+    static func displayTitle(_ token: WindowToken, captured: String?) -> String? {
+        let title = captured ?? AXWindowService.titlePreferFast(windowId: UInt32(token.windowId))
+        return title?.isEmpty == false ? title : nil
+    }
+}
