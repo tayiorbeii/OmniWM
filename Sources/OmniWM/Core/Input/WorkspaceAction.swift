@@ -44,10 +44,7 @@ extension WorkspaceAction {
         case .backAndForth: "Switch to Last Active Workspace"
         case let .setLayout(layout): Self.layoutTitle(layout)
         case .toggleLayout: Self.layoutTitle(nil)
-        case .toggleAccordion: LocalizedStringResource(
-                "command.workspace.toggleAccordion", defaultValue: "Toggle Accordion", table: "Commands",
-                bundle: .omniWM
-            )
+        case .toggleAccordion: "Toggle Accordion"
         }
     }
 

@@ -55,8 +55,8 @@ extension DwindleGroupDrag {
 extension AccordionAxis {
     var localizedDisplayName: String {
         switch self {
-        case .horizontal: String(localized: "Horizontal")
-        case .vertical: String(localized: "Vertical")
+        case .horizontal: "Horizontal"
+        case .vertical: "Vertical"
         }
     }
 }

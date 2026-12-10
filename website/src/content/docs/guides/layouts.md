@@ -33,7 +33,7 @@ Enable **Settings → Appearance → App & Motion → Show app icons in tab rail
 
 ## Accordion workspaces
 
-`Toggle Accordion` (unassigned by default) switches the active Niri workspace to an accordion layout. All columns overlap in the working area, and the columns next to the active column show a strip. Set the strip size with `accordionPadding` and the direction with `accordionAxis` in **Settings → Niri Layout**. OmniWM saves the accordion state for each workspace.
+`Toggle Accordion` (unassigned by default) switches the active Niri workspace to an accordion layout. All columns overlap in the working area, and the columns next to the active column show a strip. Set the strip size with `accordionPadding` and the direction with `accordionAxis` in **Settings → Layouts → Niri**. OmniWM saves the accordion state for each workspace.
 
 ## Floating windows
 
