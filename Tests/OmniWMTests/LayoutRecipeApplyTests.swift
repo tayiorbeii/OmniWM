@@ -303,6 +303,47 @@ final class LayoutRecipeApplyTests: XCTestCase {
         XCTAssertEqual(fixture.manager.workspace(for: fixture.token(1)), fixture.workspace("2"))
     }
 
+    func testSummonLeavesLocalMembersInPlaceAndInsertsBesideTheFocusedWindow() async throws {
+        let fixture = try makeFixture()
+        let active = fixture.workspace("1")
+        fixture.add([11, 1], to: active)
+        fixture.add([2], to: fixture.workspace("2"))
+        _ = fixture.manager.setManagedFocus(fixture.token(11), in: active, onMonitor: fixture.monitors[0].id)
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
+        fixture.select(11, in: active)
+        fixture.controller.settings.savedWindowGroups = [browsers(scope: .allWorkspaces)]
+        fixture.controller.settings.layoutRecipes = [
+            SavedLayoutRecipe(name: "Bring", group: "Browsers", action: .summon)
+        ]
+
+        let application = try fixture.controller.applyLayoutRecipe(named: "Bring", reader: reader()).get()
+
+        XCTAssertEqual(application.outcome, .applied)
+        XCTAssertEqual(application.windows.map(\.status), [.unchanged, .moved])
+        XCTAssertEqual(fixture.layout(active), [[11], [2], [1]])
+    }
+
+    func testSummonIgnoresAFloatingMemberAlreadyOnTheWorkspace() async throws {
+        let fixture = try makeFixture()
+        let active = fixture.workspace("1")
+        fixture.add([11, 1], to: active)
+        fixture.add([2], to: fixture.workspace("2"))
+        _ = fixture.manager.setManagedFocus(fixture.token(11), in: active, onMonitor: fixture.monitors[0].id)
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
+        fixture.select(11, in: active)
+        XCTAssertTrue(fixture.manager.setWindowMode(.floating, for: fixture.token(1)))
+        fixture.controller.settings.savedWindowGroups = [browsers(scope: .allWorkspaces)]
+        fixture.controller.settings.layoutRecipes = [
+            SavedLayoutRecipe(name: "Bring", group: "Browsers", action: .summon)
+        ]
+
+        let application = try fixture.controller.applyLayoutRecipe(named: "Bring", reader: reader()).get()
+
+        XCTAssertEqual(application.outcome, .applied)
+        XCTAssertEqual(application.windows.map(\.status), [.unchanged, .moved])
+        XCTAssertEqual(fixture.manager.workspace(for: fixture.token(2)), active)
+    }
+
     private func makeFixture() throws -> NiriGatherFixture {
         let monitor = NiriGatherFixture.monitor(displayId: 76_101)
         let fixture = try NiriGatherFixture(

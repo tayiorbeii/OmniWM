@@ -356,7 +356,6 @@ extension WMController {
             }
             if entry.workspaceId == workspaceId {
                 windows[index].status = .unchanged
-                anchorToken = token
                 continue
             }
             let outcome = windowActionHandler.summonWindowRightOutcome(
