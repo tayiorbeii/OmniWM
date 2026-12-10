@@ -307,6 +307,26 @@ extension NiriPinnedCanvasTests {
         try assertInsideCanvas(fixture.tokens[1], fixture)
     }
 
+    func testLeftEdgeResizeWithoutAPinLeavesTheViewportUntouched() throws {
+        let fixture = makeFixture(count: 3)
+        let frame = try XCTUnwrap(fixture.layout().frames[fixture.tokens[1]])
+        let anchor = CGPoint(x: frame.minX, y: frame.midY)
+        XCTAssertTrue(fixture.engine.interactiveResizeBegin(
+            windowId: fixture.window(1).id, edges: .left, startLocation: anchor,
+            in: fixture.workspaceId, orientation: .horizontal, viewOffset: fixture.state.viewOffset
+        ))
+        var viewportAccesses = 0
+
+        _ = fixture.engine.interactiveResizeUpdate(
+            currentLocation: anchor,
+            monitorFrame: fixture.frame,
+            gaps: LayoutGaps(horizontal: fixture.gap, vertical: fixture.gap),
+            viewportState: { _ in viewportAccesses += 1 }
+        )
+
+        XCTAssertEqual(viewportAccesses, 0)
+    }
+
     func testPinnedCanvasCommandsStayOutOfLayoutHistory() {
         for action in [ColumnAction.togglePinnedCanvas, .pin, .unpin, .widenPinnedLane, .narrowPinnedLane] {
             XCTAssertNil(CommandHandler.layoutChangeCoverage(of: .column(action)), "\(action)")
