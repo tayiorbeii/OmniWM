@@ -180,8 +180,10 @@ extension IPCJSONWriter {
              .windowOrWorkspaceUp,
              .columnFirst,
              .columnLast,
-             .centerColumn,
-             .centerVisibleColumns:
+             .centerVisibleColumns,
+             .alignColumnLeft,
+             .alignColumnCenter,
+             .alignColumnRight:
             break
         }
     }

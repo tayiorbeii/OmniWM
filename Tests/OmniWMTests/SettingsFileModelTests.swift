@@ -263,6 +263,43 @@ final class SettingsFileModelTests: XCTestCase {
         XCTAssertFalse(result.export.tabRailAppIcons)
     }
 
+    func testTabRailModeDefaultsAndRoundTrips() throws {
+        var export = SettingsExport.defaults()
+        XCTAssertEqual(export.tabRailMode, .reserved)
+
+        for mode in TabRailMode.allCases {
+            export.tabRailMode = mode
+            let data = try SettingsLuauDocument.initialSource(export)
+            XCTAssertEqual(
+                try SettingsLuauFixture.fields(in: data)["appearance"]?["tabRailMode"],
+                .string(mode.rawValue)
+            )
+            XCTAssertEqual(try SettingsLuauFixture.decode(data), export)
+        }
+    }
+
+    func testMissingTabRailModeDefaultsToReserved() throws {
+        let withoutKey = try canonicalDefaultLines { lines in
+            let index = try XCTUnwrap(lines.firstIndex { $0.contains("tabRailMode = \"reserved\"") })
+            lines.remove(at: index)
+        }
+
+        let result = try SettingsLuauDocument(withoutKey)
+
+        XCTAssertEqual(result.export.tabRailMode, .reserved)
+    }
+
+    func testUnknownTabRailModeIsRejectedWithItsChoices() throws {
+        let source = ["return { appearance = {", "tabRailMode = 'overlayy'", "} }"]
+        XCTAssertThrowsError(try SettingsLuauDocument(Data(source.joined(separator: "\n").utf8))) {
+            XCTAssertEqual(
+                $0.localizedDescription,
+                #"settings.luau:2: appearance.tabRailMode: Unsupported choice "overlayy". "#
+                    + #"Expected one of "reserved", "overlay", "hidden"."#
+            )
+        }
+    }
+
     func testDefaultLuauOmitsUnassignableHotkeyActions() throws {
         let source = String(
             decoding: try SettingsLuauDocument.initialSource(.defaults()),
@@ -318,6 +355,62 @@ final class SettingsFileModelTests: XCTestCase {
                     .contains(HotkeyBindingResolutionError.duplicateActionID(firstID).localizedDescription)
             )
         }
+    }
+
+    func testSavedCenterColumnShortcutLoadsAsCenterAlignmentAndRemainsEditable() throws {
+        let savedID = "centerColumn"
+        let canonicalID = "alignColumn.center"
+        let savedChord = "Option+H"
+        let savedModeKey = "Y"
+        let source = Data("""
+        return {
+            hotkeys = {
+                { id = "\(savedID)", binding = "\(savedChord)", modeKey = "\(savedModeKey)" },
+            },
+        }
+        """.utf8)
+
+        let document = try SettingsLuauDocument(source)
+        var desired = document.export
+        let index = try XCTUnwrap(desired.hotkeyBindings.firstIndex { $0.id == canonicalID })
+        let loaded = desired.hotkeyBindings[index]
+        XCTAssertEqual(loaded.binding, try XCTUnwrap(HotkeyTrigger.fromHumanReadable(savedChord)))
+        XCTAssertEqual(loaded.modeKey, try XCTUnwrap(KeySymbolMapper.fromHumanReadable(savedModeKey)))
+        XCTAssertEqual(loaded.command, .focusNavigation(.alignColumn(.center)))
+        XCTAssertFalse(desired.hotkeyBindings.contains { $0.id == savedID })
+
+        let regenerated = String(decoding: try SettingsLuauDocument.initialSource(desired), as: UTF8.self)
+        XCTAssertTrue(regenerated.contains(#"id = "\#(canonicalID)""#))
+        XCTAssertFalse(regenerated.contains(#"id = "\#(savedID)""#))
+
+        desired.hotkeyBindings[index].binding = try XCTUnwrap(HotkeyTrigger.fromHumanReadable("Control+H"))
+        let edit = try document.edit(from: document.export, to: desired)
+        XCTAssertNil(edit.question)
+        XCTAssertEqual(try SettingsLuauDocument(edit.source).export, desired)
+    }
+
+    func testLuauRejectsDuplicateCenterAlignmentAfterRenamingSavedID() throws {
+        let canonicalID = "alignColumn.center"
+        let source = Data("""
+        return { hotkeys = { { id = "centerColumn" }, { id = "\(canonicalID)" } } }
+        """.utf8)
+
+        XCTAssertThrowsError(try SettingsLuauDocument(source)) { error in
+            XCTAssertTrue(
+                error.localizedDescription
+                    .contains(HotkeyBindingResolutionError.duplicateActionID(canonicalID).localizedDescription)
+            )
+        }
+    }
+
+    func testCodableHotkeyBindingRenamesTheSavedCenterColumnID() throws {
+        let savedChord = "Option+H"
+        let input = Data(#"{"id":"centerColumn","binding":"\#(savedChord)"}"#.utf8)
+        let binding = try JSONDecoder().decode(HotkeyBinding.self, from: input)
+
+        XCTAssertEqual(binding.id, "alignColumn.center")
+        XCTAssertEqual(binding.binding, try XCTUnwrap(HotkeyTrigger.fromHumanReadable(savedChord)))
+        XCTAssertEqual(binding.command, .focusNavigation(.alignColumn(.center)))
     }
 
     func testMissingFieldsUseNativeDefaults() throws {

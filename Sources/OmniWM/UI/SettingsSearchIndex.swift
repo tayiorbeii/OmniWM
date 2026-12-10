@@ -17,7 +17,9 @@ struct SettingsSearchEntry: Identifiable {
     }
 }
 
-enum SettingsSearchIndex {
+enum SettingsSearchIndex {}
+
+extension SettingsSearchIndex {
     private static let settings: [SettingsSearchEntry] = [
         setting("Saved Entries", section: .launcher),
         setting("App Folders", section: .launcher, anchor: "launcher-discovery"),
@@ -39,6 +41,7 @@ enum SettingsSearchIndex {
         setting("Check for Updates Automatically", section: .general, anchor: "Check for Updates Automatically"),
         setting("Check for Updates...", section: .general, anchor: "Check for Updates..."),
         setting("Appearance", section: .appearance, tab: "app", anchor: "Appearance"),
+        setting("Tab Rails", section: .appearance, tab: "app", anchor: "Tab Rails"),
         setting("Show app icons in tab rails", section: .appearance, tab: "app", anchor: "Show app icons in tab rails"),
         setting("Enable Animations", section: .appearance, tab: "app", anchor: "Enable Animations"),
         setting("Slide Workspace Switches", section: .appearance, tab: "app", anchor: "Slide Workspace Switches"),
@@ -109,6 +112,12 @@ enum SettingsSearchIndex {
         setting("Infinite Loop Navigation", section: .layouts, tab: "niri", anchor: "Infinite Loop Navigation"),
         setting("Center Focused Column", section: .layouts, tab: "niri", anchor: "Center Focused Column"),
         setting("Always Center Single Column", section: .layouts, tab: "niri", anchor: "Always Center Single Column"),
+        setting(
+            "Show Previews at Shared Display Edges",
+            section: .layouts,
+            tab: "niri",
+            anchor: "Show Previews at Shared Display Edges"
+        ),
         setting("Keep Strip Ends on Screen", section: .layouts, tab: "niri", anchor: "Keep Strip Ends on Screen"),
         setting("Kept Sizes", section: .layouts, tab: "niri", anchor: "Kept Sizes"),
         setting("Keep Existing Window Sizes", section: .layouts, tab: "niri", anchor: "Keep Existing Window Sizes"),

@@ -38,8 +38,8 @@ extension CommandHandler {
             controller.niriLayoutHandler.focusColumnLastInNiri()
         case let .column(index):
             controller.niriLayoutHandler.focusColumnInNiri(index: index)
-        case .centerColumn:
-            controller.niriLayoutHandler.centerColumn()
+        case let .alignColumn(alignment):
+            return controller.niriLayoutHandler.alignColumn(alignment) ? .executed : .noChange
         case .centerVisibleColumns:
             controller.niriLayoutHandler.centerVisibleColumns()
         }
