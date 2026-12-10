@@ -168,6 +168,7 @@ final class IPCCommandWireShapeTests: XCTestCase {
         #"{"name":"exit-keyboard-mode"}"#,
         #"{"name":"toggle-focused-window-floating"}"#,
         #"{"name":"close-focused-window"}"#,
+        #"{"name":"toggle-focused-window-pinned"}"#,
         #"{"arguments":{"scratchpadIndex":2},"name":"scratchpad-assign"}"#,
         #"{"arguments":{"scratchpadIndex":2},"name":"scratchpad-toggle"}"#,
         #"{"name":"open-menu-anywhere"}"#,

@@ -136,6 +136,9 @@ enum SettingsTOMLMigration {
         if version <= 3 {
             addMissingUnassignedHotkeys(["setWindowMark", "removeWindowMark"], to: &rows)
         }
+        if version <= 4 {
+            addMissingUnassignedHotkeys(["togglePinnedWindow"], to: &rows)
+        }
         mapHotkeys(&rows, ids: [
             "setContainerPrimarySpan.decrease10Percent": "resizeContainerPrimarySpan.shrink",
             "setContainerPrimarySpan.increase10Percent": "resizeContainerPrimarySpan.grow",

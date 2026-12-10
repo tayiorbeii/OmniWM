@@ -128,8 +128,7 @@ final class CommandHandler {
         case .raiseAllFloatingWindows: return controller.raiseAllFloatingWindows()
         case .toggleFloatingFocus: return controller.toggleFloatingFocus()
         case .rescueOffscreenWindows: return controller.rescueOffscreenWindows() > 0 ? .executed : .noChange
-        case .windowState(.toggleFloating): return controller.toggleFocusedWindowFloating()
-        case .windowState(.close): return controller.closeFocusedWindow()
+        case let .windowState(command): return controller.performWindowStateCommand(command)
         case let .scratchpad(action): return handler.perform(action, controller: controller)
         case .openMenuAnywhere: controller.openMenuAnywhere()
         case .openSettings: controller.openSettings()

@@ -922,6 +922,7 @@ export type ConfigCommands = {
     read toggleContainerFullPrimarySpan: () -> ConfigAction,
     read toggleFloatingFocus: () -> ConfigAction,
     read toggleFocusedWindowFloating: () -> ConfigAction,
+    read toggleFocusedWindowPinned: () -> ConfigAction,
     read toggleFullscreen: () -> ConfigAction,
     read toggleNativeFullscreen: () -> ConfigAction,
     read toggleOverview: () -> ConfigAction,

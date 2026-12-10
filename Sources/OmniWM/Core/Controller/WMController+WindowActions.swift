@@ -3,9 +3,18 @@
 
 import AppKit
 import Foundation
+import OmniWMAutomation
 import OmniWMIPC
 
 extension WMController {
+    func performWindowStateCommand(_ command: IPCWindowStateCommand) -> ExternalCommandResult {
+        switch command {
+        case .toggleFloating: toggleFocusedWindowFloating()
+        case .close: closeFocusedWindow()
+        case .togglePinned: togglePinnedWindow()
+        }
+    }
+
     func closeFocusedWindow() -> ExternalCommandResult {
         guard let token = focusedManagedTokenForCommand(),
               let handle = workspaceManager.handle(for: token)

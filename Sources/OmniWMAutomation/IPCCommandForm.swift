@@ -133,6 +133,7 @@ package struct IPCCommandForm: Sendable {
         .init(.rescueOffscreenWindows),
         .init(.windowState(.toggleFloating)),
         .init(.windowState(.close)),
+        .init(.windowState(.togglePinned)),
         .init(.scratchpad(.assign), words: ["scratchpad", "assign"], arguments: [.scratchpadIndex]),
         .init(.scratchpad(.toggle), words: ["scratchpad", "toggle"], arguments: [.scratchpadIndex]),
         .init(.openMenuAnywhere),

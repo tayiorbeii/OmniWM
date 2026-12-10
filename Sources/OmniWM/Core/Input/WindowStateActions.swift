@@ -11,6 +11,7 @@ extension IPCWindowStateCommand {
         switch self {
         case .toggleFloating: "Toggle Focused Window Floating"
         case .close: "Close Focused Window"
+        case .togglePinned: "Toggle Pinned Window"
         }
     }
 
@@ -30,6 +31,11 @@ extension IPCWindowStateCommand {
             binding = .unassigned
             keywords = ["close", "quit", "window"]
             category = .focus
+        case .togglePinned:
+            id = "togglePinnedWindow"
+            binding = .unassigned
+            keywords = ["pin", "pinned", "sticky", "follow"]
+            category = .layout
         }
         return ActionCatalog.action(
             id: id,

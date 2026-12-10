@@ -138,6 +138,7 @@ extension IPCAutomationManifest {
         .rescueOffscreenWindows: "Clamp tracked floating windows back onto their visible monitors.",
         .windowState(.toggleFloating): "Toggle the focused managed window between tiled and floating.",
         .windowState(.close): "Close the focused managed window through its close button.",
+        .windowState(.togglePinned): "Pin or unpin the focused window so it follows workspace switches; a tiled Niri window pins its column.",
         .scratchpad(.assign): "Assign the focused managed window to a scratchpad, or remove it when already there.",
         .scratchpad(.toggle): "Show or hide a scratchpad's windows.",
         .openMenuAnywhere: "Open the menu surface anywhere.",

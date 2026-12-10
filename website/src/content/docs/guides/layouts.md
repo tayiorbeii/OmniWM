@@ -29,6 +29,17 @@ Pinning keeps the column's windows, tabs and width. `Pin Focused Column` pins an
 
 Each workspace keeps its own pinned column while OmniWM runs. The workspace uses the ordinary layout whenever the canvas is empty, the monitor is in portrait or vertical orientation, or either lane would be narrower than 320 points; the pin applies again once there is room. Closing the pinned column's last window, or moving the pinned column out of the first position or to another workspace, for example by an undo, ends the pin.
 
+### Pinned windows
+
+**Unreleased** (available when building from `main`). `Toggle Pinned Window` (unassigned by default; `omniwmctl command toggle-focused-window-pinned`) pins the focused window so it stays with you while you switch workspaces on its display. A pinned window is never hidden by a workspace switch.
+
+- **Tiled Niri window.** The action pins its column, as `Toggle Pinned Column` does, and remembers the focused window as the one that follows you. Run it again on that column to unpin. `niri.pinnedLaneSide` puts the lane on the `"left"` (default) or `"right"` edge.
+- **Follow scope.** `niri.pinnedFollowsWorkspaces` (default on) turns following on or off. `niri.pinnedFollowScope` moves only the pinned window (`"window"`, default; windows stacked below it stay pinned on their own workspace) or the whole column (`"column"`).
+- **Conflicts.** When the workspace you switch to has its own pinned column, `niri.pinnedFollowConflict` decides: `"stack"` (default) adds the arriving window below that column, `"replace"` unpins that column while the arriving window is there and pins it again when the window leaves, and `"stayHome"` leaves the window behind.
+- **Floating window.** The action toggles a floating pin. With `general.floatingPinnedFollowsWorkspaces` (default on) the window moves to the workspace you switch to on its display, keeping its frame. With `general.floatingPinnedKeepRaised` (default on) OmniWM raises it again after another app activates or focus moves, without activating or focusing it, and OmniWM's own focus does not raise a tile over it. Tiling a pinned floating window on a Niri workspace hands the pin to its column. Floating pins last until the window closes or OmniWM quits.
+
+Re-raising is best effort. macOS with System Integrity Protection on does not let OmniWM change another app's window level, so re-raising cannot put a pinned floating window above an overlapping window of the app you just activated. Settings live under **Settings → Layouts → Niri → Pinned Windows** and **Settings → Workspaces → Pinned Floating Windows**; see the [settings reference](/config/settings-reference/).
+
 ## Hyprland Dwindle (BSP)
 
 A binary space partition layout that recursively divides screen space. New windows split existing tiles, with adjustable ratios and preselection for the next split. A tile can group multiple windows as tabs.

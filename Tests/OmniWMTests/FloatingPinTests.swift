@@ -5,6 +5,8 @@ import ApplicationServices
 import CoreGraphics
 import Foundation
 @testable import OmniWM
+import OmniWMAutomation
+import OmniWMIPC
 import XCTest
 
 @MainActor
@@ -289,6 +291,19 @@ final class FloatingPinTests: XCTestCase {
 
         XCTAssertEqual(fixture.controller.togglePinnedWindow(), .executed)
         XCTAssertNil(fixture.engine.pinnedCanvasIntent(in: fixture.workspace1))
+    }
+
+    func testIPCCommandAndHotkeyActionRouteToTheToggle() throws {
+        let fixture = try makeFixture()
+        let floating = addWindow(pid: floatPid, to: fixture.workspace1, mode: .floating, fixture)
+        XCTAssertTrue(fixture.manager.setManagedFocus(floating, in: fixture.workspace1))
+        let router = IPCCommandRouter(controller: fixture.controller, sessionToken: "floating-pin")
+
+        XCTAssertEqual(router.handle(IPCCommandRequest(.windowState(.togglePinned))), .executed)
+        XCTAssertTrue(fixture.controller.pinnedFloats.contains(floating))
+        XCTAssertEqual(router.handle(IPCCommandRequest(.windowState(.togglePinned))), .executed)
+        XCTAssertFalse(fixture.controller.pinnedFloats.contains(floating))
+        XCTAssertEqual(HotkeyBindingRegistry.command(for: "togglePinnedWindow"), .windowState(.togglePinned))
     }
 
     func testActionWithoutAFocusedWindowIsNotFound() throws {
