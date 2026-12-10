@@ -87,6 +87,7 @@
 {"arguments":[],"commandWords":["toggle-quake-terminal"],"layoutCompatibility":"shared","name":"toggle-quake-terminal","path":"command toggle-quake-terminal","summary":"Toggle the configured Quake terminal."}
 {"arguments":[],"commandWords":["toggle-workspace-layout"],"layoutCompatibility":"shared","name":"toggle-workspace-layout","path":"command toggle-workspace-layout","summary":"Toggle the current workspace between Niri and Dwindle."}
 {"arguments":[{"kind":"layout","summary":"Workspace layout selection."}],"commandWords":["set-workspace-layout"],"layoutCompatibility":"shared","name":"set-workspace-layout","path":"command set-workspace-layout <default|niri|dwindle>","summary":"Set the current workspace layout explicitly."}
+{"arguments":[],"commandWords":["toggle-accordion"],"layoutCompatibility":"niri","name":"toggle-accordion","path":"command toggle-accordion","summary":"Toggle the accordion layout for the current Niri workspace."}
 {"arguments":[],"commandWords":["toggle-fullscreen"],"layoutCompatibility":"shared","name":"toggle-fullscreen","path":"command toggle-fullscreen","summary":"Toggle OmniWM-managed fullscreen."}
 {"arguments":[],"commandWords":["toggle-native-fullscreen"],"layoutCompatibility":"shared","name":"toggle-native-fullscreen","path":"command toggle-native-fullscreen","summary":"Toggle native macOS fullscreen."}
 {"arguments":[],"commandWords":["toggle-overview"],"layoutCompatibility":"shared","name":"toggle-overview","path":"command toggle-overview","summary":"Toggle the overview surface."}
