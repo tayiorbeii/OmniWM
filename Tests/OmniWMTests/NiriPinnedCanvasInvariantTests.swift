@@ -6,6 +6,20 @@ import CoreGraphics
 import XCTest
 
 extension NiriPinnedCanvasTests {
+    private func assertInsideCanvas(
+        _ token: WindowToken,
+        _ fixture: Fixture,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) throws {
+        let lanes = try XCTUnwrap(fixture.lanes(), file: file, line: line)
+        let result = fixture.layout()
+        XCTAssertNil(result.hiddenHandles[token], file: file, line: line)
+        let frame = try XCTUnwrap(result.frames[token], file: file, line: line)
+        XCTAssertGreaterThanOrEqual(frame.minX, lanes.geometry.canvasWorkingFrame.minX - 0.5, file: file, line: line)
+        XCTAssertLessThanOrEqual(frame.maxX, lanes.geometry.canvasWorkingFrame.maxX + 0.5, file: file, line: line)
+    }
+
     func testExpellingLeftFromThePinnedColumnKeepsThePin() throws {
         var fixture = makeFixture()
         let pinned = fixture.column(0)
@@ -20,6 +34,16 @@ extension NiriPinnedCanvasTests {
 
         XCTAssertTrue(fixture.engine.columns(in: fixture.workspaceId).first === pinned)
         XCTAssertTrue(try XCTUnwrap(fixture.lanes()).primary === pinned)
+    }
+
+    func testSettlingTheViewportKeepsTheLastCanvasColumnInsideTheCanvas() throws {
+        var fixture = makeFixture(count: 4)
+        XCTAssertTrue(fixture.pin(0))
+        fixture.show(3)
+
+        _ = fixture.engine.correctViewportAfterColumnRemoval(context: fixture.context, state: &fixture.state)
+
+        try assertInsideCanvas(fixture.tokens[3], fixture)
     }
 
     func testClosingThePinnedColumnForgetsItsLaneWidth() {

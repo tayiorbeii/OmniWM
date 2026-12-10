@@ -11,18 +11,54 @@ extension NiriLayoutEngine {
         state: inout ViewportState,
         preservesCenteredView: Bool = false
     ) -> Bool {
+        if pinnedCanvasLanes(for: context) != nil {
+            return correctPinnedCanvasViewport(
+                context: context, state: &state, preservesCenteredView: preservesCenteredView
+            )
+        }
         let cols = columns(in: context.workspaceId)
         guard !cols.isEmpty else { return false }
-
-        let monitor = monitorForWorkspace(context.workspaceId)
         resolvePrimaryContainerSpans(
             in: context.workspaceId,
             workingFrame: context.workingFrame, gaps: context.gaps,
             orientation: context.orientation, motion: context.motion
         )
-        let sizeKeyPath = context.orientation.settledSpanKeyPath
         let activeIdx = state.activeColumnIndex.clamped(to: 0 ... (cols.count - 1))
         state.activeColumnIndex = activeIdx
+        return settleViewport(
+            columns: cols, activeIdx: activeIdx, context: context, state: &state,
+            preservesCenteredView: preservesCenteredView
+        )
+    }
+
+    private func correctPinnedCanvasViewport(
+        context: NiriInteractionContext,
+        state: inout ViewportState,
+        preservesCenteredView: Bool
+    ) -> Bool {
+        var canvasState = state
+        let (canvas, canvasContext) = viewportProjection(context: context, state: &canvasState)
+        guard let activeIdx = canvas.firstIndex(where: { $0.durableIndex == canvasState.activeColumnIndex }) else {
+            return false
+        }
+        state = canvasState
+        return withProjectedPrimarySpans(canvas, context: canvasContext) {
+            settleViewport(
+                columns: canvas.map(\.column), activeIdx: activeIdx, context: canvasContext, state: &state,
+                preservesCenteredView: preservesCenteredView
+            )
+        }
+    }
+
+    private func settleViewport(
+        columns cols: [NiriContainer],
+        activeIdx: Int,
+        context: NiriInteractionContext,
+        state: inout ViewportState,
+        preservesCenteredView: Bool
+    ) -> Bool {
+        let monitor = monitorForWorkspace(context.workspaceId)
+        let sizeKeyPath = context.orientation.settledSpanKeyPath
         let activePosition = state.containerPosition(
             at: activeIdx, containers: cols, gap: context.gaps, sizeKeyPath: sizeKeyPath
         )
