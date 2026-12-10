@@ -92,7 +92,7 @@ extension CommandHandler {
         case let .setLayout(layout):
             return setWorkspaceLayout(layout, on: source.originatingMonitor)
         case .toggleAccordion:
-            return toggleAccordion()
+            return toggleAccordion(on: source.originatingMonitor)
         }
         return .executed
     }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// Copyright (C) 2026 BarutSRB — https://github.com/OmniNull/OmniWM
+// Copyright (C) 2026 OmniNull — https://github.com/OmniNull/OmniWM
 
 import CoreGraphics
 @testable import OmniWM
@@ -201,12 +201,12 @@ final class WorkspaceAccordionCommandTests: XCTestCase {
         let window = try XCTUnwrap(fixture.engine.columns(in: fixture.workspaceId).last?.windowNodes.first)
         let entry = try XCTUnwrap(controller.workspaceManager.entry(for: window.token))
 
-        XCTAssertFalse(controller.shouldRaiseManagedFocus(origin: .focusFollowsMouse, entry: entry))
+        XCTAssertFalse(controller.shouldRaiseManagedFocus(.focusFollowsMouse, entry: entry))
         XCTAssertEqual(controller.accordionFocusRaiseOrder(for: entry), [])
 
         XCTAssertEqual(controller.commandHandler.performCommand(.workspace(.toggleAccordion)), .executed)
 
-        XCTAssertTrue(controller.shouldRaiseManagedFocus(origin: .focusFollowsMouse, entry: entry))
+        XCTAssertTrue(controller.shouldRaiseManagedFocus(.focusFollowsMouse, entry: entry))
         XCTAssertEqual(controller.accordionFocusRaiseOrder(for: entry), [window.token])
     }
 
@@ -227,7 +227,7 @@ final class WorkspaceAccordionCommandTests: XCTestCase {
         defer { fixture.controller.layoutRefreshController.resetState() }
         let router = IPCCommandRouter(controller: fixture.controller, sessionToken: "accordion-test")
 
-        XCTAssertEqual(router.handle(.workspaceLayout(.toggleAccordion)), .executed)
+        XCTAssertEqual(router.handle(IPCCommandRequest(.workspaceLayout(.toggleAccordion))), .executed)
         XCTAssertTrue(fixture.controller.settings.workspaces.isAccordion(for: "1"))
     }
 
