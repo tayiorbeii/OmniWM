@@ -43,6 +43,7 @@ extension AXEventHandler {
         var byWindowId: [UInt32: FrameObservation] = [:]
         var nextGeneration: UInt64 = 1
         var parkedWindowGeometryRevision: UInt64 = 0
+        var watchesNiriReveal = false
     }
 
     func handleFrameChanged(windowId: UInt32) {
@@ -182,7 +183,7 @@ extension AXEventHandler {
                 identity: WindowServerIdentityResolution(windowId: windowId, info: info),
                 controller: controller,
                 script: script,
-                isClean: !needsRequery
+                cleanGeneration: needsRequery ? nil : generation
             )
         } else if script != nil {
             ConfigScriptEventObservers.invalidateWindowGeometry(Int(windowId), controller: controller)
@@ -217,8 +218,9 @@ extension AXEventHandler {
         identity: WindowServerIdentityResolution,
         controller: WMController,
         script: ScriptFrameObservation? = nil,
-        isClean: Bool = false
+        cleanGeneration: UInt64? = nil
     ) {
+        let isClean = cleanGeneration != nil
         guard case let .exact(windowServerToken, windowInfo) = identity,
               !retryAdmissionForFrameChange(windowId: windowId, windowServerToken: windowServerToken),
               let entry = controller.workspaceManager.entry(for: windowServerToken)
@@ -243,7 +245,7 @@ extension AXEventHandler {
                 nil { ConfigScriptEventObservers.invalidateWindowGeometry(Int(windowId), controller: controller) }
             return
         }
-        let focusedObservedFrame = observedFrameForFocusedFrameChange(
+        let focusedObservedFrame = entry.mode == .floating ? nil : observedFrameForFocusedFrameChange(
             windowId: windowId,
             windowServerToken: windowServerToken,
             resolvedToken: windowServerToken
@@ -258,11 +260,9 @@ extension AXEventHandler {
             return
         }
 
-        let geometry: ScriptFrameGeometry? = if let script {
-            scriptFrameGeometry(script, entry: entry, windowInfo: windowInfo, isClean: isClean, controller: controller)
-        } else {
-            nil
-        }
+        let geometry = observeFrameGeometry(
+            script, entry: entry, windowInfo: windowInfo, cleanGeneration: cleanGeneration, controller: controller
+        )
         applyObservedFrameChange(entry, focusedObservedFrame: focusedObservedFrame, controller: controller)
         if let geometry, let script {
             publishScriptFrameGeometry(
@@ -304,13 +304,22 @@ extension AXEventHandler {
         }
     }
 
-    private func scriptFrameGeometry(
-        _ script: ScriptFrameObservation,
+    private func observeFrameGeometry(
+        _ script: ScriptFrameObservation?,
         entry: borrowing WindowState,
         windowInfo: borrowing WindowServerInfo,
-        isClean: Bool,
+        cleanGeneration: UInt64?,
         controller: WMController
     ) -> ScriptFrameGeometry? {
+        if let cleanGeneration, frameObservations.watchesNiriReveal,
+           windowInfo.isOrderedIn != false
+        {
+            controller.niriEdgePictures.observeNativeReveal(
+                entry.token, frame: ScreenCoordinateSpace.toAppKit(rect: windowInfo.frame), generation: cleanGeneration
+            )
+        }
+        guard let script else { return nil }
+        let isClean = cleanGeneration != nil
         guard windowInfo.isOrderedIn != false else {
             if isClean {
                 ConfigScriptEventObservers.invalidateWindowGeometry(entry.windowId, controller: controller)
@@ -373,12 +382,13 @@ extension AXEventHandler {
         controller: WMController
     ) {
         if entry.mode == .floating {
-            if let frame = focusedObservedFrame ?? observedFrame(for: entry),
-               !shouldSuppressFrameChangedRelayout(for: entry, observedFrame: frame)
+            if let observation = observedFloatingFrame(for: entry),
+               !shouldSuppressFrameChangedRelayout(for: entry, observedFrame: observation.frame)
             {
                 updateFloatingWindowGeometryAndMonitorMembership(
                     entry: entry,
-                    frame: frame
+                    frame: observation.frame,
+                    sampledDisplay: observation.display
                 )
             }
             return
@@ -461,5 +471,16 @@ extension AXEventHandler {
     func observedFrame(for entry: WindowState) -> CGRect? {
         if let observedFrame = frameObservations.observedFrame { return observedFrame(entry) }
         return entry.axRef.flatMap { observedFrame(for: $0) }
+    }
+
+    private func observedFloatingFrame(
+        for entry: borrowing WindowState
+    ) -> ScreenCoordinateSpace.FloatingFrameObservation? {
+        if let observedFrame = frameObservations.observedFrame {
+            guard let frame = observedFrame(entry) else { return nil }
+            return .init(frame: frame, display: nil)
+        }
+        guard let axRef = entry.axRef else { return nil }
+        return AXWindowService.floatingFrameObservation(axRef)
     }
 }

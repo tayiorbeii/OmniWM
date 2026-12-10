@@ -67,7 +67,8 @@ struct SettingsExport: Equatable {
     var quakeTerminal: QuakeTerminal
     var appTheming = AppTheming()
 
-    var tabRailAppIcons: Bool
+    var tabRailAppIcons = false
+    var tabRailMode = TabRailMode.reserved
     var shellPermissions = ShellPermissionDecisions()
     var savedWindowGroups: [SavedWindowGroup] = []
     var layoutRecipes: [SavedLayoutRecipe] = []
@@ -137,6 +138,7 @@ struct SettingsExport: Equatable {
         var keepSizesOnDisplayMove: Bool?
         var keepSizesOnSettingsChange: Bool?
         var keepStripEndsOnScreen: Bool?
+        var showSharedEdgePreviews: Bool?
         var accordionPadding: Double?
         var accordionAxis: AccordionAxis?
     }

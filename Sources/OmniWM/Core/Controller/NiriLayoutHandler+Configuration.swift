@@ -14,7 +14,7 @@ extension NiriLayoutHandler {
         let engine = NiriLayoutEngine()
         engine.centerFocusedColumn = centerFocusedColumn
         engine.alwaysCenterSingleColumn = alwaysCenterSingleColumn
-        engine.renderStyle.tabIndicatorWidth = controller.tabRailStyle.reservedWidth
+        engine.renderStyle.tabIndicatorWidth = controller.tabRailReservedWidth
         engine.updateAccordionStyle(
             padding: CGFloat(controller.settings.niri.accordionPadding),
             axis: controller.settings.niri.accordionAxis

@@ -643,6 +643,15 @@ omniwm.command("Focus left", function()
 end, { fromWidgets = true })
 ```
 
+**Align the focused column.** Press Control + Option + Shift + A to align left or Control + Option + Shift + D to align right and make room for a neighboring column when it fits. Control + Option + Shift + C centers the column. Each shortcut changes the viewport once and leaves **Center Focused Column** unchanged, including when it is set to **Always**. Use `omniwm.cmd.alignColumn("center")` in place of `omniwm.cmd.centerColumn()`. Saved shortcuts with the `centerColumn` id load as `alignColumn.center`.
+
+```lua
+local wm = omniwm
+wm.keymap.set("Control+Option+Shift+A", wm.cmd.alignColumn("left"))
+wm.keymap.set("Control+Option+Shift+D", wm.cmd.alignColumn("right"))
+wm.keymap.set("Control+Option+Shift+C", wm.cmd.alignColumn("center"))
+```
+
 **Start a two-second reminder.** Run **Remind me after a pause** from the command palette to get a notice in two seconds. Run it again before the notice appears to restart the wait.
 
 ```lua

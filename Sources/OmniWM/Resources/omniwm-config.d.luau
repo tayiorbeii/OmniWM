@@ -42,6 +42,7 @@ export type OmniWMSettings = {
     }?,
     appearance: {
         tabRailAppIcons: boolean?,
+        tabRailMode: ("reserved" | "overlay" | "hidden")?,
     }?,
     borders: {
         color: {
@@ -373,6 +374,7 @@ export type OmniWMSettings = {
         moveWindowStacksIntoColumn: boolean?,
         overscrollVisibleStripPercent: number?,
         resizeStepPercent: number?,
+        showSharedEdgePreviews: boolean?,
         shrinkToFit: boolean?,
         singleWindowFit: string?,
         visibleContainerCount: number?,
@@ -819,11 +821,13 @@ export type ConfigEvents =
     & { read on: (name: "window.resized", callback: (event: ConfigWindowGeometry) -> (), options: ConfigEventOptions<{ read bundleId: ConfigFilterValues? }>?) -> () }
 
 export type ConfigCommands = {
+    read alignColumn: ((word2: "center") -> ConfigAction)
+        & ((word2: "left") -> ConfigAction)
+        & ((word2: "right") -> ConfigAction),
     read appNewWindow: (app_id: string) -> ConfigAction,
     read appOpen: (app_id: string) -> ConfigAction,
     read balanceSizes: () -> ConfigAction,
     read beginPrefix: () -> ConfigAction,
-    read centerColumn: () -> ConfigAction,
     read centerVisibleColumns: () -> ConfigAction,
     read closeFocusedWindow: () -> ConfigAction,
     read consumeOrExpelWindowLeft: () -> ConfigAction,

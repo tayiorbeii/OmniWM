@@ -48,7 +48,8 @@ extension SettingsExport {
             animationSpeed: 1,
             clipboard: Clipboard.defaults(),
             quakeTerminal: QuakeTerminal.defaults(),
-            tabRailAppIcons: false
+            tabRailAppIcons: false,
+            tabRailMode: .reserved
         )
     }
 }
@@ -133,6 +134,7 @@ extension SettingsExport.Niri {
             keepSizesOnDisplayMove: false,
             keepSizesOnSettingsChange: false,
             keepStripEndsOnScreen: false,
+            showSharedEdgePreviews: false,
             accordionPadding: 30,
             accordionAxis: .horizontal
         )

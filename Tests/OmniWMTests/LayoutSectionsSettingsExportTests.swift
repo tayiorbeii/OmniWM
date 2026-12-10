@@ -37,6 +37,7 @@ final class LayoutSectionsSettingsExportTests: XCTestCase {
             "keepSizesOnDisplayMove": .boolean(false),
             "keepSizesOnSettingsChange": .boolean(false),
             "keepStripEndsOnScreen": .boolean(false),
+            "showSharedEdgePreviews": .boolean(false),
             "accordionPadding": SettingsLuauFixture.number(30),
             "accordionAxis": .string("horizontal")
         ]))
@@ -148,7 +149,8 @@ final class LayoutSectionsSettingsExportTests: XCTestCase {
             ("keepSizeOnUnstack", \.keepSizeOnUnstack, \.keepSizeOnUnstack),
             ("keepSizesOnDisplayMove", \.keepSizesOnDisplayMove, \.keepSizesOnDisplayMove),
             ("keepSizesOnSettingsChange", \.keepSizesOnSettingsChange, \.keepSizesOnSettingsChange),
-            ("keepStripEndsOnScreen", \.keepStripEndsOnScreen, \.keepStripEndsOnScreen)
+            ("keepStripEndsOnScreen", \.keepStripEndsOnScreen, \.keepStripEndsOnScreen),
+            ("showSharedEdgePreviews", \.showSharedEdgePreviews, \.showSharedEdgePreviews)
         ]
         let source = String(decoding: try SettingsLuauDocument.initialSource(.defaults()), as: UTF8.self)
         for control in controls {

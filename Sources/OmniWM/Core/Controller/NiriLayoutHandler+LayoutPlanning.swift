@@ -80,7 +80,7 @@ extension NiriLayoutHandler {
 
         let effectiveViewportState = viewportState ?? controller.workspaceManager.niriViewportState(for: wsId)
         let gap = controller.innerGap(for: monitor, scale: refreshInput.monitor.scale)
-        let pictures = edgePictureState(for: refreshInput)
+        let pictures = edgePictureState(for: refreshInput, controller: controller)
 
         return NiriWorkspaceSnapshot(
             workspaceId: wsId, monitor: refreshInput.monitor,
@@ -133,6 +133,7 @@ extension NiriLayoutHandler {
             recordsPresentationGeometry: true
         )
 
+        let controller = controller
         var diff = layoutDiff(
             windows: snapshot.windows, frames: frames, hiddenHandles: hiddenHandles,
             context: NiriLayoutDiffContext(
@@ -145,6 +146,7 @@ extension NiriLayoutHandler {
                 settledContext: isSettled ? (snapshot.monitor, snapshot.viewportState) : nil
             )
         )
+        diff.showsSharedEdgePreviews = snapshot.showsSharedEdgePreviews
         diff.edgeHiddenFrames = edgeHiddenFrames(engine: engine, snapshot: snapshot)
         if shouldPreparePictures(snapshot: snapshot, animationTime: sampledAnimationTime) {
             diff.picturePreparation = picturePreparation(
@@ -156,7 +158,9 @@ extension NiriLayoutHandler {
         enforceOnDemandFrameSizes(&diff, animated: sampledAnimationTime != nil || isInteractiveResize)
         if animationTime != nil {
             diff.tabRailGeometryCommands = niriTabRailGeometryCommands(
-                engine: engine, workspaceId: snapshot.workspaceId, monitor: snapshot.monitor
+                engine: engine, workspaceId: snapshot.workspaceId, monitor: snapshot.monitor,
+                mode: controller?.settings.tabRailModeUntracked ?? .reserved,
+                showsSharedEdgePreviews: snapshot.showsSharedEdgePreviews
             )
         }
 

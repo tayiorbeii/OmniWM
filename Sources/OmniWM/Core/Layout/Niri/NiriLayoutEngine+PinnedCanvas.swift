@@ -394,7 +394,7 @@ extension NiriLayoutEngine {
             root.insertChild(column, at: 0)
         }
         state.activatePrevColumnOnRemoval = nil
-        state.viewOffsetToRestore = nil
+        state.fullscreenViewportRestore = nil
         guard let anchor, let anchorIndex = columnIndex(of: anchor, in: workspaceId) else {
             state.activeColumnIndex = 0
             return true

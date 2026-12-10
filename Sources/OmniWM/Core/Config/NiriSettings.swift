@@ -79,6 +79,14 @@ final class NiriSettings {
         didSet { onChange?() }
     }
 
+    var showSharedEdgePreviews = NiriSettings.defaults.showSharedEdgePreviews ?? false {
+        didSet { onChange?() }
+    }
+
+    var showSharedEdgePreviewsUntracked: Bool {
+        _showSharedEdgePreviews
+    }
+
     var infiniteLoop = NiriSettings.defaults.infiniteLoop {
         didSet { onChange?() }
     }
@@ -185,6 +193,7 @@ final class NiriSettings {
             keepSizesOnDisplayMove: keepSizesOnDisplayMove,
             keepSizesOnSettingsChange: keepSizesOnSettingsChange,
             keepStripEndsOnScreen: keepStripEndsOnScreen,
+            showSharedEdgePreviews: showSharedEdgePreviews,
             accordionPadding: accordionPadding,
             accordionAxis: accordionAxis
         )
@@ -219,6 +228,7 @@ final class NiriSettings {
         keepSizeOnUnstack = niri.keepSizeOnUnstack ?? baseline.keepSizeOnUnstack ?? false
         keepSizesOnDisplayMove = niri.keepSizesOnDisplayMove ?? baseline.keepSizesOnDisplayMove ?? false
         keepSizesOnSettingsChange = niri.keepSizesOnSettingsChange ?? baseline.keepSizesOnSettingsChange ?? false
+        showSharedEdgePreviews = niri.showSharedEdgePreviews ?? baseline.showSharedEdgePreviews ?? false
         keepStripEndsOnScreen = niri.keepStripEndsOnScreen ?? baseline.keepStripEndsOnScreen ?? false
         accordionPadding = NiriSettings.validatedAccordionPadding(
             niri.accordionPadding ?? baseline.accordionPadding ?? 30
