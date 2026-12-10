@@ -205,6 +205,28 @@ extension NiriPinnedCanvasTests {
         XCTAssertEqual(state.activeColumnIndex, 3)
     }
 
+    func testClickFocusingTheFirstCanvasColumnAfterAFallbackKeepsTheDrawnCanvas() throws {
+        let (controller, workspaceId, windows) = try makePinnedController(named: "73")
+        XCTAssertNotNil(controller.niriEngine?.pinnedCanvasIntent(in: workspaceId))
+        var state = controller.workspaceManager.niriViewportState(for: workspaceId)
+        state.selectedNodeId = windows[0].id
+        state.activeColumnIndex = 0
+        state.jumpOffset(to: 0)
+
+        controller.niriLayoutHandler.activateNode(
+            windows[1], in: workspaceId, state: &state,
+            options: .init(
+                ensureVisible: false, layoutRefresh: false, axFocus: false, clickFocusWithoutScrolling: true
+            )
+        )
+
+        XCTAssertEqual(state.activeColumnIndex, 1)
+        XCTAssertLessThanOrEqual(state.viewOffset, 0)
+        XCTAssertGreaterThan(state.viewOffset, -controller.innerGap(
+            for: try XCTUnwrap(controller.workspaceManager.monitor(for: workspaceId))
+        ) - 1)
+    }
+
     func testReorderingThePinnedColumnAwayFromFirstEndsThePin() {
         var fixture = makeFixture()
         XCTAssertTrue(fixture.pin(0))
