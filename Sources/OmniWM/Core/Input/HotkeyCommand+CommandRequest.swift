@@ -156,6 +156,16 @@ extension HotkeyCommand {
             self = .column(.moveToWorkspaceDown)
         case .toggleTabbed:
             self = .column(.toggleTabbed)
+        case .togglePinnedCanvas:
+            self = .column(.togglePinnedCanvas)
+        case .pin:
+            self = .column(.pin)
+        case .unpin:
+            self = .column(.unpin)
+        case .widenPinnedLane:
+            self = .column(.widenPinnedLane)
+        case .narrowPinnedLane:
+            self = .column(.narrowPinnedLane)
         }
     }
 

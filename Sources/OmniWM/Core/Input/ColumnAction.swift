@@ -13,6 +13,11 @@ enum ColumnAction: Equatable, Hashable {
     case moveToWorkspaceUp
     case moveToWorkspaceDown
     case toggleTabbed
+    case togglePinnedCanvas
+    case pin
+    case unpin
+    case widenPinnedLane
+    case narrowPinnedLane
 }
 
 extension ColumnAction {
@@ -25,6 +30,11 @@ extension ColumnAction {
         case .moveToLast: "Move Focused Column to Last Position"
         case let .moveToIndex(idx): "Move Focused Column to Position \(idx)"
         case .toggleTabbed: "Toggle Tabbed Mode for Focused Column"
+        case .togglePinnedCanvas: "Toggle Pinned Column"
+        case .pin: "Pin Focused Column"
+        case .unpin: "Unpin Column"
+        case .widenPinnedLane: "Widen Pinned Column Lane"
+        case .narrowPinnedLane: "Narrow Pinned Column Lane"
         }
     }
 
@@ -44,6 +54,16 @@ extension ColumnAction {
             .column(.moveToWorkspaceDown)
         case .toggleTabbed:
             .column(.toggleTabbed)
+        case .togglePinnedCanvas:
+            .column(.togglePinnedCanvas)
+        case .pin:
+            .column(.pin)
+        case .unpin:
+            .column(.unpin)
+        case .widenPinnedLane:
+            .column(.widenPinnedLane)
+        case .narrowPinnedLane:
+            .column(.narrowPinnedLane)
         }
     }
 
@@ -55,7 +75,12 @@ extension ColumnAction {
              .moveToWorkspace,
              .moveToWorkspaceUp,
              .moveToWorkspaceDown,
-             .toggleTabbed:
+             .toggleTabbed,
+             .togglePinnedCanvas,
+             .pin,
+             .unpin,
+             .widenPinnedLane,
+             .narrowPinnedLane:
             .niri
         }
     }

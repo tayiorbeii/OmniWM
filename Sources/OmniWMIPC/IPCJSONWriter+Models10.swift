@@ -145,7 +145,12 @@ extension IPCJSONWriter {
              .moveToLast,
              .moveToWorkspaceUp,
              .moveToWorkspaceDown,
-             .toggleTabbed:
+             .toggleTabbed,
+             .togglePinnedCanvas,
+             .pin,
+             .unpin,
+             .widenPinnedLane,
+             .narrowPinnedLane:
             break
         }
     }
@@ -250,15 +255,6 @@ extension IPCJSONWriter {
         case .toggle,
              .toggleAccordion:
             break
-        }
-    }
-
-    mutating func arguments(_ value: borrowing IPCScratchpadCommand, _ first: inout Bool) throws {
-        switch value {
-        case let .assign(index):
-            try argument("scratchpadIndex", index, &first)
-        case let .toggle(index):
-            try argument("scratchpadIndex", index, &first)
         }
     }
 }

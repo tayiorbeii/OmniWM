@@ -5,6 +5,15 @@ import Foundation
 import OmniWMAutomation
 
 extension IPCJSONWriter {
+    mutating func arguments(_ value: borrowing IPCScratchpadCommand, _ first: inout Bool) throws {
+        switch value {
+        case let .assign(index):
+            try argument("scratchpadIndex", index, &first)
+        case let .toggle(index):
+            try argument("scratchpadIndex", index, &first)
+        }
+    }
+
     mutating func value(_ value: borrowing IPCCommandPaletteMode) throws {
         try self.value(value.rawValue)
     }

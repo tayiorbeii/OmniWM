@@ -865,10 +865,12 @@ export type ConfigCommands = {
     read moveWindowDownOrToWorkspaceDown: () -> ConfigAction,
     read moveWindowUp: () -> ConfigAction,
     read moveWindowUpOrToWorkspaceUp: () -> ConfigAction,
+    read narrowPinnedLane: () -> ConfigAction,
     read openCommandPalette: (() -> ConfigAction)
         & ((palette_mode: "windows" | "menu" | "clipboard" | "commands" | "applications" | "files") -> ConfigAction),
     read openMenuAnywhere: () -> ConfigAction,
     read openSettings: () -> ConfigAction,
+    read pinColumn: () -> ConfigAction,
     read preselect: ((word2: "clear") -> ConfigAction)
         & ((direction: "left" | "right" | "up" | "down") -> ConfigAction),
     read raiseAllFloatingWindows: () -> ConfigAction,
@@ -900,6 +902,7 @@ export type ConfigCommands = {
     read toggleFullscreen: () -> ConfigAction,
     read toggleNativeFullscreen: () -> ConfigAction,
     read toggleOverview: () -> ConfigAction,
+    read togglePinnedCanvas: () -> ConfigAction,
     read toggleQuakeTerminal: () -> ConfigAction,
     read toggleShortcutPause: () -> ConfigAction,
     read toggleSplit: () -> ConfigAction,
@@ -907,9 +910,11 @@ export type ConfigCommands = {
     read toggleWindowMode: () -> ConfigAction,
     read toggleWorkspaceBar: () -> ConfigAction,
     read toggleWorkspaceLayout: () -> ConfigAction,
+    read unpinColumn: () -> ConfigAction,
     read volumeDown: () -> ConfigAction,
     read volumeMute: () -> ConfigAction,
     read volumeUp: () -> ConfigAction,
+    read widenPinnedLane: () -> ConfigAction,
     read windowSwitcher: ((switcher_direction: "next" | "previous") -> ConfigAction)
         & ((switcher_direction: "next" | "previous", switcher_scope: "active-workspace" | "visible-workspaces" | "all-workspaces") -> ConfigAction),
 }

@@ -3,6 +3,7 @@
 
 import CoreGraphics
 @testable import OmniWM
+import OmniWMIPC
 import XCTest
 
 @MainActor
@@ -317,5 +318,62 @@ final class NiriPinnedCanvasTests: XCTestCase {
             NiriPinnedCanvasIntent.primaryRatioRange.upperBound
         )
         XCTAssertFalse(fixture.engine.adjustPinnedCanvasRatio(by: 0.05, in: fixture.workspaceId))
+    }
+
+    func testIPCCommandsPinUnpinAndResizeTheFocusedColumn() throws {
+        let screen = CGRect(x: 0, y: 0, width: 1_600, height: 900)
+        let controller = WindowAdmissionTestSupport.controller(prefix: "NiriPinnedCanvasTests")
+        let manager = controller.workspaceManager
+        manager.applyMonitorConfigurationChange([
+            Monitor(
+                id: .init(displayId: 1), displayId: 1, frame: screen, visibleFrame: screen,
+                hasNotch: false, name: "Pinned"
+            )
+        ])
+        let workspaceId = try XCTUnwrap(WindowAdmissionTestSupport.workspace(
+            named: "71", layoutType: .niri, controller: controller
+        ))
+        _ = manager.focusWorkspace(named: "71")
+        let tokens = (1 ... 3).map { WindowToken(pid: 890_721, windowId: 721_000 + $0) }
+        for token in tokens {
+            _ = WindowAdmissionTestSupport.track(token, in: workspaceId, controller: controller)
+        }
+        let engine = NiriLayoutEngine()
+        controller.niriEngine = engine
+        let windows = manager.withEngineMutationScope {
+            tokens.map { engine.addWindow(token: $0, to: workspaceId, afterSelection: nil) }
+        }
+        manager.withNiriViewportState(for: workspaceId) { $0.selectedNodeId = windows[1].id }
+        let router = IPCCommandRouter(controller: controller, sessionToken: "pinned-canvas")
+
+        XCTAssertEqual(router.handle(IPCCommandRequest(.column(.pin))), .executed)
+        let pinned = try XCTUnwrap(engine.column(of: windows[1]))
+        XCTAssertEqual(engine.pinnedCanvasIntent(in: workspaceId)?.primaryColumnId, pinned.id)
+        XCTAssertTrue(engine.columns(in: workspaceId).first === pinned)
+        XCTAssertEqual(manager.niriViewportState(for: workspaceId).selectedNodeId, windows[1].id)
+
+        XCTAssertEqual(router.handle(IPCCommandRequest(.column(.widenPinnedLane))), .executed)
+        XCTAssertEqual(engine.pinnedCanvasIntent(in: workspaceId)?.primaryRatio, 0.55)
+        XCTAssertEqual(router.handle(IPCCommandRequest(.column(.narrowPinnedLane))), .executed)
+        XCTAssertEqual(engine.pinnedCanvasIntent(in: workspaceId)?.primaryRatio, 0.5)
+
+        XCTAssertEqual(router.handle(IPCCommandRequest(.column(.togglePinnedCanvas))), .executed)
+        XCTAssertNil(engine.pinnedCanvasIntent(in: workspaceId))
+        XCTAssertTrue(engine.column(of: windows[1]) === pinned)
+
+        XCTAssertEqual(router.handle(IPCCommandRequest(.column(.togglePinnedCanvas))), .executed)
+        XCTAssertEqual(engine.pinnedCanvasIntent(in: workspaceId)?.primaryColumnId, pinned.id)
+        XCTAssertEqual(router.handle(IPCCommandRequest(.column(.unpin))), .executed)
+        XCTAssertNil(engine.pinnedCanvasIntent(in: workspaceId))
+    }
+
+    func testPinnedCanvasCommandsAreNiriActionsInTheCatalog() {
+        let ids = ["togglePinnedCanvas", "pinColumn", "unpinColumn", "widenPinnedLane", "narrowPinnedLane"]
+        for id in ids {
+            let spec = ActionCatalog.spec(for: id)
+            XCTAssertNotNil(spec, id)
+            XCTAssertEqual(spec?.layoutCompatibility, .niri, id)
+            XCTAssertNotNil(spec?.ipcCommandName, id)
+        }
     }
 }

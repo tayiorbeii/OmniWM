@@ -46,6 +46,11 @@
 {"wire":"eyJpZCI6ImNvbW1hbmQgbW92ZS1jb2x1bW4tdG8td29ya3NwYWNlIHVwIiwia2luZCI6ImNvbW1hbmQiLCJwYXlsb2FkIjp7Im5hbWUiOiJtb3ZlLWNvbHVtbi10by13b3Jrc3BhY2UtdXAifSwidmVyc2lvbiI6MjN9Cg==","words":["move-column-to-workspace","up"]}
 {"wire":"eyJpZCI6ImNvbW1hbmQgbW92ZS1jb2x1bW4tdG8td29ya3NwYWNlIGRvd24iLCJraW5kIjoiY29tbWFuZCIsInBheWxvYWQiOnsibmFtZSI6Im1vdmUtY29sdW1uLXRvLXdvcmtzcGFjZS1kb3duIn0sInZlcnNpb24iOjIzfQo=","words":["move-column-to-workspace","down"]}
 {"wire":"eyJpZCI6ImNvbW1hbmQgdG9nZ2xlLWNvbHVtbi10YWJiZWQiLCJraW5kIjoiY29tbWFuZCIsInBheWxvYWQiOnsibmFtZSI6InRvZ2dsZS1jb2x1bW4tdGFiYmVkIn0sInZlcnNpb24iOjIzfQo=","words":["toggle-column-tabbed"]}
+{"wire":"eyJpZCI6ImNvbW1hbmQgdG9nZ2xlLXBpbm5lZC1jYW52YXMiLCJraW5kIjoiY29tbWFuZCIsInBheWxvYWQiOnsibmFtZSI6InRvZ2dsZS1waW5uZWQtY2FudmFzIn0sInZlcnNpb24iOjIzfQo=","words":["toggle-pinned-canvas"]}
+{"wire":"eyJpZCI6ImNvbW1hbmQgcGluLWNvbHVtbiIsImtpbmQiOiJjb21tYW5kIiwicGF5bG9hZCI6eyJuYW1lIjoicGluLWNvbHVtbiJ9LCJ2ZXJzaW9uIjoyM30K","words":["pin-column"]}
+{"wire":"eyJpZCI6ImNvbW1hbmQgdW5waW4tY29sdW1uIiwia2luZCI6ImNvbW1hbmQiLCJwYXlsb2FkIjp7Im5hbWUiOiJ1bnBpbi1jb2x1bW4ifSwidmVyc2lvbiI6MjN9Cg==","words":["unpin-column"]}
+{"wire":"eyJpZCI6ImNvbW1hbmQgd2lkZW4tcGlubmVkLWxhbmUiLCJraW5kIjoiY29tbWFuZCIsInBheWxvYWQiOnsibmFtZSI6IndpZGVuLXBpbm5lZC1sYW5lIn0sInZlcnNpb24iOjIzfQo=","words":["widen-pinned-lane"]}
+{"wire":"eyJpZCI6ImNvbW1hbmQgbmFycm93LXBpbm5lZC1sYW5lIiwia2luZCI6ImNvbW1hbmQiLCJwYXlsb2FkIjp7Im5hbWUiOiJuYXJyb3ctcGlubmVkLWxhbmUifSwidmVyc2lvbiI6MjN9Cg==","words":["narrow-pinned-lane"]}
 {"wire":"eyJpZCI6ImNvbW1hbmQgY3ljbGUtc2l6ZSBmb3J3YXJkIiwia2luZCI6ImNvbW1hbmQiLCJwYXlsb2FkIjp7Im5hbWUiOiJjeWNsZS1zaXplLWZvcndhcmQifSwidmVyc2lvbiI6MjN9Cg==","words":["cycle-size","forward"]}
 {"wire":"eyJpZCI6ImNvbW1hbmQgY3ljbGUtc2l6ZSBiYWNrd2FyZCIsImtpbmQiOiJjb21tYW5kIiwicGF5bG9hZCI6eyJuYW1lIjoiY3ljbGUtc2l6ZS1iYWNrd2FyZCJ9LCJ2ZXJzaW9uIjoyM30K","words":["cycle-size","backward"]}
 {"wire":"eyJpZCI6ImNvbW1hbmQgY3ljbGUtd2luZG93LXByaW1hcnktc3BhbiBmb3J3YXJkIiwia2luZCI6ImNvbW1hbmQiLCJwYXlsb2FkIjp7Im5hbWUiOiJjeWNsZS13aW5kb3ctcHJpbWFyeS1zcGFuLWZvcndhcmQifSwidmVyc2lvbiI6MjN9Cg==","words":["cycle-window-primary-span","forward"]}
