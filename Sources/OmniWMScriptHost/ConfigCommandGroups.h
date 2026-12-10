@@ -63,6 +63,7 @@ constexpr std::array commandGroups{
     CommandGroup{"swapSplit", 10},
     CommandGroup{"swapWorkspaceWithMonitor", 27},
     CommandGroup{"switchWorkspace", 16},
+    CommandGroup{"toggleAccordion", 16},
     CommandGroup{"toggleColumnTabbed", 20},
     CommandGroup{"toggleContainerFullPrimarySpan", 34},
     CommandGroup{"toggleFloatingFocus", 21},

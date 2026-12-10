@@ -247,7 +247,8 @@ extension IPCJSONWriter {
         switch value {
         case let .set(layout):
             try argument("layout", layout, &first)
-        case .toggle:
+        case .toggle,
+             .toggleAccordion:
             break
         }
     }
@@ -259,9 +260,5 @@ extension IPCJSONWriter {
         case let .toggle(index):
             try argument("scratchpadIndex", index, &first)
         }
-    }
-
-    mutating func value(_ value: borrowing IPCCommandPaletteMode) throws {
-        try self.value(value.rawValue)
     }
 }

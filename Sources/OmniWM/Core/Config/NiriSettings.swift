@@ -150,6 +150,14 @@ final class NiriSettings {
         min(10, max(0, percent))
     }
 
+    var accordionPadding = NiriSettings.defaults.accordionPadding ?? 30 {
+        didSet { onChange?() }
+    }
+
+    var accordionAxis = NiriSettings.defaults.accordionAxis ?? .horizontal {
+        didSet { onChange?() }
+    }
+
     var monitorOverrides: [MonitorNiriSettings] = [] {
         didSet { onChange?() }
     }
@@ -176,7 +184,9 @@ final class NiriSettings {
             keepSizeOnUnstack: keepSizeOnUnstack,
             keepSizesOnDisplayMove: keepSizesOnDisplayMove,
             keepSizesOnSettingsChange: keepSizesOnSettingsChange,
-            keepStripEndsOnScreen: keepStripEndsOnScreen
+            keepStripEndsOnScreen: keepStripEndsOnScreen,
+            accordionPadding: accordionPadding,
+            accordionAxis: accordionAxis
         )
     }
 
@@ -210,6 +220,10 @@ final class NiriSettings {
         keepSizesOnDisplayMove = niri.keepSizesOnDisplayMove ?? baseline.keepSizesOnDisplayMove ?? false
         keepSizesOnSettingsChange = niri.keepSizesOnSettingsChange ?? baseline.keepSizesOnSettingsChange ?? false
         keepStripEndsOnScreen = niri.keepStripEndsOnScreen ?? baseline.keepStripEndsOnScreen ?? false
+        accordionPadding = NiriSettings.validatedAccordionPadding(
+            niri.accordionPadding ?? baseline.accordionPadding ?? 30
+        )
+        accordionAxis = niri.accordionAxis ?? baseline.accordionAxis ?? .horizontal
     }
 
     func settings(for monitor: Monitor) -> MonitorNiriSettings? {
@@ -278,5 +292,10 @@ final class NiriSettings {
     static func validatedDefaultContainerPrimarySpan(_ width: Double?) -> Double? {
         guard let width else { return nil }
         return min(1.0, max(0.05, width))
+    }
+
+    nonisolated static func validatedAccordionPadding(_ padding: Double) -> Double {
+        guard padding.isFinite else { return 30 }
+        return min(200, max(0, padding))
     }
 }

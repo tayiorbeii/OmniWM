@@ -179,6 +179,7 @@ The window-to-monitor actions send the focused window directly to the current wo
 | Toggle Scratchpad 1-10 Assignment for Focused Window | `Unassigned` | `Shared` |
 | Toggle Scratchpad 1-10 | `Unassigned` | `Shared` |
 | Toggle Workspace Layout | `Option + Shift + L` | `Shared` |
+| Toggle Accordion | `Unassigned` | `Niri` |
 
 ## Container and Column
 

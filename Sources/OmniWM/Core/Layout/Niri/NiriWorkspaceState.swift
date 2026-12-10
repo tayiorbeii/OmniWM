@@ -89,6 +89,8 @@ func normalizedTopStrut(top: CGFloat, menuBarInset: CGFloat, reservedTopInset: C
 
 struct NiriRenderStyle {
     var tabIndicatorWidth: CGFloat
+    var accordionPadding: CGFloat = 30
+    var accordionAxis: AccordionAxis = .horizontal
 
     static let `default` = NiriRenderStyle(
         tabIndicatorWidth: 0
@@ -120,6 +122,7 @@ final class NiriWorkspaceState {
     var autoFitBasis: NiriAutoFitBasis?
     var fullSpanViewportRestore: NiriFullSpanViewportRestore?
     var layoutHistory = NiriLayoutHistory()
+    var accordionActiveColumnId: NodeId?
 
     init(workspaceId: WorkspaceDescriptor.ID) {
         root = NiriRoot(workspaceId: workspaceId)

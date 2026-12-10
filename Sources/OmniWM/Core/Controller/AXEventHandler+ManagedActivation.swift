@@ -218,6 +218,13 @@ extension AXEventHandler {
         _ observation: ManagedActivationObservation,
         controller: WMController
     ) {
+        switch observation.focusObservation {
+        case .external,
+             .lateEcho:
+            controller.raiseAccordionStack(in: observation.entry.workspaceId, frontToken: observation.entry.token)
+        case .echoOf:
+            break
+        }
         guard observation.isRetriedAuthoritativeSystemModalFocus,
               frontmostApplicationPIDProvider() == observation.entry.pid,
               controller.workspaceManager.nativeManagedFocusToken == observation.entry.token
@@ -272,17 +279,17 @@ extension AXEventHandler {
         case .external: false
         }
         let animationDriver = controller.workspaceManager.animationDriver
-        let preserveViewport = animationDriver.hasUserMotion(in: wsId)
-            || preservesPointerViewport
-            || preservesAppTerminationRecoveryViewport(for: entry.token)
-        let clickFocusWithoutScrolling = controller.settings.focus.clickFocusWithoutScrolling
+        let scrollsViewport = !engine.isAccordion(in: wsId)
+        let preserveViewport = scrollsViewport && (animationDriver.hasUserMotion(in: wsId) || preservesPointerViewport
+            || preservesAppTerminationRecoveryViewport(for: entry.token))
+        let clickFocusWithoutScrolling = scrollsViewport && controller.settings.focus.clickFocusWithoutScrolling
             && hasRecentMouseFocusIntent(for: entry.token)
             && engine.effectiveSettings(in: wsId).centerFocusedColumn != .always
         let preserveReplacementViewport = isProtectedManagedReplacementFocus(
             token: entry.token,
             workspaceId: wsId
         )
-        let defersClickScroll = !clickFocusWithoutScrolling
+        let defersClickScroll = scrollsViewport && !clickFocusWithoutScrolling
             && controller.mouseEventHandler.deferClickScrollIfPressed(on: entry.token)
         controller.niriLayoutHandler.activateNode(
             node, in: wsId, state: &state,
