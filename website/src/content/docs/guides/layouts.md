@@ -21,6 +21,14 @@ On a landscape display you can move, stack and resize Niri windows with the mous
 
 Niri columns can extend into outer gaps. The gaps define the layout area; they do not crop windows.
 
+### Pinned column
+
+`Toggle Pinned Column` (unassigned by default) pins the focused Niri column in a fixed lane on the left of the workspace, taking half of the layout area. The other columns form a canvas that scrolls in the remaining space. Scrolling, gestures and revealing a focused window move only the canvas; the pinned column stays put. Focus left from the first canvas column reaches the pinned column, and focus right from the pinned column returns to the canvas where you left it.
+
+Pinning keeps the column's windows, tabs and width. `Pin Focused Column` pins another column instead, returning the previous one to the start of the canvas. `Unpin Column` or `Toggle Pinned Column` again restores ordinary scrolling. `Widen Pinned Column Lane` and `Narrow Pinned Column Lane` change the lane in steps of 5%, between 20% and 80% of the layout area.
+
+Each workspace keeps its own pinned column while OmniWM runs. The workspace uses the ordinary layout whenever the canvas is empty, the monitor is in portrait or vertical orientation, or either lane would be narrower than 320 points; the pin applies again once there is room. Closing the pinned column's last window ends the pin.
+
 ## Hyprland Dwindle (BSP)
 
 A binary space partition layout that recursively divides screen space. Each new window splits the space in half, and a tile can group multiple windows as tabs. Best for traditional tiling with predictable layouts.
