@@ -102,6 +102,8 @@ public enum IPCWindowGroupIssueCode: String, Codable, Equatable, Sendable {
     case emptyInclusions = "empty-inclusions"
     case missingBundleId = "missing-bundle-id"
     case invalidTitleRegex = "invalid-title-regex"
+    case emptyProfile = "empty-profile"
+    case unsupportedProfileProvider = "unsupported-profile-provider"
 }
 
 public struct IPCWindowGroupIssue: Codable, Equatable, Sendable {
@@ -123,6 +125,7 @@ public struct IPCWindowGroupMatcher: Codable, Equatable, Sendable {
     public let titleRegex: String?
     public let axRole: String?
     public let axSubrole: String?
+    public let profile: String?
 
     public init(
         bundleId: String,
@@ -130,7 +133,8 @@ public struct IPCWindowGroupMatcher: Codable, Equatable, Sendable {
         titleSubstring: String? = nil,
         titleRegex: String? = nil,
         axRole: String? = nil,
-        axSubrole: String? = nil
+        axSubrole: String? = nil,
+        profile: String? = nil
     ) {
         self.bundleId = bundleId
         self.appNameSubstring = appNameSubstring
@@ -138,6 +142,7 @@ public struct IPCWindowGroupMatcher: Codable, Equatable, Sendable {
         self.titleRegex = titleRegex
         self.axRole = axRole
         self.axSubrole = axSubrole
+        self.profile = profile
     }
 }
 
@@ -209,6 +214,45 @@ public enum IPCWindowGroupFact: String, Codable, Equatable, Sendable {
     case application
     case title
     case accessibilityRole = "accessibility-role"
+    case profile
+}
+
+public enum IPCWindowGroupProfileStatus: String, Codable, Equatable, Sendable {
+    case resolved
+    case ambiguous
+    case unavailable
+}
+
+public enum IPCWindowGroupProfileUnavailableReason: String, Codable, Equatable, Sendable {
+    case profileDataUnavailable = "profile-data-unavailable"
+    case windowTitleUnavailable = "window-title-unavailable"
+    case unrecognizedWindowTitle = "unrecognized-window-title"
+}
+
+public struct IPCWindowGroupProfile: Codable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+
+    public init(id: String, name: String) {
+        self.id = id
+        self.name = name
+    }
+}
+
+public struct IPCWindowGroupProfileFact: Codable, Equatable, Sendable {
+    public let status: IPCWindowGroupProfileStatus
+    public let profiles: [IPCWindowGroupProfile]
+    public let reason: IPCWindowGroupProfileUnavailableReason?
+
+    public init(
+        status: IPCWindowGroupProfileStatus,
+        profiles: [IPCWindowGroupProfile] = [],
+        reason: IPCWindowGroupProfileUnavailableReason? = nil
+    ) {
+        self.status = status
+        self.profiles = profiles
+        self.reason = reason
+    }
 }
 
 public struct IPCWindowGroupUnresolvedClause: Codable, Equatable, Sendable {
@@ -229,6 +273,7 @@ public struct IPCWindowGroupWindow: Codable, Equatable, Sendable {
     public let isAppHidden: Bool
     public let matchedClause: Int?
     public let unresolvedClauses: [IPCWindowGroupUnresolvedClause]
+    public let profile: IPCWindowGroupProfileFact?
 
     public init(
         id: String,
@@ -237,7 +282,8 @@ public struct IPCWindowGroupWindow: Codable, Equatable, Sendable {
         title: String?,
         isAppHidden: Bool,
         matchedClause: Int?,
-        unresolvedClauses: [IPCWindowGroupUnresolvedClause]
+        unresolvedClauses: [IPCWindowGroupUnresolvedClause],
+        profile: IPCWindowGroupProfileFact? = nil
     ) {
         self.id = id
         self.workspace = workspace
@@ -246,6 +292,7 @@ public struct IPCWindowGroupWindow: Codable, Equatable, Sendable {
         self.isAppHidden = isAppHidden
         self.matchedClause = matchedClause
         self.unresolvedClauses = unresolvedClauses
+        self.profile = profile
     }
 }
 

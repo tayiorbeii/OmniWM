@@ -21,6 +21,10 @@ extension IPCJSONWriter {
         }
         self.key("bundleId", &first)
         try self.value(value.bundleId)
+        if let fieldValue = value.profile {
+            self.key("profile", &first)
+            try self.value(fieldValue)
+        }
         if let fieldValue = value.titleRegex {
             self.key("titleRegex", &first)
             try self.value(fieldValue)
@@ -110,6 +114,51 @@ extension IPCJSONWriter {
         end(125)
     }
 
+    mutating func value(_ value: borrowing IPCWindowGroupProfile) throws {
+        begin(123)
+        var first = true
+        self.key("id", &first)
+        try self.value(value.id)
+        self.key("name", &first)
+        try self.value(value.name)
+        end(125)
+    }
+
+    mutating func value(_ value: borrowing [IPCWindowGroupProfile]) throws {
+        begin(91)
+        var first = true
+        let span = value.span
+        var index = 0
+        while index < span.count {
+            item(&first)
+            try self.value(span[index])
+            index += 1
+        }
+        end(93)
+    }
+
+    mutating func value(_ value: borrowing IPCWindowGroupProfileUnavailableReason) throws {
+        try self.value(value.rawValue)
+    }
+
+    mutating func value(_ value: borrowing IPCWindowGroupProfileStatus) throws {
+        try self.value(value.rawValue)
+    }
+
+    mutating func value(_ value: borrowing IPCWindowGroupProfileFact) throws {
+        begin(123)
+        var first = true
+        self.key("profiles", &first)
+        try self.value(value.profiles)
+        if let fieldValue = value.reason {
+            self.key("reason", &first)
+            try self.value(fieldValue)
+        }
+        self.key("status", &first)
+        try self.value(value.status)
+        end(125)
+    }
+
     mutating func value(_ value: borrowing IPCWindowGroupFact) throws {
         try self.value(value.rawValue)
     }
@@ -165,6 +214,10 @@ extension IPCJSONWriter {
             self.key("matchedClause", &first)
             try self.value(fieldValue)
         }
+        if let fieldValue = value.profile {
+            self.key("profile", &first)
+            try self.value(fieldValue)
+        }
         if let fieldValue = value.title {
             self.key("title", &first)
             try self.value(fieldValue)
@@ -193,70 +246,5 @@ extension IPCJSONWriter {
 
     mutating func value(_ value: borrowing IPCWindowGroupResolutionStatus) throws {
         try self.value(value.rawValue)
-    }
-
-    mutating func value(_ value: borrowing IPCWindowGroupResolution) throws {
-        begin(123)
-        var first = true
-        self.key("id", &first)
-        try self.value(value.id)
-        self.key("members", &first)
-        try self.value(value.members)
-        self.key("name", &first)
-        try self.value(value.name)
-        self.key("scope", &first)
-        try self.value(value.scope)
-        self.key("stale", &first)
-        try self.value(value.stale)
-        self.key("status", &first)
-        try self.value(value.status)
-        self.key("unresolved", &first)
-        try self.value(value.unresolved)
-        if let fieldValue = value.workspace {
-            self.key("workspace", &first)
-            try self.value(fieldValue)
-        }
-        end(125)
-    }
-
-    mutating func value(_ value: borrowing IPCWindowRecipeAction) throws {
-        try self.value(value.rawValue)
-    }
-
-    mutating func value(_ value: borrowing IPCWindowRecipeFocus) throws {
-        try self.value(value.rawValue)
-    }
-
-    mutating func value(_ value: borrowing IPCWindowRecipeIssueCode) throws {
-        try self.value(value.rawValue)
-    }
-
-    mutating func value(_ value: borrowing IPCWindowRecipeOption) throws {
-        try self.value(value.rawValue)
-    }
-
-    mutating func value(_ value: borrowing IPCWindowRecipeIssue) throws {
-        begin(123)
-        var first = true
-        self.key("code", &first)
-        try self.value(value.code)
-        if let fieldValue = value.option {
-            self.key("option", &first)
-            try self.value(fieldValue)
-        }
-        end(125)
-    }
-
-    mutating func value(_ value: borrowing [IPCWindowRecipeIssue]) throws {
-        begin(91)
-        var first = true
-        let span = value.span
-        var index = 0
-        while index < span.count {
-            item(&first)
-            try self.value(span[index])
-            index += 1
-        }
-        end(93)
     }
 }

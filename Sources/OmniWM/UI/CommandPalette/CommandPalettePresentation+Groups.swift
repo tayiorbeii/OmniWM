@@ -66,6 +66,9 @@ extension CommandPalettePresentation {
         if let subrole = matcher.axSubrole, !subrole.isEmpty {
             parts.append("subrole \(subrole)")
         }
+        if let profile = matcher.profile {
+            parts.append("profile \"\(profile)\"")
+        }
         return parts.joined(separator: " · ")
     }
 
@@ -83,6 +86,10 @@ extension CommandPalettePresentation {
             "\(groupClauseLabel(clause)) has no bundle ID."
         case let .invalidTitleRegex(clause, message):
             "\(groupClauseLabel(clause)) has an invalid title regex: \(message)"
+        case let .emptyProfile(clause):
+            "\(groupClauseLabel(clause)) has an empty profile."
+        case let .unsupportedProfileProvider(clause, bundleId):
+            "\(groupClauseLabel(clause)) selects a profile, but \(bundleId) has no profile provider."
         }
     }
 
@@ -96,10 +103,29 @@ extension CommandPalettePresentation {
                     "title"
                 case .accessibilityRole:
                     "accessibility role"
+                case .profile:
+                    "profile"
                 }
             }
             return "\(groupClauseLabel(unresolved.clause)) needs \(facts.joined(separator: ", "))"
         }
         .joined(separator: "; ")
+    }
+
+    static func groupProfileDescription(_ fact: SavedWindowGroupProfileFact?) -> String? {
+        switch fact {
+        case nil:
+            nil
+        case let .known(profiles) where profiles.count == 1:
+            "Profile \(profiles[0].name)"
+        case let .known(profiles):
+            "Ambiguous profile: \(profiles.map(\.name).joined(separator: " or "))"
+        case .unavailable(.profileDataUnavailable):
+            "Profile unknown: profile data unavailable"
+        case .unavailable(.windowTitleUnavailable):
+            "Profile unknown: window title unavailable"
+        case .unavailable(.unrecognizedWindowTitle):
+            "Profile unknown: window title not recognized"
+        }
     }
 }

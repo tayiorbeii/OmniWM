@@ -139,7 +139,8 @@ struct IPCWindowGroupRequestExecutor {
             title: SavedWindowGroupResolution.displayTitle(resolved.token, captured: resolved.title),
             isAppHidden: resolved.isAppHidden,
             matchedClause: matchedClause,
-            unresolvedClauses: unresolvedClauses.map(IPCWindowGroupUnresolvedClause.init)
+            unresolvedClauses: unresolvedClauses.map(IPCWindowGroupUnresolvedClause.init),
+            profile: resolved.profile.map(IPCWindowGroupProfileFact.init)
         )
     }
 
@@ -182,7 +183,8 @@ extension IPCWindowGroupMatcher {
             titleSubstring: matcher.titleSubstring,
             titleRegex: matcher.titleRegex,
             axRole: matcher.axRole,
-            axSubrole: matcher.axSubrole
+            axSubrole: matcher.axSubrole,
+            profile: matcher.profile
         )
     }
 }
@@ -205,6 +207,8 @@ extension IPCWindowGroupUnresolvedClause {
                     .title
                 case .accessibilityRole:
                     .accessibilityRole
+                case .profile:
+                    .profile
                 }
             }
         )
@@ -226,6 +230,41 @@ extension IPCWindowGroupIssue {
             self.init(code: .missingBundleId, clause: IPCWindowGroupClauseRef(clause))
         case let .invalidTitleRegex(clause, message):
             self.init(code: .invalidTitleRegex, clause: IPCWindowGroupClauseRef(clause), message: message)
+        case let .emptyProfile(clause):
+            self.init(code: .emptyProfile, clause: IPCWindowGroupClauseRef(clause))
+        case let .unsupportedProfileProvider(clause, bundleId):
+            self.init(
+                code: .unsupportedProfileProvider,
+                clause: IPCWindowGroupClauseRef(clause),
+                message: "no profile provider for \(bundleId)"
+            )
+        }
+    }
+}
+
+extension IPCWindowGroupProfileFact {
+    init(_ fact: SavedWindowGroupProfileFact) {
+        switch fact {
+        case let .known(profiles):
+            self.init(
+                status: profiles.count == 1 ? .resolved : .ambiguous,
+                profiles: profiles.map { IPCWindowGroupProfile(id: $0.id, name: $0.name) }
+            )
+        case let .unavailable(reason):
+            self.init(status: .unavailable, reason: IPCWindowGroupProfileUnavailableReason(reason))
+        }
+    }
+}
+
+extension IPCWindowGroupProfileUnavailableReason {
+    init(_ reason: ApplicationProfileUnavailableReason) {
+        switch reason {
+        case .profileDataUnavailable:
+            self = .profileDataUnavailable
+        case .windowTitleUnavailable:
+            self = .windowTitleUnavailable
+        case .unrecognizedWindowTitle:
+            self = .unrecognizedWindowTitle
         }
     }
 }

@@ -78,7 +78,8 @@ extension CommandPaletteController {
                 title: SavedWindowGroupResolution.displayTitle(token, captured: resolved.title),
                 workspaceName: workspaceName ?? "",
                 isAppHidden: resolved.isAppHidden,
-                unresolvedClauses: unresolvedClauses
+                unresolvedClauses: unresolvedClauses,
+                profile: resolved.profile
             )
         }
         groupBrowser.record(CommandPaletteGroupResolution(
@@ -226,11 +227,16 @@ extension CommandPaletteController {
             badges.append(.init(text: window.workspaceName, tone: .neutral, symbol: nil))
         }
         let missing = CommandPalettePresentation.groupMissingFactsDescription(window.unresolvedClauses)
+        let subtitle = [
+            window.appName,
+            CommandPalettePresentation.groupProfileDescription(window.profile),
+            missing.isEmpty ? nil : missing
+        ].compactMap(\.self).joined(separator: " · ")
         return ShellCommandPaletteData.Row(
             id: prefix + shellRowID(window.id),
             kind: .window,
             title: window.title ?? window.appName,
-            subtitle: missing.isEmpty ? window.appName : "\(window.appName) · \(missing)",
+            subtitle: subtitle,
             icon: .init(app: window.bundleIdentifier, pid: window.id.pid, symbol: nil),
             badges: badges,
             marks: [],

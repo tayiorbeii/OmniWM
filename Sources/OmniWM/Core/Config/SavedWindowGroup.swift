@@ -15,6 +15,7 @@ struct SavedWindowGroupMatcher: Codable, Equatable, Sendable {
     var titleRegex: String?
     var axRole: String?
     var axSubrole: String?
+    var profile: String?
 
     init(
         bundleId: String,
@@ -22,7 +23,8 @@ struct SavedWindowGroupMatcher: Codable, Equatable, Sendable {
         titleSubstring: String? = nil,
         titleRegex: String? = nil,
         axRole: String? = nil,
-        axSubrole: String? = nil
+        axSubrole: String? = nil,
+        profile: String? = nil
     ) {
         self.bundleId = bundleId
         self.appNameSubstring = appNameSubstring
@@ -30,6 +32,7 @@ struct SavedWindowGroupMatcher: Codable, Equatable, Sendable {
         self.titleRegex = titleRegex
         self.axRole = axRole
         self.axSubrole = axSubrole
+        self.profile = profile
     }
 
     var appRule: AppRule {

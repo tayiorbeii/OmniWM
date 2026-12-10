@@ -44,7 +44,7 @@ enum CLIWindowGroupRenderer {
         var sections = [
             summary,
             CLITableRenderer.formatRows(
-                headers: ["CLAUSE", "BUNDLE ID", "APP NAME", "TITLE", "TITLE REGEX", "ROLE", "SUBROLE"],
+                headers: ["CLAUSE", "BUNDLE ID", "APP NAME", "TITLE", "TITLE REGEX", "ROLE", "SUBROLE", "PROFILE"],
                 rows: clauses,
                 format: format
             )
@@ -66,7 +66,7 @@ enum CLIWindowGroupRenderer {
         var sections = ["group \(payload.name) (\(scope)): \(statusDescription(payload))"]
         if !payload.members.isEmpty {
             sections.append(CLITableRenderer.formatRows(
-                headers: ["ID", "WORKSPACE", "APP", "TITLE", "HIDDEN", "CLAUSE", "UNRESOLVED"],
+                headers: ["ID", "WORKSPACE", "APP", "TITLE", "HIDDEN", "PROFILE", "CLAUSE", "UNRESOLVED"],
                 rows: payload.members.map { member in
                     windowRow(member) + [
                         member.matchedClause.map { "include[\($0)]" } ?? "-",
@@ -78,7 +78,7 @@ enum CLIWindowGroupRenderer {
         }
         if !payload.unresolved.isEmpty {
             sections.append(CLITableRenderer.formatRows(
-                headers: ["UNRESOLVED ID", "WORKSPACE", "APP", "TITLE", "HIDDEN", "MISSING FACTS"],
+                headers: ["UNRESOLVED ID", "WORKSPACE", "APP", "TITLE", "HIDDEN", "PROFILE", "MISSING FACTS"],
                 rows: payload.unresolved.map { windowRow($0) + [unresolvedDescription($0.unresolvedClauses)] },
                 format: format
             ))
@@ -107,8 +107,22 @@ enum CLIWindowGroupRenderer {
             window.workspace?.displayName ?? "-",
             window.app?.name ?? "-",
             window.title ?? "-",
-            window.isAppHidden ? "yes" : "no"
+            window.isAppHidden ? "yes" : "no",
+            profileDescription(window.profile)
         ]
+    }
+
+    static func profileDescription(_ fact: IPCWindowGroupProfileFact?) -> String {
+        guard let fact else { return "-" }
+        let names = fact.profiles.map { "\($0.name) [\($0.id)]" }.joined(separator: " | ")
+        switch fact.status {
+        case .resolved:
+            return names
+        case .ambiguous:
+            return "ambiguous: \(names)"
+        case .unavailable:
+            return "unavailable: \(fact.reason?.rawValue ?? "unknown")"
+        }
     }
 
     private static func unresolvedDescription(_ clauses: [IPCWindowGroupUnresolvedClause]) -> String {
@@ -134,7 +148,8 @@ enum CLIWindowGroupRenderer {
             matcher.titleSubstring ?? "-",
             matcher.titleRegex ?? "-",
             matcher.axRole ?? "-",
-            matcher.axSubrole ?? "-"
+            matcher.axSubrole ?? "-",
+            matcher.profile ?? "-"
         ]
     }
 }

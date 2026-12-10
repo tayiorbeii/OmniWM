@@ -20,12 +20,15 @@ enum SavedWindowGroupDefinitionIssue: Equatable, Sendable {
     case emptyInclusions
     case missingBundleId(SavedWindowGroupClauseRef)
     case invalidTitleRegex(SavedWindowGroupClauseRef, message: String)
+    case emptyProfile(SavedWindowGroupClauseRef)
+    case unsupportedProfileProvider(SavedWindowGroupClauseRef, bundleId: String)
 }
 
 enum SavedWindowGroupFact: String, Equatable, Sendable {
     case application
     case title
     case accessibilityRole
+    case profile
 }
 
 struct SavedWindowGroupUnresolvedClause: Equatable, Sendable {
@@ -57,6 +60,7 @@ struct SavedWindowGroupCandidate: Equatable, Sendable {
     let isAppHidden: Bool
     let application: Application
     let window: AXWindowFacts?
+    var profile: SavedWindowGroupProfileFact?
 
     var capturedTitle: String? {
         guard let window, window.attributeFetchSucceeded else { return nil }
@@ -76,6 +80,7 @@ protocol SavedWindowGroupResolvedWindow {
     var isAppHidden: Bool { get }
     var application: SavedWindowGroupCandidate.Application { get }
     var title: String? { get }
+    var profile: SavedWindowGroupProfileFact? { get }
 }
 
 struct SavedWindowGroupResolution: Equatable, Sendable {
@@ -93,6 +98,7 @@ struct SavedWindowGroupResolution: Equatable, Sendable {
         let unresolvedClauses: [SavedWindowGroupUnresolvedClause]
         var application: SavedWindowGroupCandidate.Application = .unavailable
         var title: String?
+        var profile: SavedWindowGroupProfileFact?
     }
 
     struct UnresolvedCandidate: Equatable, Sendable, SavedWindowGroupResolvedWindow {
@@ -102,6 +108,7 @@ struct SavedWindowGroupResolution: Equatable, Sendable {
         let clauses: [SavedWindowGroupUnresolvedClause]
         var application: SavedWindowGroupCandidate.Application = .unavailable
         var title: String?
+        var profile: SavedWindowGroupProfileFact?
     }
 
     let group: SavedWindowGroup
@@ -119,21 +126,36 @@ struct SavedWindowGroupResolution: Equatable, Sendable {
 }
 
 @MainActor
+struct CompiledSavedWindowGroupClause {
+    let rule: CompiledWindowRule
+    let profile: String?
+}
+
+struct SavedWindowGroupFactRequirements: Equatable, Sendable {
+    let needsWindowFacts: Bool
+    let needsTitle: Bool
+    let needsProfile: Bool
+}
+
+@MainActor
 struct CompiledSavedWindowGroup {
     let group: SavedWindowGroup
-    let inclusions: [CompiledWindowRule]
-    let exclusions: [CompiledWindowRule]
+    let inclusions: [CompiledSavedWindowGroupClause]
+    let exclusions: [CompiledSavedWindowGroupClause]
 
     func windowFactRequirements(
         for application: SavedWindowGroupCandidate.Application
-    ) -> (needsWindowFacts: Bool, needsTitle: Bool) {
-        let rules = (inclusions + exclusions).filter { rule in
+    ) -> SavedWindowGroupFactRequirements {
+        let clauses = (inclusions + exclusions).filter { clause in
             guard case let .known(bundleId, name) = application else { return true }
-            return rule.matchesApp(bundleId: bundleId, appName: name)
+            return clause.rule.matchesApp(bundleId: bundleId, appName: name)
         }
-        return (
-            rules.contains { $0.requiresTitle || $0.requiresAccessibilityRole },
-            rules.contains(where: \.requiresTitle)
+        let needsProfile = clauses.contains { $0.profile != nil }
+        return SavedWindowGroupFactRequirements(
+            needsWindowFacts: needsProfile
+                || clauses.contains { $0.rule.requiresTitle || $0.rule.requiresAccessibilityRole },
+            needsTitle: needsProfile || clauses.contains { $0.rule.requiresTitle },
+            needsProfile: needsProfile
         )
     }
 }
@@ -155,7 +177,10 @@ struct SavedWindowGroupCatalog {
 
     let entries: [Entry]
 
-    init(groups: [SavedWindowGroup]) {
+    init(
+        groups: [SavedWindowGroup],
+        profileBundleIds: Set<String> = ApplicationProfileProviderRegistry.standard.supportedBundleIds
+    ) {
         let names = groups.compactMap { SavedWindowGroup.normalizedName($0.name).map(Self.nameKey) }
         let duplicateNames = Self.duplicates(names)
         let duplicateIDs = Self.duplicates(groups.map(\.id))
@@ -168,8 +193,18 @@ struct SavedWindowGroupCatalog {
             }
             if duplicateIDs.contains(group.id) { issues.append(.duplicateID) }
             if group.include.isEmpty { issues.append(.emptyInclusions) }
-            let inclusions = Self.compile(group.include, kind: .include, issues: &issues)
-            let exclusions = Self.compile(group.exclude, kind: .exclude, issues: &issues)
+            let inclusions = Self.compile(
+                group.include,
+                kind: .include,
+                profileBundleIds: profileBundleIds,
+                issues: &issues
+            )
+            let exclusions = Self.compile(
+                group.exclude,
+                kind: .exclude,
+                profileBundleIds: profileBundleIds,
+                issues: &issues
+            )
             let compiled = issues.isEmpty
                 ? CompiledSavedWindowGroup(group: group, inclusions: inclusions, exclusions: exclusions)
                 : nil
@@ -205,8 +240,9 @@ struct SavedWindowGroupCatalog {
     private static func compile(
         _ matchers: [SavedWindowGroupMatcher],
         kind: SavedWindowGroupClauseRef.Kind,
+        profileBundleIds: Set<String>,
         issues: inout [SavedWindowGroupDefinitionIssue]
-    ) -> [CompiledWindowRule] {
+    ) -> [CompiledSavedWindowGroupClause] {
         matchers.enumerated().compactMap { index, matcher in
             let clause = SavedWindowGroupClauseRef(kind: kind, index: index)
             let rule = matcher.appRule
@@ -223,7 +259,15 @@ struct SavedWindowGroupCatalog {
             if let message = regexErrors[rule.id] {
                 issues.append(.invalidTitleRegex(clause, message: message))
             }
-            return compiled
+            if let profile = matcher.profile {
+                if profile.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    issues.append(.emptyProfile(clause))
+                }
+                if rule.hasBundleId, !profileBundleIds.contains(matcher.bundleId) {
+                    issues.append(.unsupportedProfileProvider(clause, bundleId: matcher.bundleId))
+                }
+            }
+            return compiled.map { CompiledSavedWindowGroupClause(rule: $0, profile: matcher.profile) }
         }
     }
 }
@@ -246,6 +290,8 @@ enum SavedWindowGroupResolver {
 
         for candidate in snapshot.candidates where isInScope(candidate, snapshot.scope) {
             guard seen.insert(candidate.token).inserted else { continue }
+            let exclusions = outcomes(of: group.exclusions, kind: .exclude, for: candidate)
+            if exclusions.firstMatch != nil { continue }
             let inclusions = outcomes(of: group.inclusions, kind: .include, for: candidate)
             guard let clauseIndex = inclusions.firstMatch else {
                 if !inclusions.unresolved.isEmpty {
@@ -253,8 +299,6 @@ enum SavedWindowGroupResolver {
                 }
                 continue
             }
-            let exclusions = outcomes(of: group.exclusions, kind: .exclude, for: candidate)
-            if exclusions.firstMatch != nil { continue }
             if !exclusions.unresolved.isEmpty {
                 unresolved.append(unresolvedCandidate(candidate, clauses: exclusions.unresolved))
                 continue
@@ -266,7 +310,8 @@ enum SavedWindowGroupResolver {
                 clauseIndex: clauseIndex,
                 unresolvedClauses: inclusions.unresolved,
                 application: candidate.application,
-                title: candidate.capturedTitle
+                title: candidate.capturedTitle,
+                profile: candidate.profile
             ))
         }
 
@@ -291,7 +336,8 @@ enum SavedWindowGroupResolver {
             isAppHidden: candidate.isAppHidden,
             clauses: clauses,
             application: candidate.application,
-            title: candidate.capturedTitle
+            title: candidate.capturedTitle,
+            profile: candidate.profile
         )
     }
 
@@ -312,14 +358,14 @@ enum SavedWindowGroupResolver {
     }
 
     private static func outcomes(
-        of rules: [CompiledWindowRule],
+        of clauses: [CompiledSavedWindowGroupClause],
         kind: SavedWindowGroupClauseRef.Kind,
         for candidate: SavedWindowGroupCandidate
     ) -> (firstMatch: Int?, unresolved: [SavedWindowGroupUnresolvedClause]) {
         var firstMatch: Int?
         var unresolved: [SavedWindowGroupUnresolvedClause] = []
-        for (index, rule) in rules.enumerated() {
-            switch outcome(of: rule, for: candidate) {
+        for (index, clause) in clauses.enumerated() {
+            switch outcome(of: clause, for: candidate) {
             case .matched:
                 firstMatch = firstMatch ?? index
             case .notMatched:
@@ -332,9 +378,10 @@ enum SavedWindowGroupResolver {
     }
 
     private static func outcome(
-        of rule: CompiledWindowRule,
+        of clause: CompiledSavedWindowGroupClause,
         for candidate: SavedWindowGroupCandidate
     ) -> ClauseOutcome {
+        let rule = clause.rule
         var unavailable: [SavedWindowGroupFact] = []
         switch candidate.application {
         case let .known(bundleId, name):
@@ -362,6 +409,26 @@ enum SavedWindowGroupResolver {
             if !subroleUnreadable, !rule.matchesSubrole(window.subrole) { return .notMatched }
             if roleUnreadable || subroleUnreadable { unavailable.append(.accessibilityRole) }
         }
+        if let criterion = clause.profile {
+            switch profileOutcome(criterion, candidate.profile) {
+            case .matched:
+                break
+            case .notMatched:
+                return .notMatched
+            case .unresolved:
+                unavailable.append(.profile)
+            }
+        }
         return unavailable.isEmpty ? .matched : .unresolved(unavailable)
+    }
+
+    private static func profileOutcome(
+        _ criterion: String,
+        _ fact: SavedWindowGroupProfileFact?
+    ) -> ClauseOutcome {
+        guard case let .known(profiles) = fact, !profiles.isEmpty else { return .unresolved([.profile]) }
+        let selected = profiles.filter { $0.isSelected(by: criterion) }
+        if selected.count == profiles.count { return .matched }
+        return selected.isEmpty ? .notMatched : .unresolved([.profile])
     }
 }
