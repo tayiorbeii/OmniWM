@@ -21,11 +21,6 @@ enum ApplicationProfileUnavailableReason: String, Equatable, Sendable {
 enum SavedWindowGroupProfileFact: Equatable, Sendable {
     case known([ApplicationProfile])
     case unavailable(ApplicationProfileUnavailableReason)
-
-    var isAmbiguous: Bool {
-        if case let .known(profiles) = self { return profiles.count > 1 }
-        return false
-    }
 }
 
 @MainActor

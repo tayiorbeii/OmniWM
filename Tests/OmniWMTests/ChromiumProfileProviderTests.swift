@@ -68,7 +68,6 @@ final class ChromiumProfileProviderTests: XCTestCase {
             fact("Recipes - Google Chrome - Home", catalog),
             .known([profile("Profile 2", "Home"), profile("Profile 3", "Home")])
         )
-        XCTAssertTrue(fact("Recipes - Google Chrome - Home", catalog).isAmbiguous)
     }
 
     func testTitlesWithoutAKnownSuffixAreUnrecognized() throws {
