@@ -78,7 +78,15 @@ struct CompiledWindowRule {
     }
 
     var requiresAccessibilityRole: Bool {
-        nonEmpty(rule.axRole) != nil || nonEmpty(rule.axSubrole) != nil
+        requiresRole || requiresSubrole
+    }
+
+    var requiresRole: Bool {
+        nonEmpty(rule.axRole) != nil
+    }
+
+    var requiresSubrole: Bool {
+        nonEmpty(rule.axSubrole) != nil
     }
 
     func matchesTitle(_ title: String?) -> Bool {
@@ -102,15 +110,17 @@ struct CompiledWindowRule {
     }
 
     func matchesAccessibilityRole(role: borrowing String?, subrole: borrowing String?) -> Bool {
-        if let axRole = nonEmpty(rule.axRole), role != axRole {
-            return false
-        }
+        matchesRole(role) && matchesSubrole(subrole)
+    }
 
-        if let axSubrole = nonEmpty(rule.axSubrole), subrole != axSubrole {
-            return false
-        }
+    func matchesRole(_ role: borrowing String?) -> Bool {
+        guard let axRole = nonEmpty(rule.axRole) else { return true }
+        return role == axRole
+    }
 
-        return true
+    func matchesSubrole(_ subrole: borrowing String?) -> Bool {
+        guard let axSubrole = nonEmpty(rule.axSubrole) else { return true }
+        return subrole == axSubrole
     }
 
     private func nonEmpty(_ value: String?) -> String? {

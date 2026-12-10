@@ -257,6 +257,24 @@ final class SavedWindowGroupResolverTests: XCTestCase {
         ])
     }
 
+    func testFailedSubroleReadDoesNotAffectRoleOnlyClauses() throws {
+        let group = try compiled(
+            include: [
+                .init(bundleId: "com.example.browser"),
+                .init(bundleId: "com.example.editor", axRole: "AXWindow")
+            ],
+            exclude: [.init(bundleId: "com.example.browser", axRole: "AXSheet")]
+        )
+        let resolution = SavedWindowGroupResolver.resolve(group, in: allWorkspaces([
+            candidate(pid: 1, windowId: 1, bundleId: "com.example.browser", windowRead: .subroleReadFailed),
+            candidate(pid: 2, windowId: 2, bundleId: "com.example.editor", windowRead: .subroleReadFailed)
+        ]))
+
+        XCTAssertEqual(resolution.status, .resolved)
+        XCTAssertEqual(resolution.members.map(\.token), [token(1, 1), token(2, 2)])
+        XCTAssertTrue(resolution.unresolved.isEmpty)
+    }
+
     func testOnlyRealAccessibilityErrorsCountAsFailedReads() throws {
         func errorValue(_ error: AXError) throws -> CFTypeRef {
             var error = error
@@ -349,6 +367,7 @@ final class SavedWindowGroupResolverTests: XCTestCase {
         case succeeded
         case failed
         case roleReadFailed
+        case subroleReadFailed
     }
 
     private func compiled(
@@ -405,10 +424,11 @@ final class SavedWindowGroupResolverTests: XCTestCase {
         isAppHidden: Bool = false
     ) -> SavedWindowGroupCandidate {
         let succeeded = windowRead != .failed
-        let roleRead = windowRead == .succeeded
+        let roleRead = windowRead == .succeeded || windowRead == .subroleReadFailed
+        let subroleRead = windowRead == .succeeded
         var facts = AXWindowFacts(
             role: roleRead ? role : nil,
-            subrole: roleRead ? "AXStandardWindow" : nil,
+            subrole: subroleRead ? "AXStandardWindow" : nil,
             title: succeeded ? title : nil,
             hasCloseButton: false,
             hasFullscreenButton: false,
@@ -419,7 +439,8 @@ final class SavedWindowGroupResolverTests: XCTestCase {
             bundleId: nil,
             attributeFetchSucceeded: succeeded
         )
-        facts.accessibilityRoleReadFailed = windowRead == .roleReadFailed
+        facts.roleReadFailed = windowRead == .roleReadFailed
+        facts.subroleReadFailed = windowRead == .roleReadFailed || windowRead == .subroleReadFailed
         return SavedWindowGroupCandidate(
             token: token(pid, windowId),
             workspaceId: workspace ?? workspaceA,

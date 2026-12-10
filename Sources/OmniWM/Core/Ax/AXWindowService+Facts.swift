@@ -93,8 +93,8 @@ extension AXWindowService {
             bundleId: bundleId,
             attributeFetchSucceeded: buttonState.succeeded
         )
-        facts.accessibilityRoleReadFailed = AXAttributeValue.isReadFailure(attributeValue(.role))
-            || AXAttributeValue.isReadFailure(attributeValue(.subrole))
+        facts.roleReadFailed = AXAttributeValue.isReadFailure(attributeValue(.role))
+        facts.subroleReadFailed = AXAttributeValue.isReadFailure(attributeValue(.subrole))
         return facts
     }
 

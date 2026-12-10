@@ -352,13 +352,15 @@ enum SavedWindowGroupResolver {
             }
         }
         if rule.requiresAccessibilityRole {
-            if let window, !window.accessibilityRoleReadFailed {
-                guard rule.matchesAccessibilityRole(role: window.role, subrole: window.subrole) else {
-                    return .notMatched
-                }
-            } else {
+            guard let window else {
                 unavailable.append(.accessibilityRole)
+                return .unresolved(unavailable)
             }
+            let roleUnreadable = rule.requiresRole && window.roleReadFailed
+            let subroleUnreadable = rule.requiresSubrole && window.subroleReadFailed
+            if !roleUnreadable, !rule.matchesRole(window.role) { return .notMatched }
+            if !subroleUnreadable, !rule.matchesSubrole(window.subrole) { return .notMatched }
+            if roleUnreadable || subroleUnreadable { unavailable.append(.accessibilityRole) }
         }
         return unavailable.isEmpty ? .matched : .unresolved(unavailable)
     }
