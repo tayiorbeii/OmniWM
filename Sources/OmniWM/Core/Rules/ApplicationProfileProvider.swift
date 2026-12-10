@@ -146,7 +146,7 @@ final class ChromiumProfileProvider: ApplicationProfileProvider {
     let productName: String
     let localStateURL: URL
     private let fileManager: FileManager
-    private var cached: (stamp: FileStamp, catalog: ChromiumProfileCatalog?)?
+    private var cached: (stamp: FileStamp, catalog: ChromiumProfileCatalog)?
 
     init(bundleId: String, productName: String, localStateURL: URL, fileManager: FileManager = .default) {
         self.bundleId = bundleId
@@ -177,7 +177,7 @@ final class ChromiumProfileProvider: ApplicationProfileProvider {
         )
         if let cached, cached.stamp == stamp { return cached.catalog }
         let catalog = (try? Data(contentsOf: localStateURL)).flatMap { try? ChromiumProfileCatalog(localStateData: $0) }
-        cached = (stamp, catalog)
+        cached = catalog.map { (stamp, $0) }
         return catalog
     }
 

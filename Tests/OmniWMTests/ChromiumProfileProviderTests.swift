@@ -177,6 +177,18 @@ final class ChromiumProfileProviderTests: XCTestCase {
         XCTAssertNil(provider.catalog)
     }
 
+    func testProviderRetriesAFailedReadEvenWhenTheFileIsUnchanged() throws {
+        let directory = try makeTemporaryDirectory()
+        let provider = try provider(copying: "multiple-profiles", into: directory)
+        let path = provider.localStateURL.path
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: path)
+        addTeardownBlock { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: path) }
+        XCTAssertNil(provider.catalog)
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: path)
+        XCTAssertEqual(provider.catalog?.entries.count, 5)
+    }
+
     func testStandardRegistryServesOnlyGoogleChrome() {
         let registry = ApplicationProfileProviderRegistry.standard
 
