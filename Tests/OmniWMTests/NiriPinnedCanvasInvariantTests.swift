@@ -245,6 +245,22 @@ extension NiriPinnedCanvasTests {
         XCTAssertNil(fixture.engine.states[fixture.workspaceId]?.pinnedCanvas)
     }
 
+    func testClosingAColumnWhileThePinnedWindowHasFocusSettlesAgainstTheNearestCanvasColumn() throws {
+        var fixture = makeFixture(count: 5)
+        XCTAssertTrue(fixture.pin(0))
+        fixture.show(3)
+        fixture.engine.setProjectionExclusions([fixture.tokens[3]], in: fixture.workspaceId)
+        fixture.state.selectedNodeId = fixture.window(0).id
+        fixture.engine.removeWindow(token: fixture.tokens[4], in: fixture.workspaceId)
+        fixture.state.jumpOffset(to: 400)
+
+        XCTAssertTrue(fixture.engine.correctViewportAfterColumnRemoval(
+            context: fixture.context, state: &fixture.state
+        ))
+
+        try assertInsideCanvas(fixture.tokens[2], fixture)
+    }
+
     func testPinnedCanvasCommandsStayOutOfLayoutHistory() {
         for action in [ColumnAction.togglePinnedCanvas, .pin, .unpin, .widenPinnedLane, .narrowPinnedLane] {
             XCTAssertNil(CommandHandler.layoutChangeCoverage(of: .column(action)), "\(action)")

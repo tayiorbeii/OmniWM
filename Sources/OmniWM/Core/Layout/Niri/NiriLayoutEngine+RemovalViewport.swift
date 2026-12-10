@@ -38,10 +38,10 @@ extension NiriLayoutEngine {
     ) -> Bool {
         var canvasState = state
         let (canvas, canvasContext) = viewportProjection(context: context, state: &canvasState)
-        guard let activeIdx = canvas.firstIndex(where: { $0.durableIndex == canvasState.activeColumnIndex }) else {
-            return false
-        }
+        guard !canvas.isEmpty else { return false }
+        let activeIdx = projectedActiveColumnIndex(state: canvasState, columns: canvas, in: context.workspaceId)
         state = canvasState
+        state.activeColumnIndex = canvas[activeIdx].durableIndex
         return withProjectedPrimarySpans(canvas, context: canvasContext) {
             settleViewport(
                 columns: canvas.map(\.column), activeIdx: activeIdx, context: canvasContext, state: &state,
