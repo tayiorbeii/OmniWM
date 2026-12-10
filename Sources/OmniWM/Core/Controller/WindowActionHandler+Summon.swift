@@ -28,7 +28,8 @@ extension WindowActionHandler {
         handle: WindowHandle,
         anchorToken: WindowToken,
         anchorWorkspaceId: WorkspaceDescriptor.ID,
-        focusOrigin: ManagedFocusOrigin = .keyboardOrProgrammatic
+        focusOrigin: ManagedFocusOrigin = .keyboardOrProgrammatic,
+        commitsFocus: Bool = true
     ) -> Bool {
         guard let controller,
               let anchorEntry = controller.workspaceManager.entry(for: anchorToken),
@@ -52,7 +53,7 @@ extension WindowActionHandler {
                 sourceWorkspaceId: targetEntry.workspaceId,
                 targetWorkspaceId: targetWorkspaceId,
                 focusedToken: anchorToken,
-                focusOrigin: focusOrigin
+                focusOrigin: commitsFocus ? focusOrigin : nil
             )
         case .niri,
              .defaultLayout:
@@ -61,7 +62,7 @@ extension WindowActionHandler {
                 sourceWorkspaceId: targetEntry.workspaceId,
                 targetWorkspaceId: targetWorkspaceId,
                 focusedToken: anchorToken,
-                focusOrigin: focusOrigin
+                focusOrigin: commitsFocus ? focusOrigin : nil
             )
         }
     }
@@ -72,7 +73,7 @@ extension WindowActionHandler {
         sourceWorkspaceId: WorkspaceDescriptor.ID,
         targetWorkspaceId: WorkspaceDescriptor.ID,
         focusedToken: WindowToken,
-        focusOrigin: ManagedFocusOrigin
+        focusOrigin: ManagedFocusOrigin?
     ) -> Bool {
         guard let controller,
               let handle = controller.workspaceManager.handle(for: token),
@@ -94,6 +95,10 @@ extension WindowActionHandler {
             ) else {
                 return false
             }
+            guard let focusOrigin else {
+                requestSummonRelayout(in: targetWorkspaceId, scrollsNiri: true)
+                return true
+            }
             commitSummonedWindowFocus(token, in: targetWorkspaceId, origin: focusOrigin, scrollsNiri: true)
             return true
         }
@@ -111,6 +116,10 @@ extension WindowActionHandler {
             return false
         }
 
+        guard let focusOrigin else {
+            requestSummonRelayout(in: targetWorkspaceId, scrollsNiri: true)
+            return true
+        }
         commitSummonedWindowFocus(
             token,
             in: targetWorkspaceId,
@@ -127,7 +136,7 @@ extension WindowActionHandler {
         sourceWorkspaceId: WorkspaceDescriptor.ID,
         targetWorkspaceId: WorkspaceDescriptor.ID,
         focusedToken: WindowToken,
-        focusOrigin: ManagedFocusOrigin
+        focusOrigin: ManagedFocusOrigin?
     ) -> Bool {
         guard let controller,
               let engine = controller.dwindleEngine,
@@ -144,6 +153,10 @@ extension WindowActionHandler {
                 return false
             }
             controller.workspaceManager.recordLayoutOperation(.windowInserted(token: token), in: targetWorkspaceId)
+            guard let focusOrigin else {
+                requestSummonRelayout(in: targetWorkspaceId)
+                return true
+            }
             commitSummonedWindowFocus(token, in: targetWorkspaceId, origin: focusOrigin)
             return true
         }
@@ -165,6 +178,10 @@ extension WindowActionHandler {
             return false
         }
 
+        guard let focusOrigin else {
+            requestSummonRelayout(in: targetWorkspaceId)
+            return true
+        }
         commitCrossWorkspaceDwindleSummonFocus(
             token,
             in: targetWorkspaceId,
@@ -196,6 +213,14 @@ extension WindowActionHandler {
             controller?.focusWindow(token, origin: focusOrigin)
         }
         if startNiriScrollAnimation {
+            controller.layoutRefreshController.startScrollAnimation(for: workspaceId)
+        }
+    }
+
+    private func requestSummonRelayout(in workspaceId: WorkspaceDescriptor.ID, scrollsNiri: Bool = false) {
+        guard let controller else { return }
+        controller.layoutRefreshController.requestLayoutCommandRelayout(affectedWorkspaceIds: [workspaceId])
+        if scrollsNiri {
             controller.layoutRefreshController.startScrollAnimation(for: workspaceId)
         }
     }

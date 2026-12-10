@@ -298,7 +298,8 @@ extension WMController {
             application.outcome = .refused(.windowsRefused)
             return nil
         }
-        let (moved, failed) = summonMembers(&application.windows, anchor: anchor, workspaceId: workspace.id)
+        let (lastMoved, failed) = summonMembers(&application.windows, anchor: anchor, workspaceId: workspace.id)
+        let moved = lastMoved != nil
         if failed {
             application.steps.append(.init(step: .summon, status: .failed))
             application.steps += plan.followUpSteps.map { .init(step: $0, status: .skipped) }
@@ -306,6 +307,9 @@ extension WMController {
             return nil
         }
         application.steps.append(.init(step: .summon, status: moved ? .applied : .unchanged))
+        if plan.focusToken == nil, let lastMoved, let handle = manager.handle(for: lastMoved) {
+            _ = windowActionHandler.navigateToExplicitlySelectedWindow(handle: handle)
+        }
         return moved
     }
 
@@ -338,10 +342,10 @@ extension WMController {
         _ windows: inout [LayoutRecipeWindowReport],
         anchor: WindowToken,
         workspaceId: WorkspaceDescriptor.ID
-    ) -> (moved: Bool, failed: Bool) {
+    ) -> (lastMoved: WindowToken?, failed: Bool) {
         let manager = workspaceManager
         var anchorToken = anchor
-        var moved = false
+        var lastMoved: WindowToken?
         var failed = false
         for index in windows.indices {
             let token = windows[index].token
@@ -361,7 +365,8 @@ extension WMController {
             let outcome = windowActionHandler.summonWindowRightOutcome(
                 handle: handle,
                 anchorToken: anchorToken,
-                anchorWorkspaceId: workspaceId
+                anchorWorkspaceId: workspaceId,
+                commitsFocus: false
             )
             guard outcome == .summoned else {
                 windows[index].status = .failed
@@ -370,9 +375,9 @@ extension WMController {
             }
             windows[index].status = .moved
             anchorToken = token
-            moved = true
+            lastMoved = token
         }
-        return (moved, failed)
+        return (lastMoved, failed)
     }
 
     private func applyLayoutRecipeFollowUps(

@@ -344,12 +344,41 @@ final class LayoutRecipeApplyTests: XCTestCase {
         XCTAssertEqual(fixture.manager.workspace(for: fixture.token(2)), active)
     }
 
-    private func makeFixture() throws -> NiriGatherFixture {
+    func testSummonRecipeFocusesOnlyTheRecipeTargetAfterAllMoves() async throws {
+        for layoutType in [LayoutType.niri, .dwindle] {
+            let fixture = try makeFixture(activeLayout: layoutType)
+            let active = fixture.workspace("1")
+            fixture.add([11], to: active)
+            fixture.add([1], to: fixture.workspace("2"))
+            fixture.add([2], to: fixture.workspace("3"))
+            _ = fixture.manager.setManagedFocus(fixture.token(11), in: active, onMonitor: fixture.monitors[0].id)
+            await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
+            if layoutType == .niri { fixture.select(11, in: active) }
+            fixture.controller.settings.savedWindowGroups = [browsers(scope: .allWorkspaces)]
+            fixture.controller.settings.layoutRecipes = [
+                SavedLayoutRecipe(name: "Bring", group: "Browsers", action: .summon, focus: .firstMember)
+            ]
+            fixture.focusRecorder.operations = []
+
+            let application = try fixture.controller.applyLayoutRecipe(named: "Bring", reader: reader()).get()
+            await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
+
+            XCTAssertEqual(application.outcome, .applied, "\(layoutType)")
+            let focused = fixture.focusRecorder.operations.filter { $0.contains("ocusSpecificWindow") }
+            XCTAssertFalse(focused.isEmpty, "\(layoutType)")
+            XCTAssertTrue(
+                focused.allSatisfy { $0.hasSuffix(" \(fixture.token(1).windowId)") },
+                "\(layoutType): \(focused)"
+            )
+        }
+    }
+
+    private func makeFixture(activeLayout: LayoutType = .niri) throws -> NiriGatherFixture {
         let monitor = NiriGatherFixture.monitor(displayId: 76_101)
         let fixture = try NiriGatherFixture(
             prefix: "OmniWMLayoutRecipe",
             monitors: [monitor],
-            workspaces: [.init(name: "1"), .init(name: "2"), .init(name: "3")]
+            workspaces: [.init(name: "1", layoutType: activeLayout), .init(name: "2"), .init(name: "3")]
         )
         XCTAssertTrue(fixture.manager.setActiveWorkspace(fixture.workspace("1"), on: monitor.id))
         fixture.manager.setInteractionMonitor(monitor.id)
