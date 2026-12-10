@@ -261,6 +261,30 @@ extension NiriPinnedCanvasTests {
         try assertInsideCanvas(fixture.tokens[2], fixture)
     }
 
+    func testDraggingTheLeftEdgeOfAColumnBesideTheAnchorStopsAtThePinnedLane() throws {
+        var fixture = makeFixture(count: 3, width: 0.2)
+        XCTAssertTrue(fixture.pin(0))
+        fixture.show(1)
+        fixture.state.activeColumnIndex = 2
+        fixture.state.rebaseOffset(by: -(fixture.column(1).cachedWidth + fixture.gap))
+        let start = try XCTUnwrap(fixture.layout().frames[fixture.tokens[1]])
+        let anchor = CGPoint(x: start.minX, y: start.midY)
+        XCTAssertTrue(fixture.engine.interactiveResizeBegin(
+            windowId: fixture.window(1).id, edges: .left, startLocation: anchor,
+            in: fixture.workspaceId, orientation: .horizontal, viewOffset: fixture.state.viewOffset
+        ))
+        var state = fixture.state
+        _ = fixture.engine.interactiveResizeUpdate(
+            currentLocation: CGPoint(x: anchor.x - 400, y: anchor.y),
+            monitorFrame: fixture.frame,
+            gaps: LayoutGaps(horizontal: fixture.gap, vertical: fixture.gap),
+            viewportState: { update in update(&state) }
+        )
+        fixture.state = state
+
+        try assertInsideCanvas(fixture.tokens[1], fixture)
+    }
+
     func testPinnedCanvasCommandsStayOutOfLayoutHistory() {
         for action in [ColumnAction.togglePinnedCanvas, .pin, .unpin, .widenPinnedLane, .narrowPinnedLane] {
             XCTAssertNil(CommandHandler.layoutChangeCoverage(of: .column(action)), "\(action)")

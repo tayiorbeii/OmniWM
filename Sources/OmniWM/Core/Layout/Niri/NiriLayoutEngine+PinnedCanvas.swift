@@ -300,6 +300,32 @@ extension NiriLayoutEngine {
         return projectedRow(in: canvas[wrapped], targetRowIndex: targetRowIndex)
     }
 
+    func pinnedCanvasLeadingSpanLimit(
+        for column: NiriContainer,
+        state: ViewportState,
+        workingFrame: CGRect,
+        gap: CGFloat
+    ) -> CGFloat {
+        guard let workspaceId = column.findRoot()?.workspaceId,
+              let lanes = pinnedCanvasLanes(
+                  in: workspaceId, workingFrame: workingFrame, gap: gap,
+                  orientation: .horizontal, scale: displayScale(in: workspaceId)
+              ),
+              let columnIndex = lanes.canvas.firstIndex(where: { $0.column === column })
+        else { return .infinity }
+        var state = state
+        normalizePinnedCanvasAnchor(&state, lanes: lanes, gap: gap)
+        let anchorIndex = projectedActiveColumnIndex(state: state, columns: lanes.canvas, in: workspaceId)
+        func position(_ index: Int) -> CGFloat {
+            lanes.canvas[..<index].reduce(0) { $0 + $1.column.cachedWidth + gap }
+        }
+        let leftEdge = lanes.geometry.canvasWorkingFrame.minX + position(columnIndex)
+            - (position(anchorIndex) + state.viewOffset)
+        let edgeTravel: CGFloat = anchorIndex > columnIndex ? 2 : 1
+        let room = (leftEdge - lanes.geometry.canvasWorkingFrame.minX - gap) / edgeTravel
+        return column.cachedWidth + max(0, room)
+    }
+
     func pinColumn(
         _ column: NiriContainer,
         context: NiriInteractionContext,
