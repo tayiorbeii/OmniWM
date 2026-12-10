@@ -66,6 +66,7 @@ final class WindowGatherCLITests: XCTestCase {
             windowMarkActions: [],
             windowGatherActions: IPCAutomationManifest.windowGatherActionDescriptors,
             windowGroupActions: [],
+            windowRecipeActions: [],
             dwindleActions: [],
             shellActions: []
         )
@@ -86,6 +87,7 @@ final class WindowGatherCLITests: XCTestCase {
             windowMarkActions: [],
             windowGatherActions: IPCAutomationManifest.windowGatherActionDescriptors,
             windowGroupActions: [],
+            windowRecipeActions: [],
             dwindleActions: [],
             shellActions: [],
             subscriptions: []

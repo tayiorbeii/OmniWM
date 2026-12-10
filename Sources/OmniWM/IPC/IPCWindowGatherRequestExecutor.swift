@@ -147,7 +147,7 @@ struct IPCWindowGatherRequestExecutor {
         }
     }
 
-    private static func reason(for issue: NiriGatherWindowIssue) -> IPCWindowGatherReason {
+    static func reason(for issue: NiriGatherWindowIssue) -> IPCWindowGatherReason {
         switch issue {
         case .notFound: .notFound
         case .outsideReach: .outsideReach
