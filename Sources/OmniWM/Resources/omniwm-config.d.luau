@@ -253,6 +253,17 @@ export type OmniWMSettings = {
         shellExecutable: string?,
         terminal: ("defaultTerminal" | "builtIn" | "terminal" | "ghostty" | "iterm" | "kitty" | "background")?,
     }?,
+    layoutRecipes: { {
+        action: "gatherColumn" | "summon",
+        columnWidth: number?,
+        focus: ("firstMember" | "mark" | "keep")?,
+        focusMark: string?,
+        fullSpan: boolean?,
+        group: string,
+        id: string,
+        name: string,
+        tabbed: boolean?,
+    } }?,
     monitorBarOverrides: { {
         autoHide: boolean?,
         backgroundOpacity: number?,

@@ -19,6 +19,7 @@ final class SettingsControlCoverageTests: XCTestCase {
             .scratchpadsLabels
         ],
         "Saved window groups are defined in the file and browsed from the command palette.": [.savedWindowGroups],
+        "Layout recipes are defined in the file and applied from the command palette or omniwmctl.": [.layoutRecipes],
         "The Hidden Bar page edits the active shell profile. Its base values can be set in the file.": [
             .hiddenBarEnabled, .hiddenBarRehideIntervalSeconds
         ],
