@@ -327,6 +327,27 @@ extension NiriPinnedCanvasTests {
         XCTAssertEqual(viewportAccesses, 0)
     }
 
+    func testCarryingThePinnedColumnToAnotherWorkspaceKeepsThePinUntilTheDragEnds() throws {
+        var fixture = makeFixture(count: 3)
+        XCTAssertTrue(fixture.pin(0))
+        XCTAssertTrue(fixture.engine.adjustPinnedCanvasRatio(by: 0.1, in: fixture.workspaceId))
+        let pinned = fixture.column(0)
+        XCTAssertTrue(fixture.engine.liveColumnMoveBegin(
+            windowId: fixture.window(0).id, windowToken: fixture.tokens[0],
+            context: fixture.context, state: &fixture.state
+        ))
+        let other = WorkspaceDescriptor.ID()
+        fixture.engine.liveColumnMove?.workspaceId = other
+        fixture.engine.ensureState(for: other).root.appendChild(pinned)
+
+        XCTAssertNil(fixture.engine.pinnedCanvasIntent(in: fixture.workspaceId))
+        XCTAssertNotNil(fixture.engine.states[fixture.workspaceId]?.pinnedCanvas)
+
+        try XCTUnwrap(fixture.engine.root(for: fixture.workspaceId)).insertChild(pinned, at: 0)
+        fixture.engine.liveColumnMove = nil
+        XCTAssertEqual(fixture.engine.pinnedCanvasIntent(in: fixture.workspaceId)?.primaryRatio, 0.6)
+    }
+
     func testPinnedCanvasCommandsStayOutOfLayoutHistory() {
         for action in [ColumnAction.togglePinnedCanvas, .pin, .unpin, .widenPinnedLane, .narrowPinnedLane] {
             XCTAssertNil(CommandHandler.layoutChangeCoverage(of: .column(action)), "\(action)")

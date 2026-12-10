@@ -6,7 +6,7 @@ import CoreGraphics
 extension NiriLayoutEngine {
     func pinnedCanvasIntent(in workspaceId: WorkspaceDescriptor.ID) -> NiriPinnedCanvasIntent? {
         guard let workspace = states[workspaceId], let intent = workspace.pinnedCanvas else { return nil }
-        guard !isPinnedCanvasInteractionActive(in: workspaceId) else {
+        guard !isPinnedCanvasInteractionActive(in: workspaceId, pinnedColumnId: intent.primaryColumnId) else {
             return workspace.root.columns.contains { $0.id == intent.primaryColumnId } ? intent : nil
         }
         guard workspace.root.columns.first?.id == intent.primaryColumnId else {
@@ -17,16 +17,26 @@ extension NiriLayoutEngine {
     }
 
     func pinnedCanvasPrimaryColumn(in workspaceId: WorkspaceDescriptor.ID) -> NiriContainer? {
-        guard !isPinnedCanvasInteractionActive(in: workspaceId), pinnedCanvasIntent(in: workspaceId) != nil else {
-            return nil
-        }
+        guard let intent = pinnedCanvasIntent(in: workspaceId),
+              !isPinnedCanvasInteractionActive(in: workspaceId, pinnedColumnId: intent.primaryColumnId)
+        else { return nil }
         return root(for: workspaceId)?.columns.first
     }
 
-    private func isPinnedCanvasInteractionActive(in workspaceId: WorkspaceDescriptor.ID) -> Bool {
-        isLiveColumnMoveActive(in: workspaceId)
-            || liveStackDrop?.workspaceId == workspaceId
-            || interactiveMove?.workspaceId == workspaceId
+    private func isPinnedCanvasInteractionActive(
+        in workspaceId: WorkspaceDescriptor.ID,
+        pinnedColumnId: NodeId
+    ) -> Bool {
+        if let move = liveColumnMove,
+           move.workspaceId == workspaceId || move.homeColumnId == pinnedColumnId
+           || move.originalColumnOrder.contains(pinnedColumnId)
+        {
+            return true
+        }
+        if let drop = liveStackDrop, drop.workspaceId == workspaceId || drop.homeColumnId == pinnedColumnId {
+            return true
+        }
+        return interactiveMove?.workspaceId == workspaceId
     }
 
     func pinnedCanvasLanes(
