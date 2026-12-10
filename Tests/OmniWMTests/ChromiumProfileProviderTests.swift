@@ -34,6 +34,33 @@ final class ChromiumProfileProviderTests: XCTestCase {
         XCTAssertEqual(catalog.entries.map(catalog.windowTitleLabel(for:)), ["Alex (Person 1)", "Alex (Person 2)"])
     }
 
+    func testEmailAndEnterpriseLabelsKeepWindowsOffProfilesWithACollidingName() throws {
+        let catalog = try ChromiumProfileCatalog(localStateData: Data("""
+        {"profile": {"info_cache": {
+            "Profile 1": {"name": "Person 2", "is_using_default_name": true, "user_name": "alex@example.com"},
+            "Profile 2": {"name": "Person 2", "is_using_default_name": false},
+            "Profile 3": {"name": "Person 3", "is_using_default_name": true, "gaia_given_name": "Sam",
+                          "enterprise_label": "Acme"},
+            "Profile 4": {"name": "Sam (Acme)", "is_using_default_name": false}
+        }}}
+        """.utf8))
+
+        XCTAssertEqual(
+            catalog.entries.map(catalog.windowTitleLabel(for:)),
+            ["alex@example.com", "Person 2", "Sam (Acme)", "Sam (Acme)"]
+        )
+        XCTAssertEqual(fact("Inbox - Google Chrome - Person 2", catalog), .known([profile("Profile 2", "Person 2")]))
+        XCTAssertEqual(
+            fact("Inbox - Google Chrome - alex@example.com", catalog),
+            .known([profile("Profile 1", "Person 2")])
+        )
+        XCTAssertEqual(
+            fact("Inbox - Google Chrome - Sam (Acme)", catalog),
+            .known([profile("Profile 3", "Person 3"), profile("Profile 4", "Sam (Acme)")])
+        )
+        XCTAssertEqual(fact("Inbox - Google Chrome - Sam", catalog), .unavailable(.unrecognizedWindowTitle))
+    }
+
     func testMalformedOrIncompleteLocalStateIsRejected() throws {
         XCTAssertThrowsError(try ChromiumProfileCatalog(localStateData: Data("not json".utf8)))
         XCTAssertThrowsError(try ChromiumProfileCatalog(localStateData: Data("[]".utf8)))
@@ -156,14 +183,18 @@ final class ChromiumProfileProviderTests: XCTestCase {
         _ id: String,
         localName: String,
         gaiaGivenName: String = "",
-        isUsingDefaultName: Bool = false
+        isUsingDefaultName: Bool = false,
+        userName: String = "",
+        enterpriseLabel: String = ""
     ) -> ChromiumProfileCatalog.Entry {
         ChromiumProfileCatalog.Entry(
             id: id,
             localName: localName,
             gaiaGivenName: gaiaGivenName,
             gaiaName: "",
-            isUsingDefaultName: isUsingDefaultName
+            isUsingDefaultName: isUsingDefaultName,
+            userName: userName,
+            enterpriseLabel: enterpriseLabel
         )
     }
 

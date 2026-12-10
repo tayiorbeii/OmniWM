@@ -61,9 +61,15 @@ struct ChromiumProfileCatalog: Equatable, Sendable {
         let gaiaGivenName: String
         let gaiaName: String
         let isUsingDefaultName: Bool
+        var userName = ""
+        var enterpriseLabel = ""
 
         var gaiaNameToDisplay: String {
             gaiaGivenName.isEmpty ? gaiaName : gaiaGivenName
+        }
+
+        var localNameToDisplay: String {
+            enterpriseLabel.isEmpty ? localName : enterpriseLabel
         }
     }
 
@@ -87,17 +93,25 @@ struct ChromiumProfileCatalog: Equatable, Sendable {
                 localName: attributes["name"] as? String ?? "",
                 gaiaGivenName: attributes["gaia_given_name"] as? String ?? "",
                 gaiaName: attributes["gaia_name"] as? String ?? "",
-                isUsingDefaultName: attributes["is_using_default_name"] as? Bool ?? false
+                isUsingDefaultName: attributes["is_using_default_name"] as? Bool ?? false,
+                userName: attributes["user_name"] as? String ?? "",
+                enterpriseLabel: attributes["enterprise_label"] as? String ?? ""
             )
         }
         self.init(entries: entries)
     }
 
     func windowTitleLabel(for entry: Entry) -> String {
+        let name = displayName(for: entry)
+        guard entry.isUsingDefaultName, entry.gaiaNameToDisplay.isEmpty, entries.count > 1 else { return name }
+        return entry.userName.isEmpty ? name : entry.userName
+    }
+
+    private func displayName(for entry: Entry) -> String {
         let gaiaName = entry.gaiaNameToDisplay
-        guard !gaiaName.isEmpty else { return entry.localName }
+        guard !gaiaName.isEmpty else { return entry.localNameToDisplay }
         guard shouldShowLocalName(of: entry, besideGaiaName: gaiaName) else { return gaiaName }
-        return "\(gaiaName) (\(entry.localName))"
+        return "\(gaiaName) (\(entry.localNameToDisplay))"
     }
 
     func profiles(withWindowTitleLabel label: String) -> [ApplicationProfile] {
@@ -111,12 +125,12 @@ struct ChromiumProfileCatalog: Equatable, Sendable {
     }
 
     private func shouldShowLocalName(of entry: Entry, besideGaiaName gaiaName: String) -> Bool {
-        if gaiaName.caseInsensitiveCompare(entry.localName) == .orderedSame { return false }
-        if !entry.isUsingDefaultName { return true }
+        if gaiaName.caseInsensitiveCompare(entry.localNameToDisplay) == .orderedSame { return false }
+        if !entry.isUsingDefaultName || !entry.enterpriseLabel.isEmpty { return true }
         return entries.contains { other in
             guard other.id != entry.id, other.gaiaNameToDisplay == gaiaName else { return false }
             return other.isUsingDefaultName
-                || other.gaiaNameToDisplay.caseInsensitiveCompare(other.localName) == .orderedSame
+                || other.gaiaNameToDisplay.caseInsensitiveCompare(other.localNameToDisplay) == .orderedSame
         }
     }
 }
