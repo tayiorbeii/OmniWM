@@ -247,6 +247,61 @@ final class WorkspaceAccordionCommandTests: XCTestCase {
         XCTAssertEqual(spec.ipcCommandName, .workspaceLayout(.toggleAccordion))
     }
 
+    func testShellToggleChecksTheTargetMonitorWorkspaceAndKeepsFocus() async throws {
+        final class Recorder {
+            var focusedWindowIds: [UInt32] = []
+        }
+        let recorder = Recorder()
+        let fixture = try makeFixture(
+            windowFocusOperations: WindowFocusOperations(
+                activateApp: { _ in },
+                focusSpecificWindow: { _, windowId, _ in recorder.focusedWindowIds.append(windowId) },
+                raiseWindow: { _ in }
+            )
+        )
+        defer { fixture.controller.layoutRefreshController.resetState() }
+        let controller = fixture.controller
+        let other = Monitor(
+            id: .init(displayId: 47_601), displayId: 47_601,
+            frame: CGRect(x: 1600, y: 0, width: 1600, height: 1000),
+            visibleFrame: CGRect(x: 1600, y: 0, width: 1600, height: 1000),
+            hasNotch: false, name: "Accordion Side"
+        )
+        controller.workspaceManager.applyMonitorConfigurationChange([fixture.monitor, other])
+        _ = controller.workspaceManager.focusWorkspace(named: "1")
+        let side = try XCTUnwrap(controller.workspaceManager.activeWorkspaceOrFirst(on: other.id))
+        XCTAssertNotEqual(side.id, fixture.workspaceId)
+        _ = WindowAdmissionTestSupport.track(
+            WindowToken(pid: 476_002, windowId: 476_201), in: side.id, controller: controller
+        )
+        controller.settings.workspaces.configurations = [
+            WorkspaceConfiguration(name: "1", layoutType: .niri),
+            WorkspaceConfiguration(name: side.name, layoutType: .dwindle)
+        ]
+
+        XCTAssertEqual(
+            controller.commandHandler.performCommand(.workspace(.toggleAccordion), source: .shell(other.id)),
+            .ignoredLayoutMismatch
+        )
+        XCTAssertFalse(controller.settings.workspaces.isAccordion(for: side.name))
+
+        controller.settings.workspaces.configurations = [
+            WorkspaceConfiguration(name: "1", layoutType: .dwindle),
+            WorkspaceConfiguration(name: side.name, layoutType: .niri)
+        ]
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(controller)
+        recorder.focusedWindowIds = []
+
+        XCTAssertEqual(
+            controller.commandHandler.performCommand(.workspace(.toggleAccordion), source: .shell(other.id)),
+            .executed
+        )
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(controller)
+
+        XCTAssertTrue(controller.settings.workspaces.isAccordion(for: side.name))
+        XCTAssertEqual(recorder.focusedWindowIds, [])
+    }
+
     private func relayout(_ controller: WMController, _ workspaceId: WorkspaceDescriptor.ID) {
         _ = controller.workspaceManager.withEngineMutationScope {
             controller.niriLayoutHandler.layoutWithNiriEngine(activeWorkspaces: [workspaceId])

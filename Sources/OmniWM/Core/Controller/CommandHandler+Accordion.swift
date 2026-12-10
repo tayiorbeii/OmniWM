@@ -17,7 +17,9 @@ extension CommandHandler {
         guard controller.settings.workspaces.configurations == configs else { return .noChange }
         controller.niriLayoutHandler.syncAccordion(enabled, in: workspace.id)
         var frontFocusedWindow: LayoutRefreshController.PostLayoutAction?
-        if enabled, let token = controller.workspaceManager.preferredFocusToken(in: workspace.id) {
+        if enabled, workspace.id == controller.activeWorkspace()?.id,
+           let token = controller.workspaceManager.preferredFocusToken(in: workspace.id)
+        {
             frontFocusedWindow = { [weak controller] in _ = controller?.focusWindow(token) }
         }
         controller.niriLayoutHandler.requestLayoutCommandRelayout(in: workspace.id, postLayout: frontFocusedWindow)
