@@ -328,6 +328,56 @@ final class WorkspaceAccordionCommandTests: XCTestCase {
         XCTAssertEqual(recorder.raises, columns.flatMap(\.windowNodes).count)
     }
 
+    func testLateEchoActivationRaisesTheWholeAccordionStack() async throws {
+        final class Recorder {
+            var raises = 0
+        }
+        let recorder = Recorder()
+        let fixture = try makeFixture(
+            accordion: true,
+            windowFocusOperations: WindowFocusOperations(
+                activateApp: { _ in },
+                focusSpecificWindow: { _, _, _ in },
+                raiseWindow: { _ in recorder.raises += 1 }
+            )
+        )
+        defer { fixture.controller.layoutRefreshController.resetState() }
+        let controller = fixture.controller
+        let windows = fixture.engine.columns(in: fixture.workspaceId).compactMap(\.windowNodes.first)
+        let first = try XCTUnwrap(windows.first)
+        let last = try XCTUnwrap(windows.last)
+        _ = controller.workspaceManager.commitWorkspaceSelection(
+            nodeId: windows[1].id, focusedToken: windows[1].token, in: fixture.workspaceId,
+            onMonitor: fixture.monitor.id
+        )
+        controller.workspaceManager.withNiriViewportState(for: fixture.workspaceId) { $0.activeColumnIndex = 1 }
+
+        XCTAssertEqual(controller.commandHandler.performCommand(.focus(.left)), .executed)
+        try activate(first, controller)
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(controller)
+        for _ in 0 ..< 2 {
+            XCTAssertEqual(controller.commandHandler.performCommand(.focus(.right)), .executed)
+            await WindowAdmissionTestSupport.drainLayoutRefreshes(controller)
+        }
+        try activate(last, controller)
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(controller)
+        guard case .lateEcho = controller.intentLedger.classifyFocusObservation(token: first.token) else {
+            return XCTFail("expected a late echo for the first window")
+        }
+        recorder.raises = 0
+
+        try activate(first, controller)
+
+        XCTAssertEqual(recorder.raises, windows.count)
+    }
+
+    private func activate(_ window: NiriWindow, _ controller: WMController) throws {
+        let entry = try XCTUnwrap(controller.workspaceManager.entry(for: window.token))
+        controller.axEventHandler.handleManagedAppActivation(
+            entry: entry, isWorkspaceActive: true, appFullscreen: false
+        )
+    }
+
     private func relayout(_ controller: WMController, _ workspaceId: WorkspaceDescriptor.ID) {
         _ = controller.workspaceManager.withEngineMutationScope {
             controller.niriLayoutHandler.layoutWithNiriEngine(activeWorkspaces: [workspaceId])

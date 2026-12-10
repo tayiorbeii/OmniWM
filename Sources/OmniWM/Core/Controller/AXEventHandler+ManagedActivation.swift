@@ -218,8 +218,12 @@ extension AXEventHandler {
         _ observation: ManagedActivationObservation,
         controller: WMController
     ) {
-        if case .external = observation.focusObservation {
+        switch observation.focusObservation {
+        case .external,
+             .lateEcho:
             controller.raiseAccordionStack(in: observation.entry.workspaceId, frontToken: observation.entry.token)
+        case .echoOf:
+            break
         }
         guard observation.isRetriedAuthoritativeSystemModalFocus,
               frontmostApplicationPIDProvider() == observation.entry.pid,
