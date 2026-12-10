@@ -749,7 +749,10 @@ Array of named window groups. A group stores matching intent, never live window 
 
 Each `include` and `exclude` clause uses the [`appRules`](#apprules) matcher keys: `bundleId` (required and nonempty), plus optional `appNameSubstring`, `titleSubstring`, `titleRegex`, `axRole`, and `axSubrole`. Titles select current windows; they do not give a window a durable identity.
 
-A clause can also set `profile` to select windows of one application profile. `profile` is valid only with a `bundleId` that has a profile provider; the only provider is Google Chrome (`com.google.Chrome`). The value is matched exactly, and case-sensitively, against the profile's name as shown in Chrome's profile menu (for example `"Work"`) or its profile directory (for example `"Profile 1"`). See [Chrome profiles](#chrome-profiles).
+A clause can also set `profile` to select windows of one application profile. `profile` is valid only with a `bundleId` that has a profile provider; the only provider is Google Chrome (`com.google.Chrome`). The value is matched exactly, and case-sensitively, against one of two selectors. See [Chrome profiles](#chrome-profiles) for how to find them.
+
+- The profile's stored local name, for example `"Work"`. This is the name you typed under **Customize profile**, not the label Chrome shows in title bars and menus. A signed-in profile can show as `Alex (Work)`, but only `profile = "Work"` selects it. `profile = "Alex (Work)"` does not.
+- The profile's directory, for example `"Default"` or `"Profile 1"`.
 
 A definition with an invalid name, a duplicate name or ID, no inclusion clauses, an empty bundle ID, an invalid regular expression, an empty `profile`, or a `profile` on an application without a profile provider still loads, but that group reports an invalid definition instead of resolving.
 
@@ -784,8 +787,10 @@ return {
 
 Chrome does not expose a window's profile through the Accessibility API, and OmniWM does not use AppleScript or any extra permission to ask Chrome. Instead, when a group with a `profile` clause is resolved, the Chrome provider combines two facts:
 
-- The profile list in Chrome's `~/Library/Application Support/Google/Chrome/Local State` file. Its directory, name, and Google account name give each profile the label Chrome shows for it, such as `Alex (Work)`. The file is read only while resolving such a group, and is read again only after it changes.
-- The window's full Accessibility title. When more than one profile exists, Chrome ends each browser window title with ` - Google Chrome - <label>`. Only the text after the last ` - Google Chrome` counts, so a page title cannot claim another profile.
+- The profile list in Chrome's `~/Library/Application Support/Google/Chrome/Local State` file. Its directory, name, Google account name, email address, and enterprise label give each profile the label Chrome shows for it, such as `Alex (Work)`. The file is read only while resolving such a group, and is read again only after it changes or after a failed read.
+- The window's full Accessibility title. When more than one profile exists, Chrome ends each browser window title with ` - Google Chrome - <label>`. Some languages, including British English, French, and German, use an en dash (` – Google Chrome – <label>`) instead, and both forms are recognized. Only the text after the last ` - Google Chrome` or ` – Google Chrome` counts, so a page title cannot claim another profile. Chrome in other languages may format titles differently. Those windows report an unknown profile and are never matched to the wrong one.
+
+To find a profile's selectors, open `chrome://version` in a window of that profile. The last part of **Profile Path** is the directory, for example `Profile 1`. The stored local name is the **Name** field under **Customize profile** in Chrome's profile menu (`chrome://settings/manageProfile`).
 
 The provider never guesses. When it cannot tell which profile owns a window, the window is listed as unresolved with the missing `profile` fact and the result is `incomplete`. This happens when `Local State` is missing or unreadable, the title cannot be read, or the title has no recognized label, as with DevTools windows. When two profiles share a label, the window still matches if every profile with that label is selected (for example, both are named `Home`), and is unresolved otherwise.
 
