@@ -187,20 +187,24 @@ final class ChromiumProfileProvider: ApplicationProfileProvider {
         return Self.profileFact(forWindowTitle: title, productName: productName, catalog: catalog)
     }
 
+    private static let titleSeparators = [" - ", " \u{2013} "]
+
     static func profileFact(
         forWindowTitle title: String,
         productName: String,
         catalog: ChromiumProfileCatalog
     ) -> SavedWindowGroupProfileFact {
-        guard let marker = title.range(of: " - \(productName)", options: .backwards) else {
+        let markers = titleSeparators.compactMap { title.range(of: "\($0)\(productName)", options: .backwards) }
+        guard let marker = markers.max(by: { $0.lowerBound < $1.lowerBound }) else {
             return .unavailable(.unrecognizedWindowTitle)
         }
         let trailer = title[marker.upperBound...]
         if trailer.isEmpty {
             return catalog.entries.count == 1 ? .known(catalog.profiles) : .unavailable(.unrecognizedWindowTitle)
         }
-        let separator = " - "
-        guard trailer.hasPrefix(separator) else { return .unavailable(.unrecognizedWindowTitle) }
+        guard let separator = titleSeparators.first(where: { trailer.hasPrefix($0) }) else {
+            return .unavailable(.unrecognizedWindowTitle)
+        }
         let profiles = catalog.profiles(withWindowTitleLabel: String(trailer.dropFirst(separator.count)))
         return profiles.isEmpty ? .unavailable(.unrecognizedWindowTitle) : .known(profiles)
     }

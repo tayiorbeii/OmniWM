@@ -88,6 +88,23 @@ final class ChromiumProfileProviderTests: XCTestCase {
         )
     }
 
+    func testEnDashTitlesFromLocalizedChromeIdentifyTheProfile() throws {
+        let catalog = try catalog(named: "multiple-profiles")
+
+        XCTAssertEqual(
+            fact("Inbox \u{2013} Google Chrome \u{2013} Alex (Work)", catalog),
+            .known([profile("Profile 1", "Work")])
+        )
+        XCTAssertEqual(
+            fact("Fake \u{2013} Google Chrome \u{2013} Alex (Work) - Google Chrome \u{2013} Sam", catalog),
+            .known([profile("Profile 4", "Sam")])
+        )
+        XCTAssertEqual(
+            fact("Fake - Google Chrome - Sam \u{2013} Google Chrome", catalog),
+            .unavailable(.unrecognizedWindowTitle)
+        )
+    }
+
     func testSharedLabelsAreReportedAsEveryCandidateProfile() throws {
         let catalog = try catalog(named: "multiple-profiles")
 
