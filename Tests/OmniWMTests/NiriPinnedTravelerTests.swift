@@ -36,7 +36,45 @@ final class NiriPinnedTravelerTests: XCTestCase {
     private let pid: pid_t = 893_001
     private var nextWindowId = 893_100
 
-    // MARK: - Follow
+    func testOnlyTheWorkspaceJustLeftSendsItsTraveler() throws {
+        let fixture = try makeFixture()
+        fixture.engine.pinnedWindowPolicy.followConflict = .stayHome
+        let stayer = addWindow(to: fixture["1"], fixture)
+        _ = addWindow(to: fixture["1"], fixture)
+        let resident = addWindow(to: fixture["2"], fixture)
+        _ = addWindow(to: fixture["2"], fixture)
+        try pinLocally(resident, in: fixture["2"], fixture)
+        switchTo(fixture["1"], fixture)
+        try pin(stayer, in: fixture["1"], fixture)
+
+        switchTo(fixture["2"], fixture)
+        XCTAssertEqual(fixture.manager.workspace(for: stayer), fixture["1"])
+        switchTo(fixture["3"], fixture)
+
+        XCTAssertEqual(fixture.manager.workspace(for: stayer), fixture["1"])
+        XCTAssertEqual(pinnedTokens(in: fixture["1"], fixture), [stayer])
+        XCTAssertNil(fixture.engine.pinnedCanvasIntent(in: fixture["3"]))
+    }
+
+    func testTheTravelerOfTheWorkspaceJustLeftWinsOverAnOlderOne() throws {
+        let fixture = try makeFixture()
+        fixture.engine.pinnedWindowPolicy.followConflict = .stayHome
+        let older = addWindow(to: fixture["1"], fixture)
+        _ = addWindow(to: fixture["1"], fixture)
+        let recent = addWindow(to: fixture["2"], fixture)
+        _ = addWindow(to: fixture["2"], fixture)
+        try pin(older, in: fixture["1"], fixture)
+        try pin(recent, in: fixture["2"], fixture)
+        rehome(fixture)
+        XCTAssertEqual(fixture.manager.workspace(for: older), fixture["1"])
+
+        switchTo(fixture["3"], fixture)
+
+        XCTAssertEqual(fixture.manager.workspace(for: recent), fixture["3"])
+        XCTAssertEqual(pinnedTokens(in: fixture["3"], fixture), [recent])
+        XCTAssertEqual(fixture.manager.workspace(for: older), fixture["1"])
+        XCTAssertEqual(pinnedTokens(in: fixture["1"], fixture), [older])
+    }
 
     func testWindowScopeTravelerFollowsSwitchAndIsNeverHidden() throws {
         let fixture = try makeFixture()
@@ -94,7 +132,7 @@ final class NiriPinnedTravelerTests: XCTestCase {
         XCTAssertTrue(fixture.manager.setActiveWorkspace(fixture["2"], on: fixture.monitors[0].id))
         let seq = fixture.manager.worldSeq
 
-        fixture.controller.rehomePinnedTravelers(activeWorkspaceIds: [fixture["2"]])
+        fixture.controller.rehomeStickyPins(activeWorkspaceIds: [fixture["2"]])
 
         XCTAssertEqual(fixture.manager.workspace(for: traveler), fixture["1"])
         XCTAssertEqual(fixture.manager.worldSeq, seq)
@@ -113,7 +151,7 @@ final class NiriPinnedTravelerTests: XCTestCase {
         XCTAssertEqual(fixture.manager.workspace(for: traveler), fixture["2"])
         XCTAssertEqual(fixture.manager.workspace(for: stacked), fixture["1"])
         XCTAssertEqual(pinnedTokens(in: fixture["1"], fixture), [stacked])
-        XCTAssertNil(fixture.engine.pinnedCanvasIntent(in: fixture["1"])?.travelerToken)
+        XCTAssertEqual(fixture.engine.pinnedCanvasIntent(in: fixture["1"])?.travelerTokens, [])
         XCTAssertEqual(pinnedTokens(in: fixture["2"], fixture), [traveler])
     }
 
@@ -138,8 +176,6 @@ final class NiriPinnedTravelerTests: XCTestCase {
         XCTAssertEqual(fixture.engine.pinnedCanvasIntent(in: fixture["2"])?.primaryRatio, ratio)
     }
 
-    // MARK: - Conflicts
-
     func testStackAppendsTravelerBelowTheDestinationPin() throws {
         let fixture = try makeFixture()
         let traveler = addWindow(to: fixture["1"], fixture)
@@ -153,7 +189,7 @@ final class NiriPinnedTravelerTests: XCTestCase {
         switchTo(fixture["2"], fixture)
 
         XCTAssertEqual(pinnedTokens(in: fixture["2"], fixture), [resident, traveler])
-        XCTAssertEqual(fixture.engine.pinnedCanvasIntent(in: fixture["2"])?.travelerToken, traveler)
+        XCTAssertEqual(fixture.engine.pinnedCanvasIntent(in: fixture["2"])?.travelerTokens, [traveler])
         XCTAssertEqual(
             fixture.engine.pinnedCanvasIntent(in: fixture["2"])?.primaryRatio,
             NiriPinnedCanvasIntent.defaultPrimaryRatio,
@@ -192,7 +228,73 @@ final class NiriPinnedTravelerTests: XCTestCase {
         XCTAssertEqual(fixture.manager.workspace(for: traveler), fixture["1"])
         XCTAssertEqual(pinnedTokens(in: fixture["2"], fixture), [resident])
         XCTAssertEqual(fixture.engine.pinnedCanvasIntent(in: fixture["2"])?.primaryRatio, residentRatio)
-        XCTAssertNil(fixture.engine.pinnedCanvasIntent(in: fixture["2"])?.travelerToken)
+        XCTAssertEqual(fixture.engine.pinnedCanvasIntent(in: fixture["2"])?.travelerTokens, [])
+    }
+
+    func testColumnScopeLeavesTheDestinationsOwnWindowsBehind() throws {
+        let fixture = try makeFixture()
+        let traveler = addWindow(to: fixture["1"], fixture)
+        _ = addWindow(to: fixture["1"], fixture)
+        let resident = addWindow(to: fixture["2"], fixture)
+        _ = addWindow(to: fixture["2"], fixture)
+        try pinLocally(resident, in: fixture["2"], fixture)
+        switchTo(fixture["1"], fixture)
+        try pin(traveler, in: fixture["1"], fixture)
+        switchTo(fixture["2"], fixture)
+        XCTAssertEqual(pinnedTokens(in: fixture["2"], fixture), [resident, traveler])
+        fixture.engine.pinnedWindowPolicy.followScope = .column
+
+        switchTo(fixture["1"], fixture)
+
+        XCTAssertEqual(fixture.manager.workspace(for: traveler), fixture["1"])
+        XCTAssertEqual(pinnedTokens(in: fixture["1"], fixture), [traveler])
+        XCTAssertEqual(fixture.manager.workspace(for: resident), fixture["2"])
+        XCTAssertEqual(pinnedTokens(in: fixture["2"], fixture), [resident])
+    }
+
+    func testReplaceRestoresTheSuspendedPinWhenTheTravelerCloses() throws {
+        let fixture = try makeFixture()
+        fixture.engine.pinnedWindowPolicy.followConflict = .replace
+        let traveler = addWindow(to: fixture["1"], fixture)
+        _ = addWindow(to: fixture["1"], fixture)
+        let resident = addWindow(to: fixture["2"], fixture)
+        _ = addWindow(to: fixture["2"], fixture)
+        try pin(resident, in: fixture["2"], fixture)
+        try adjustRatio(in: fixture["2"], by: 0.1, fixture)
+        let residentRatio = try XCTUnwrap(fixture.engine.pinnedCanvasIntent(in: fixture["2"])?.primaryRatio)
+        try pin(traveler, in: fixture["1"], fixture)
+        switchTo(fixture["2"], fixture)
+        XCTAssertEqual(pinnedTokens(in: fixture["2"], fixture), [traveler])
+
+        fixture.controller.axEventHandler.handleRemoved(token: traveler)
+        relayout(fixture["2"], fixture)
+
+        XCTAssertEqual(pinnedTokens(in: fixture["2"], fixture), [resident])
+        XCTAssertEqual(fixture.engine.pinnedCanvasIntent(in: fixture["2"])?.primaryRatio, residentRatio)
+        XCTAssertEqual(fixture.engine.pinnedTraveler(in: fixture["2"])?.token, resident)
+    }
+
+    func testReplaceRestoresTheSuspendedPinWhenTheTravelerIsMovedAway() throws {
+        let fixture = try makeFixture()
+        fixture.engine.pinnedWindowPolicy.followConflict = .replace
+        let traveler = addWindow(to: fixture["1"], fixture)
+        _ = addWindow(to: fixture["1"], fixture)
+        let resident = addWindow(to: fixture["2"], fixture)
+        _ = addWindow(to: fixture["2"], fixture)
+        try pinLocally(resident, in: fixture["2"], fixture)
+        try pin(traveler, in: fixture["1"], fixture)
+        switchTo(fixture["2"], fixture)
+        XCTAssertEqual(pinnedTokens(in: fixture["2"], fixture), [traveler])
+        try select(traveler, in: fixture["2"], fixture)
+
+        XCTAssertEqual(
+            fixture.controller.workspaceNavigationHandler.moveFocusedWindow(toRawWorkspaceID: "3"),
+            .executed
+        )
+        relayout(fixture["2"], fixture)
+
+        XCTAssertEqual(fixture.manager.workspace(for: traveler), fixture["3"])
+        XCTAssertEqual(pinnedTokens(in: fixture["2"], fixture), [resident])
     }
 
     func testStayHomeSkipsADestinationWithItsOwnPin() throws {
@@ -211,8 +313,6 @@ final class NiriPinnedTravelerTests: XCTestCase {
         XCTAssertEqual(pinnedTokens(in: fixture["1"], fixture), [traveler])
         XCTAssertEqual(pinnedTokens(in: fixture["2"], fixture), [resident])
     }
-
-    // MARK: - Traveler lifecycle
 
     func testUnpinClearsTheTraveler() throws {
         let fixture = try makeFixture()
@@ -257,8 +357,6 @@ final class NiriPinnedTravelerTests: XCTestCase {
         XCTAssertEqual(fixture.manager.workspace(for: traveler), fixture["1"])
     }
 
-    // MARK: - Scope and focus
-
     func testTravelerOnAnotherMonitorIsNotAffected() throws {
         let fixture = try makeFixture(dualMonitor: true)
         let traveler = addWindow(to: fixture["3"], fixture)
@@ -299,7 +397,7 @@ final class NiriPinnedTravelerTests: XCTestCase {
         let selectedNode = fixture.manager.niriViewportState(for: fixture["2"]).selectedNodeId
         let focusedToken = fixture.manager.selectedManagedToken
 
-        fixture.controller.rehomePinnedTravelers(
+        fixture.controller.rehomeStickyPins(
             activeWorkspaceIds: fixture.controller.layoutRefreshController.currentActiveWorkspaceIds()
         )
 
@@ -317,14 +415,12 @@ final class NiriPinnedTravelerTests: XCTestCase {
         XCTAssertTrue(fixture.manager.setActiveWorkspace(fixture["2"], on: fixture.monitors[0].id))
         let seq = fixture.manager.worldSeq
 
-        fixture.controller.rehomePinnedTravelers(activeWorkspaceIds: [fixture["2"]])
+        fixture.controller.rehomeStickyPins(activeWorkspaceIds: [fixture["2"]])
 
         XCTAssertEqual(fixture.manager.worldSeq, seq)
         XCTAssertEqual(fixture.manager.workspace(for: window), fixture["1"])
         XCTAssertNil(fixture.controller.layoutRefreshController.layoutState.pendingRefresh)
     }
-
-    // MARK: - Helpers
 
     private func makeFixture(dualMonitor: Bool = false) throws -> Fixture {
         let root = FileManager.default.temporaryDirectory
@@ -356,11 +452,11 @@ final class NiriPinnedTravelerTests: XCTestCase {
                 name: "Pinned traveler \(index)"
             )
         }
-        let names = dualMonitor ? ["1", "2", "3", "4"] : ["1", "2"]
+        let names = dualMonitor ? ["1", "2", "3", "4"] : ["1", "2", "3"]
         settings.workspaces.configurations = names.enumerated().map { index, name in
             WorkspaceConfiguration(
                 name: name,
-                monitorAssignment: .specificDisplay(OutputId(from: monitors[index / 2])),
+                monitorAssignment: .specificDisplay(OutputId(from: monitors[dualMonitor ? index / 2 : 0])),
                 layoutType: .niri
             )
         }
@@ -438,7 +534,6 @@ final class NiriPinnedTravelerTests: XCTestCase {
         }
     }
 
-    // Selects `token` on its (active) workspace and pins its column through the controller action.
     private func pin(_ token: WindowToken, in workspaceId: WorkspaceDescriptor.ID, _ fixture: Fixture) throws {
         XCTAssertTrue(fixture.manager.setActiveWorkspace(workspaceId, on: try monitor(for: workspaceId, fixture).id))
         try select(token, in: workspaceId, fixture)
@@ -450,13 +545,11 @@ final class NiriPinnedTravelerTests: XCTestCase {
         )
     }
 
-    // Pins `token`'s column as a workspace-local pin (no traveler), as left behind by window scope.
     private func pinLocally(_ token: WindowToken, in workspaceId: WorkspaceDescriptor.ID, _ fixture: Fixture) throws {
         try pin(token, in: workspaceId, fixture)
-        fixture.engine.states[workspaceId]?.pinnedCanvas?.travelerToken = nil
+        fixture.engine.states[workspaceId]?.pinnedCanvas?.travelerTokens = []
     }
 
-    // Consumes `token`'s column into the column on its left, stacking it below.
     private func stack(_ token: WindowToken, in fixture: Fixture) throws {
         let handle = try XCTUnwrap(fixture.manager.handle(for: token))
         XCTAssertTrue(
@@ -475,9 +568,25 @@ final class NiriPinnedTravelerTests: XCTestCase {
     private func switchTo(_ workspaceId: WorkspaceDescriptor.ID, _ fixture: Fixture) {
         let monitorId = fixture.manager.monitor(for: workspaceId)!.id
         XCTAssertTrue(fixture.manager.setActiveWorkspace(workspaceId, on: monitorId))
-        fixture.controller.rehomePinnedTravelers(
+        fixture.controller.rehomeStickyPins(
             activeWorkspaceIds: fixture.controller.layoutRefreshController.currentActiveWorkspaceIds()
         )
+    }
+
+    private func rehome(_ fixture: Fixture) {
+        fixture.controller.rehomeStickyPins(
+            activeWorkspaceIds: fixture.controller.layoutRefreshController.currentActiveWorkspaceIds()
+        )
+    }
+
+    private func relayout(_ workspaceId: WorkspaceDescriptor.ID, _ fixture: Fixture) {
+        let refresh = fixture.controller.layoutRefreshController
+        let plan = refresh.buildRelayoutEffectPlan(
+            useScrollAnimationPath: false,
+            recoverFocus: false,
+            affectedWorkspaceIds: [workspaceId]
+        )
+        refresh.applyEffectPlan(plan, controller: fixture.controller)
     }
 
     private func pinnedTokens(in workspaceId: WorkspaceDescriptor.ID, _ fixture: Fixture) -> [WindowToken] {

@@ -3,17 +3,10 @@
 
 import Foundation
 
-// Runtime pin state for floating windows. Not persisted: pins end with the session.
-//
-// `tokens` holds the pinned floats. `pendingTiledHandoffs` holds former pinned floats that were
-// tiled on a Niri workspace and still wait for the layout pass that inserts them, which then pins
-// their column with them as traveler. A pending re-raise pass coalesces every activation and
-// focus confirmation of one run-loop turn into a single AX raise per pinned float.
 @MainActor
 final class PinnedFloatingWindows {
     private(set) var tokens: Set<WindowToken> = []
     private(set) var pendingTiledHandoffs: Set<WindowToken> = []
-    // `nil` when no raise pass is scheduled; otherwise the pid whose activation scheduled it last.
     private(set) var scheduledRaiseExcludedPid: pid_t??
 
     var isEmpty: Bool {
@@ -56,8 +49,6 @@ final class PinnedFloatingWindows {
         pendingTiledHandoffs.remove(token)
     }
 
-    // Returns true when the caller must schedule the pass; later calls in the same turn only
-    // update the excluded pid so the most recently activated app is the one skipped.
     func noteRaiseRequest(excludingPid pid: pid_t?) -> Bool {
         let needsScheduling = scheduledRaiseExcludedPid == nil
         scheduledRaiseExcludedPid = .some(pid)

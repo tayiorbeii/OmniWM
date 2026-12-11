@@ -14,7 +14,6 @@ extension WMController {
         if !accordionFocusRaiseOrder(for: entry).isEmpty { return true }
         if origin == .focusFollowsMouse, !settings.focus.raiseOnMouseFocus { return false }
         guard entry.mode == .tiling, let windowId = UInt32(exactly: entry.windowId) else { return true }
-        if pinnedFloatOverlapsTile(entry) { return false }
         var candidates: Set<UInt32> = []
         for workspaceId in workspaceManager.visibleWorkspaceIds() {
             workspaceManager.windowQueries.forEachWindow(in: workspaceId, mode: .floating) { floatingEntry in

@@ -3,38 +3,27 @@
 
 import CoreGraphics
 
-// A pinned column's traveler follows workspace switches on its monitor. The traveler is stored on
-// the pin intent and validated lazily: a token whose window has left the pinned column (expelled,
-// moved to another workspace or monitor by a user command, or closed) is dropped, so explicit user
-// moves never drag the pin along. Nothing here runs unless `hasPinnedCanvases` is true.
 extension NiriLayoutEngine {
-    // Workspaces whose pin intent names a traveler, without validating it.
-    func pinnedTravelerWorkspaceIds() -> [WorkspaceDescriptor.ID] {
-        guard hasPinnedCanvases else { return [] }
-        return states.compactMap { $0.value.pinnedCanvas?.travelerToken == nil ? nil : $0.key }
-    }
-
-    // The validated traveler of the workspace's pinned column, dropping a stale token.
-    func pinnedTraveler(in workspaceId: WorkspaceDescriptor.ID) -> NiriWindow? {
-        guard let intent = pinnedCanvasIntent(in: workspaceId),
-              let token = intent.travelerToken,
+    func pinnedTravelers(in workspaceId: WorkspaceDescriptor.ID) -> [NiriWindow] {
+        guard let intent = pinnedCanvasIntent(in: workspaceId), !intent.travelerTokens.isEmpty,
               let workspace = states[workspaceId]
-        else { return nil }
-        if let window = workspace.nodesByToken[token],
-           let column = column(of: window),
-           column.id == intent.primaryColumnId,
-           workspace.root.columns.first === column
-        {
+        else { return [] }
+        let travelers = intent.travelerTokens.compactMap { token -> NiriWindow? in
+            guard let window = workspace.nodesByToken[token],
+                  column(of: window)?.id == intent.primaryColumnId
+            else { return nil }
             return window
         }
-        workspace.pinnedCanvas?.travelerToken = nil
-        return nil
+        if travelers.count != intent.travelerTokens.count {
+            workspace.pinnedCanvas?.travelerTokens = travelers.map(\.token)
+        }
+        return travelers
     }
 
-    // Moves the traveler of `sourceWorkspaceId`'s pinned column into `target`'s pinned lane,
-    // honouring `pinnedWindowPolicy.followScope` and `.followConflict`. The target's selection is
-    // left exactly as it was so the move never steals focus. Returns the moved tokens, or nil when
-    // nothing moved (no valid traveler, or `stayHome` against an existing pin).
+    func pinnedTraveler(in workspaceId: WorkspaceDescriptor.ID) -> NiriWindow? {
+        pinnedTravelers(in: workspaceId).first
+    }
+
     func rehomePinnedTraveler(
         from sourceWorkspaceId: WorkspaceDescriptor.ID,
         to target: NiriInteractionContext,
@@ -42,82 +31,135 @@ extension NiriLayoutEngine {
         targetState: inout ViewportState
     ) -> [WindowToken]? {
         assertSanctionedMutation()
+        let travelers = pinnedTravelers(in: sourceWorkspaceId)
         guard sourceWorkspaceId != target.workspaceId,
-              let traveler = pinnedTraveler(in: sourceWorkspaceId),
+              let primary = travelers.first,
               let sourceWorkspace = states[sourceWorkspaceId],
               let sourceIntent = sourceWorkspace.pinnedCanvas,
-              let sourceColumn = column(of: traveler)
+              let sourceColumn = column(of: primary)
         else { return nil }
-        let scope = pinnedWindowPolicy.followScope
         let targetIntent = pinnedCanvasIntent(in: target.workspaceId)
         if targetIntent != nil, pinnedWindowPolicy.followConflict == .stayHome { return nil }
 
+        let group = travelerGroup(travelers, column: sourceColumn, intent: sourceIntent, in: sourceWorkspace)
         var sizing: NiriContainerSizingState?
-        switch scope {
-        case .column:
+        if group.movesColumn {
             guard detachColumnForTransfer(sourceColumn, from: sourceWorkspaceId, sourceState: &sourceState) != nil
             else { return nil }
-        case .window:
-            guard let detached = detachWindowForTransfer(traveler, from: sourceWorkspaceId, sourceState: &sourceState)
-            else { return nil }
-            sizing = detached
+        } else {
+            for window in group.windows {
+                let detached = detachWindowForTransfer(window, from: sourceWorkspaceId, sourceState: &sourceState)
+                sizing = sizing ?? detached
+            }
         }
-        let moved = scope == .column ? sourceColumn.windowNodes : [traveler]
-        if scope == .column || sourceColumn.windowNodes.isEmpty {
+        let movedTokens = group.windows.map(\.token)
+        if group.movesColumn || sourceColumn.windowNodes.isEmpty {
             clearPinnedCanvas(sourceWorkspace)
         } else {
-            // Windows stacked below the traveler stay home as an ordinary local pin.
-            sourceWorkspace.pinnedCanvas?.travelerToken = nil
+            sourceWorkspace.pinnedCanvas?.travelerTokens.removeAll { movedTokens.contains($0) }
         }
-        restoreSuspendedPin(in: sourceWorkspaceId, state: &sourceState)
+        restoreSuspendedPinnedCanvas(in: sourceWorkspaceId, state: &sourceState)
 
         let landing = PinnedTravelerLanding(
-            target: target, targetIntent: targetIntent, traveler: traveler, ratio: sourceIntent.primaryRatio
+            target: target,
+            targetIntent: targetIntent,
+            windows: group.windows,
+            ratio: sourceIntent.primaryRatio
         )
         let selection = targetState.selectedNodeId
-        if !stackTravelers(moved, landing: landing, state: &targetState) {
-            let column = scope == .column ? sourceColumn : nil
-            openTravelerLane(column, sizing: sizing, landing: landing, state: &targetState)
+        if !stackTravelers(landing: landing, state: &targetState) {
+            openTravelerLane(
+                group.movesColumn ? sourceColumn : nil,
+                sizing: sizing,
+                landing: landing,
+                state: &targetState
+            )
         }
         targetState.selectedNodeId = selection
         hasPinnedCanvases = states.values.contains { $0.pinnedCanvas != nil }
-        return moved.map(\.token)
+        return movedTokens
+    }
+
+    func restoreSuspendedPinnedCanvas(in workspaceId: WorkspaceDescriptor.ID, state: inout ViewportState) {
+        guard let workspace = states[workspaceId], let pending = workspace.suspendedPinnedCanvas,
+              !isPinnedCanvasInteractionActive(in: workspaceId, pinnedColumnId: pending.primaryColumnId),
+              pinnedTravelers(in: workspaceId).isEmpty,
+              let suspended = workspace.suspendedPinnedCanvas
+        else { return }
+        workspace.suspendedPinnedCanvas = nil
+        let root = workspace.root
+        guard let index = root.columns.firstIndex(where: { $0.id == suspended.primaryColumnId }),
+              !root.columns[index].windowNodes.isEmpty
+        else { return }
+        if index != 0 {
+            if interactiveResize?.workspaceId == workspaceId { clearInteractiveResize() }
+            root.insertChild(root.columns[index], at: 0)
+            if state.activeColumnIndex < index {
+                state.activeColumnIndex += 1
+            } else if state.activeColumnIndex == index {
+                state.activeColumnIndex = 0
+            }
+        }
+        workspace.pinnedCanvas = suspended
+        hasPinnedCanvases = true
+    }
+
+    private struct PinnedTravelerGroup {
+        let windows: [NiriWindow]
+        let movesColumn: Bool
+    }
+
+    private func travelerGroup(
+        _ travelers: [NiriWindow],
+        column: NiriContainer,
+        intent: NiriPinnedCanvasIntent,
+        in workspace: NiriWorkspaceState
+    ) -> PinnedTravelerGroup {
+        let primary = travelers[0]
+        switch pinnedWindowPolicy.followScope {
+        case .window:
+            return PinnedTravelerGroup(windows: [primary], movesColumn: false)
+        case .column:
+            let members = column.windowNodes
+            let hosted = workspace.suspendedPinnedCanvas?.primaryColumnId == intent.primaryColumnId
+            guard hosted, travelers.count < members.count else {
+                return PinnedTravelerGroup(windows: [primary] + members.filter { $0 !== primary }, movesColumn: true)
+            }
+            return PinnedTravelerGroup(windows: travelers, movesColumn: false)
+        }
     }
 
     private struct PinnedTravelerLanding {
         let target: NiriInteractionContext
         let targetIntent: NiriPinnedCanvasIntent?
-        let traveler: NiriWindow
+        let windows: [NiriWindow]
         let ratio: CGFloat
 
         var workspaceId: WorkspaceDescriptor.ID {
             target.workspaceId
         }
+
+        var primary: NiriWindow {
+            windows[0]
+        }
     }
 
-    // `stack`: append the moved windows below the target's pinned column, which keeps its pin and
-    // takes over the traveler so only the traveler leaves again.
-    private func stackTravelers(
-        _ windows: [NiriWindow],
-        landing: PinnedTravelerLanding,
-        state: inout ViewportState
-    ) -> Bool {
+    private func stackTravelers(landing: PinnedTravelerLanding, state: inout ViewportState) -> Bool {
         let workspaceId = landing.workspaceId
         guard let targetIntent = landing.targetIntent, pinnedWindowPolicy.followConflict == .stack,
               let pinned = root(for: workspaceId)?.columns.first(where: { $0.id == targetIntent.primaryColumnId }),
               var anchor = pinned.windowNodes.last
         else { return false }
-        for window in windows {
+        for window in landing.windows {
             window.detach()
             attachTransferredWindow(window, stackedWith: anchor, after: true, in: workspaceId, state: &state)
             anchor = window
         }
+        suspendTargetPin(targetIntent, in: workspaceId)
         setTravelerPin(on: workspaceId, columnId: targetIntent.primaryColumnId, landing: landing)
         return true
     }
 
-    // No pin, or `replace`: the moved column (or a new column holding the traveler) becomes the
-    // target's lane at durable index 0. Under `replace` the target's own pin is suspended.
     private func openTravelerLane(
         _ movedColumn: NiriContainer?,
         sizing: NiriContainerSizingState?,
@@ -137,19 +179,14 @@ extension NiriLayoutEngine {
             for window in windows { workspace.index(window) }
         } else {
             attachTransferredColumn(
-                NiriTransferredColumn(windows: [landing.traveler], activeIndex: 0, sizing: sizing),
+                NiriTransferredColumn(windows: landing.windows, activeIndex: 0, sizing: sizing),
                 atDurableColumnIndex: 0,
                 in: workspaceId,
                 state: &state
             )
         }
-        guard let column = column(of: landing.traveler) else { return }
-        if let targetIntent = landing.targetIntent, workspace.suspendedPinnedColumn == nil {
-            workspace.suspendedPinnedColumn = NiriSuspendedPinnedColumn(
-                columnId: targetIntent.primaryColumnId,
-                primaryRatio: targetIntent.primaryRatio
-            )
-        }
+        guard let column = column(of: landing.primary) else { return }
+        if let targetIntent = landing.targetIntent { suspendTargetPin(targetIntent, in: workspaceId) }
         if shiftsColumns { state.activeColumnIndex += 1 }
         setTravelerPin(on: workspaceId, columnId: column.id, landing: landing)
         state.selectedNodeId = selection
@@ -167,6 +204,13 @@ extension NiriLayoutEngine {
         )
     }
 
+    private func suspendTargetPin(_ intent: NiriPinnedCanvasIntent, in workspaceId: WorkspaceDescriptor.ID) {
+        let workspace = ensureState(for: workspaceId)
+        if workspace.suspendedPinnedCanvas == nil {
+            workspace.suspendedPinnedCanvas = intent
+        }
+    }
+
     private func setTravelerPin(
         on workspaceId: WorkspaceDescriptor.ID,
         columnId: NodeId,
@@ -175,31 +219,7 @@ extension NiriLayoutEngine {
         ensureState(for: workspaceId).pinnedCanvas = NiriPinnedCanvasIntent(
             primaryColumnId: columnId,
             primaryRatio: landing.ratio.clamped(to: NiriPinnedCanvasIntent.primaryRatioRange),
-            travelerToken: landing.traveler.token
-        )
-        hasPinnedCanvases = true
-    }
-
-    // Re-pins the column a traveler displaced under `replace`, if it still holds windows.
-    private func restoreSuspendedPin(in workspaceId: WorkspaceDescriptor.ID, state: inout ViewportState) {
-        guard let workspace = states[workspaceId], let suspended = workspace.suspendedPinnedColumn else { return }
-        workspace.suspendedPinnedColumn = nil
-        let root = workspace.root
-        guard let index = root.columns.firstIndex(where: { $0.id == suspended.columnId }),
-              !root.columns[index].windowNodes.isEmpty
-        else { return }
-        let column = root.columns[index]
-        if index != 0 {
-            root.insertChild(column, at: 0)
-            if state.activeColumnIndex < index {
-                state.activeColumnIndex += 1
-            } else if state.activeColumnIndex == index {
-                state.activeColumnIndex = 0
-            }
-        }
-        workspace.pinnedCanvas = NiriPinnedCanvasIntent(
-            primaryColumnId: column.id,
-            primaryRatio: suspended.primaryRatio
+            travelerTokens: landing.windows.map(\.token)
         )
         hasPinnedCanvases = true
     }

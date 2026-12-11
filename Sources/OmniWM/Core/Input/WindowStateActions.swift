@@ -32,7 +32,7 @@ extension IPCWindowStateCommand {
             keywords = ["close", "quit", "window"]
             category = .focus
         case .togglePinned:
-            id = "togglePinnedWindow"
+            id = "toggleFocusedWindowPinned"
             binding = .unassigned
             keywords = ["pin", "pinned", "sticky", "follow"]
             category = .layout

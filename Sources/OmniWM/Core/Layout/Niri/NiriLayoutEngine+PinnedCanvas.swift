@@ -13,13 +13,21 @@ extension NiriLayoutEngine {
         }
         guard workspace.root.columns.first?.id == intent.primaryColumnId else {
             clearPinnedCanvas(workspace)
-            return nil
+            return workspace.pinnedCanvas
         }
         return intent
     }
 
     func clearPinnedCanvas(_ workspace: NiriWorkspaceState) {
         workspace.pinnedCanvas = nil
+        if let suspended = workspace.suspendedPinnedCanvas,
+           let first = workspace.root.columns.first,
+           first.id == suspended.primaryColumnId,
+           !first.windowNodes.isEmpty
+        {
+            workspace.pinnedCanvas = suspended
+            workspace.suspendedPinnedCanvas = nil
+        }
         hasPinnedCanvases = states.values.contains { $0.pinnedCanvas != nil }
     }
 
@@ -32,7 +40,7 @@ extension NiriLayoutEngine {
         return root(for: workspaceId)?.columns.first
     }
 
-    private func isPinnedCanvasInteractionActive(
+    func isPinnedCanvasInteractionActive(
         in workspaceId: WorkspaceDescriptor.ID,
         pinnedColumnId: NodeId
     ) -> Bool {
@@ -405,9 +413,9 @@ extension NiriLayoutEngine {
         workspace.pinnedCanvas = NiriPinnedCanvasIntent(
             primaryColumnId: column.id,
             primaryRatio: workspace.pinnedCanvas?.primaryRatio ?? NiriPinnedCanvasIntent.defaultPrimaryRatio,
-            travelerToken: travelerToken
+            travelerTokens: travelerToken.map { [$0] } ?? []
         )
-        workspace.suspendedPinnedColumn = nil
+        workspace.suspendedPinnedCanvas = nil
         hasPinnedCanvases = true
         if currentIndex != 0 {
             if interactiveResize?.workspaceId == workspaceId { clearInteractiveResize() }
@@ -442,8 +450,8 @@ extension NiriLayoutEngine {
         if let lanes = pinnedCanvasLanes(for: context) {
             normalizePinnedCanvasAnchor(&state, lanes: lanes, gap: context.gaps)
         }
+        workspace.suspendedPinnedCanvas = nil
         clearPinnedCanvas(workspace)
-        workspace.suspendedPinnedColumn = nil
         if wasPinned, let selected = state.selectedNodeId.flatMap({ findNode(by: $0, in: context.workspaceId) }) {
             ensureSelectionVisible(node: selected, context: context, state: &state)
         }

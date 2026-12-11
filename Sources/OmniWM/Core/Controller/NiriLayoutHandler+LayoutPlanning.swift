@@ -213,7 +213,7 @@ extension NiriLayoutHandler {
             snapshot: snapshot,
             viewOriginBeforeInsertion: viewOriginBeforeInsertion
         )
-        applyPinnedFloatHandoffs(pass: pass, state: &state)
+        reconcilePinnedWindows(pass: pass, state: &state)
 
         let selection = resolveSelection(
             pass: pass,

@@ -11,7 +11,7 @@ extension WMController {
         switch command {
         case .toggleFloating: toggleFocusedWindowFloating()
         case .close: closeFocusedWindow()
-        case .togglePinned: togglePinnedWindow()
+        case .togglePinned: toggleFocusedWindowPinned()
         }
     }
 

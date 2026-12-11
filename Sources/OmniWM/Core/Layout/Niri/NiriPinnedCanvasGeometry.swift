@@ -10,9 +10,7 @@ struct NiriPinnedCanvasIntent: Equatable {
 
     var primaryColumnId: NodeId
     var primaryRatio: CGFloat = defaultPrimaryRatio
-    // The window that follows workspace switches on this monitor. Validated lazily by
-    // `NiriLayoutEngine.pinnedTraveler(in:)`; nil means the pin stays local to its workspace.
-    var travelerToken: WindowToken?
+    var travelerTokens: [WindowToken] = []
 
     mutating func adjustPrimaryRatio(by delta: CGFloat) -> Bool {
         let adjusted = ((primaryRatio + delta) * 100).rounded() / 100
@@ -21,13 +19,6 @@ struct NiriPinnedCanvasIntent: Equatable {
         primaryRatio = clamped
         return true
     }
-}
-
-// A workspace's own pinned column, set aside while a traveler occupies its lane under the
-// `replace` conflict policy. Re-pinned with its ratio when the traveler leaves.
-struct NiriSuspendedPinnedColumn: Equatable {
-    var columnId: NodeId
-    var primaryRatio: CGFloat
 }
 
 struct NiriPinnedCanvasGeometry: Equatable {

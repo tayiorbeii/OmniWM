@@ -216,8 +216,7 @@ extension LayoutRefreshController {
             activeWorkspaceIds = resolvedActiveWorkspaceIds
             controller.withRuntimeFrameJobCancellationSuppressed {
                 controller.scratchpadStacking.rehomeRevealedScratchpad(activeWorkspaceIds: resolvedActiveWorkspaceIds)
-                controller.rehomePinnedTravelers(activeWorkspaceIds: resolvedActiveWorkspaceIds)
-                controller.rehomePinnedFloats(activeWorkspaceIds: resolvedActiveWorkspaceIds)
+                controller.rehomeStickyPins(activeWorkspaceIds: resolvedActiveWorkspaceIds)
                 restoreWorkspaceInactiveFloatingWindows(activeWorkspaceIds: resolvedActiveWorkspaceIds)
                 hideInactiveWorkspaces(activeWorkspaceIds: resolvedActiveWorkspaceIds)
             }

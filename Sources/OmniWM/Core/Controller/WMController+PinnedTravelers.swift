@@ -3,35 +3,59 @@
 
 import Foundation
 
+struct StickyPinDeparture {
+    let sourceWorkspaceId: WorkspaceDescriptor.ID
+    let targetWorkspaceId: WorkspaceDescriptor.ID
+    let monitor: Monitor
+}
+
 extension WMController {
-    // Moves each pinned column's traveler from an inactive workspace into the active workspace on
-    // the same monitor, so a pinned window follows workspace switches.
-    //
-    // Called from effect application before inactive workspaces are hidden, so a traveler is never
-    // parked. It runs synchronously there, like the scratchpad rehome: every mutation goes through
-    // `withBatchedWorkspaceMove` (a nested-safe WorldStore commit), the frame-job cancellation that a
-    // workspace invalidation would trigger is suppressed by the caller, and the hide pass that
-    // follows snapshots membership after the move. Deferring would hide the traveler first and
-    // then pop it back. The destination's selection and remembered focus are left untouched, so
-    // the focus the workspace switch resolved still wins.
-    func rehomePinnedTravelers(activeWorkspaceIds: Set<WorkspaceDescriptor.ID>) {
-        guard let engine = niriEngine, engine.hasPinnedCanvases, engine.pinnedWindowPolicy.followsWorkspaces
-        else { return }
-        let sources = engine.pinnedTravelerWorkspaceIds().filter { !activeWorkspaceIds.contains($0) }
-        guard !sources.isEmpty else { return }
+    func rehomeStickyPins(activeWorkspaceIds: Set<WorkspaceDescriptor.ID>) {
+        let travelersFollow = niriEngine
+            .map { $0.hasPinnedCanvases && $0.pinnedWindowPolicy.followsWorkspaces } ?? false
+        let floatsFollow = !pinnedFloats.isEmpty && settings.workspaces.floatingPinnedFollowsWorkspaces
+        guard travelersFollow || floatsFollow else {
+            if !lastActiveWorkspaceByMonitor.isEmpty { lastActiveWorkspaceByMonitor.removeAll() }
+            return
+        }
+        let departures = stickyPinDepartures(activeWorkspaceIds: activeWorkspaceIds)
+        guard !departures.isEmpty else { return }
+        if travelersFollow { rehomePinnedTravelers(departures) }
+        if floatsFollow { rehomePinnedFloats(departures) }
+    }
+
+    private func stickyPinDepartures(activeWorkspaceIds: Set<WorkspaceDescriptor.ID>) -> [StickyPinDeparture] {
+        let manager = workspaceManager
+        var departures: [StickyPinDeparture] = []
+        for monitor in manager.monitors {
+            guard let targetId = manager.activeWorkspaceOrFirst(on: monitor.id)?.id,
+                  activeWorkspaceIds.contains(targetId)
+            else { continue }
+            let sourceId = lastActiveWorkspaceByMonitor.updateValue(targetId, forKey: monitor.id)
+                ?? manager.previousVisibleWorkspaceId(on: monitor.id)
+            guard let sourceId, sourceId != targetId, manager.monitor(for: sourceId)?.id == monitor.id else { continue }
+            departures.append(StickyPinDeparture(
+                sourceWorkspaceId: sourceId,
+                targetWorkspaceId: targetId,
+                monitor: monitor
+            ))
+        }
+        return departures
+    }
+
+    private func rehomePinnedTravelers(_ departures: [StickyPinDeparture]) {
+        guard let engine = niriEngine else { return }
         let manager = workspaceManager
         var destinations: Set<WorkspaceDescriptor.ID> = []
-        for sourceId in sources.sorted(by: { $0.uuidString < $1.uuidString }) {
+        for departure in departures {
+            let sourceId = departure.sourceWorkspaceId
+            let targetId = departure.targetWorkspaceId
             guard let traveler = engine.pinnedTraveler(in: sourceId),
                   !manager.isWindowSuppressedByMacOS(traveler.token),
-                  let monitor = manager.monitor(for: sourceId),
-                  let targetId = manager.activeWorkspaceOrFirst(on: monitor.id)?.id,
-                  targetId != sourceId,
-                  activeWorkspaceIds.contains(targetId),
-                  !destinations.contains(targetId),
                   manager.activeLayoutKind(for: sourceId) == .niri,
                   manager.activeLayoutKind(for: targetId) == .niri
             else { continue }
+            let monitor = departure.monitor
             let target = NiriInteractionContext(
                 workspaceId: targetId,
                 motion: motionPolicy.snapshot(),

@@ -15,6 +15,8 @@ final class FloatingPinTests: XCTestCase {
         var raisedPids: [pid_t] = []
         var activatedPids: [pid_t] = []
         var focusedTokens: [WindowToken] = []
+        var pinnedFloatIsAbove: Bool?
+        var overlapQueries: [(UInt32, Set<UInt32>)] = []
     }
 
     @MainActor
@@ -23,6 +25,7 @@ final class FloatingPinTests: XCTestCase {
         let monitor: Monitor
         let workspace1: WorkspaceDescriptor.ID
         let workspace2: WorkspaceDescriptor.ID
+        let workspace3: WorkspaceDescriptor.ID
         let recorder: Recorder
 
         var manager: WorkspaceManager {
@@ -38,22 +41,18 @@ final class FloatingPinTests: XCTestCase {
     private let tilePid: pid_t = 894_002
     private var nextWindowId = 894_100
 
-    // MARK: - Toggle
-
     func testToggleOnAndOffForAFloatingFocus() throws {
         let fixture = try makeFixture()
         let floating = addWindow(pid: floatPid, to: fixture.workspace1, mode: .floating, fixture)
         XCTAssertTrue(fixture.manager.setManagedFocus(floating, in: fixture.workspace1))
 
-        XCTAssertEqual(fixture.controller.togglePinnedWindow(), .executed)
+        XCTAssertEqual(fixture.controller.toggleFocusedWindowPinned(), .executed)
         XCTAssertTrue(fixture.controller.pinnedFloats.contains(floating))
         XCTAssertNil(fixture.engine.pinnedCanvasIntent(in: fixture.workspace1))
 
-        XCTAssertEqual(fixture.controller.togglePinnedWindow(), .executed)
+        XCTAssertEqual(fixture.controller.toggleFocusedWindowPinned(), .executed)
         XCTAssertFalse(fixture.controller.pinnedFloats.contains(floating))
     }
-
-    // MARK: - Follow
 
     func testPinnedFloatFollowsSwitchAndIsNotHidden() throws {
         let fixture = try makeFixture()
@@ -95,7 +94,7 @@ final class FloatingPinTests: XCTestCase {
         XCTAssertTrue(fixture.manager.setActiveWorkspace(fixture.workspace2, on: fixture.monitor.id))
         let seq = fixture.manager.worldSeq
 
-        fixture.controller.rehomePinnedFloats(activeWorkspaceIds: [fixture.workspace2])
+        fixture.controller.rehomeStickyPins(activeWorkspaceIds: [fixture.workspace2])
 
         XCTAssertEqual(fixture.manager.workspace(for: pinned), fixture.workspace1)
         XCTAssertEqual(fixture.manager.worldSeq, seq)
@@ -106,12 +105,63 @@ final class FloatingPinTests: XCTestCase {
         let floating = addWindow(pid: floatPid, to: fixture.workspace1, mode: .floating, fixture)
         XCTAssertTrue(fixture.manager.setActiveWorkspace(fixture.workspace2, on: fixture.monitor.id))
 
-        fixture.controller.rehomePinnedFloats(activeWorkspaceIds: [fixture.workspace2])
+        fixture.controller.rehomeStickyPins(activeWorkspaceIds: [fixture.workspace2])
 
         XCTAssertEqual(fixture.manager.workspace(for: floating), fixture.workspace1)
     }
 
-    // MARK: - Lifecycle
+    func testPinnedFloatSentToAnInactiveWorkspaceStaysThere() throws {
+        let fixture = try makeFixture()
+        _ = addWindow(pid: tilePid, to: fixture.workspace1, fixture)
+        let pinned = addWindow(pid: floatPid, to: fixture.workspace1, mode: .floating, fixture)
+        fixture.controller.toggleFloatingPin(pinned)
+        relayout(fixture.workspace1, fixture)
+        XCTAssertTrue(fixture.manager.setManagedFocus(pinned, in: fixture.workspace1, onMonitor: fixture.monitor.id))
+
+        XCTAssertEqual(
+            fixture.controller.workspaceNavigationHandler.moveFocusedWindow(toRawWorkspaceID: "2"),
+            .executed
+        )
+        relayout(fixture.workspace1, fixture)
+
+        XCTAssertEqual(fixture.manager.workspace(for: pinned), fixture.workspace2)
+        XCTAssertTrue(fixture.controller.pinnedFloats.contains(pinned))
+
+        XCTAssertTrue(fixture.manager.setActiveWorkspace(fixture.workspace3, on: fixture.monitor.id))
+        relayout(fixture.workspace3, fixture)
+
+        XCTAssertEqual(fixture.manager.workspace(for: pinned), fixture.workspace2)
+    }
+
+    func testIdentityRebindKeepsTheFloatPin() throws {
+        let fixture = try makeFixture()
+        let pinned = addWindow(pid: floatPid, to: fixture.workspace1, mode: .floating, fixture)
+        fixture.controller.toggleFloatingPin(pinned)
+        let replacement = WindowToken(pid: floatPid, windowId: pinned.windowId + 1_000)
+
+        let rebound = fixture.controller.axEventHandler.commitManagedWindowIdentityRebind(
+            from: pinned,
+            to: replacement,
+            axRef: AXWindowRef(element: AXUIElementCreateApplication(floatPid), windowId: replacement.windowId),
+            managedReplacementMetadata: nil
+        )
+
+        XCTAssertEqual(rebound?.token, replacement)
+        XCTAssertTrue(fixture.controller.pinnedFloats.contains(replacement))
+        XCTAssertFalse(fixture.controller.pinnedFloats.contains(pinned))
+    }
+
+    func testRekeyMovesAPendingTiledHandoff() {
+        let pins = PinnedFloatingWindows()
+        let old = WindowToken(pid: floatPid, windowId: 1)
+        let new = WindowToken(pid: floatPid, windowId: 2)
+        pins.queueTiledHandoff(old)
+
+        pins.rekey(from: old, to: new)
+
+        XCTAssertEqual(pins.pendingTiledHandoffs, [new])
+        XCTAssertTrue(pins.isEmpty)
+    }
 
     func testUnfloatHandsOffToTheTiledTraveler() throws {
         let fixture = try makeFixture()
@@ -160,8 +210,6 @@ final class FloatingPinTests: XCTestCase {
         XCTAssertTrue(fixture.controller.pinnedFloats.isEmpty)
     }
 
-    // MARK: - Keep raised
-
     func testRaiseFollowsAnotherAppActivationWithoutFocusingThePin() throws {
         let fixture = try makeFixture()
         let pinned = addWindow(pid: floatPid, to: fixture.workspace1, mode: .floating, fixture)
@@ -179,6 +227,19 @@ final class FloatingPinTests: XCTestCase {
         XCTAssertFalse(fixture.recorder.activatedPids.contains(floatPid))
         XCTAssertFalse(fixture.recorder.focusedTokens.contains(pinned))
         XCTAssertNotEqual(fixture.manager.nativeManagedFocusToken, pinned)
+    }
+
+    func testNoRaiseWhileTheLockScreenIsActive() throws {
+        let fixture = try makeFixture()
+        let pinned = addWindow(pid: floatPid, to: fixture.workspace1, mode: .floating, fixture)
+        fixture.controller.toggleFloatingPin(pinned)
+        fixture.controller.isLockScreenActive = true
+        defer { fixture.controller.isLockScreenActive = false }
+
+        fixture.controller.schedulePinnedFloatRaise(excludingPid: tilePid)
+        fixture.controller.flushPinnedFloatRaise()
+
+        XCTAssertTrue(fixture.recorder.raisedPids.isEmpty)
     }
 
     func testOwnAppActivationDoesNotRaiseThePin() throws {
@@ -244,28 +305,21 @@ final class FloatingPinTests: XCTestCase {
         XCTAssertTrue(fixture.recorder.raisedPids.isEmpty)
     }
 
-    func testTileUnderAPinnedFloatIsNotRaisedOverIt() throws {
+    func testFocusingATileUnderAPinnedFloatChecksTheLiveStackingOrder() throws {
         let fixture = try makeFixture()
         let tile = addWindow(pid: tilePid, to: fixture.workspace1, fixture)
         let pinned = addWindow(pid: floatPid, to: fixture.workspace1, mode: .floating, fixture)
-        relayout(fixture.workspace1, fixture)
-        let tileFrame = try XCTUnwrap(fixture.controller.preferredKeyboardFocusFrame(for: tile))
-        fixture.manager.updateFloatingGeometry(
-            frame: CGRect(x: tileFrame.midX - 100, y: tileFrame.midY - 100, width: 200, height: 200),
-            for: pinned,
-            referenceMonitor: fixture.monitor
-        )
-        let tileEntry = try XCTUnwrap(fixture.manager.entry(for: tile))
-        XCTAssertFalse(fixture.controller.pinnedFloatOverlapsTile(tileEntry))
-
         fixture.controller.toggleFloatingPin(pinned)
-        XCTAssertTrue(fixture.controller.pinnedFloatOverlapsTile(tileEntry))
+        let tileEntry = try XCTUnwrap(fixture.manager.entry(for: tile))
 
-        fixture.controller.settings.workspaces.floatingPinnedKeepRaised = false
-        XCTAssertFalse(fixture.controller.pinnedFloatOverlapsTile(tileEntry))
+        fixture.recorder.pinnedFloatIsAbove = true
+        XCTAssertFalse(fixture.controller.shouldRaiseManagedFocus(.primaryNavigation, entry: tileEntry))
+        XCTAssertEqual(fixture.recorder.overlapQueries.last?.0, UInt32(tile.windowId))
+        XCTAssertEqual(fixture.recorder.overlapQueries.last?.1.contains(UInt32(pinned.windowId)), true)
+
+        fixture.recorder.pinnedFloatIsAbove = false
+        XCTAssertTrue(fixture.controller.shouldRaiseManagedFocus(.primaryNavigation, entry: tileEntry))
     }
-
-    // MARK: - Action dispatch
 
     func testActionDispatchPinsAFloatingFocusAsAFloat() throws {
         let fixture = try makeFixture()
@@ -273,7 +327,7 @@ final class FloatingPinTests: XCTestCase {
         let floating = addWindow(pid: floatPid, to: fixture.workspace1, mode: .floating, fixture)
         XCTAssertTrue(fixture.manager.setManagedFocus(floating, in: fixture.workspace1))
 
-        XCTAssertEqual(fixture.controller.togglePinnedWindow(), .executed)
+        XCTAssertEqual(fixture.controller.toggleFocusedWindowPinned(), .executed)
 
         XCTAssertTrue(fixture.controller.pinnedFloats.contains(floating))
         XCTAssertNil(fixture.engine.pinnedCanvasIntent(in: fixture.workspace1))
@@ -285,11 +339,11 @@ final class FloatingPinTests: XCTestCase {
         let tile = addWindow(pid: tilePid, to: fixture.workspace1, fixture)
         try select(tile, in: fixture.workspace1, fixture)
 
-        XCTAssertEqual(fixture.controller.togglePinnedWindow(), .executed)
+        XCTAssertEqual(fixture.controller.toggleFocusedWindowPinned(), .executed)
         XCTAssertEqual(fixture.engine.pinnedTraveler(in: fixture.workspace1)?.token, tile)
         XCTAssertTrue(fixture.controller.pinnedFloats.isEmpty)
 
-        XCTAssertEqual(fixture.controller.togglePinnedWindow(), .executed)
+        XCTAssertEqual(fixture.controller.toggleFocusedWindowPinned(), .executed)
         XCTAssertNil(fixture.engine.pinnedCanvasIntent(in: fixture.workspace1))
     }
 
@@ -303,15 +357,13 @@ final class FloatingPinTests: XCTestCase {
         XCTAssertTrue(fixture.controller.pinnedFloats.contains(floating))
         XCTAssertEqual(router.handle(IPCCommandRequest(.windowState(.togglePinned))), .executed)
         XCTAssertFalse(fixture.controller.pinnedFloats.contains(floating))
-        XCTAssertEqual(HotkeyBindingRegistry.command(for: "togglePinnedWindow"), .windowState(.togglePinned))
+        XCTAssertEqual(HotkeyBindingRegistry.command(for: "toggleFocusedWindowPinned"), .windowState(.togglePinned))
     }
 
     func testActionWithoutAFocusedWindowIsNotFound() throws {
         let fixture = try makeFixture()
-        XCTAssertEqual(fixture.controller.togglePinnedWindow(), .notFound)
+        XCTAssertEqual(fixture.controller.toggleFocusedWindowPinned(), .notFound)
     }
-
-    // MARK: - Helpers
 
     private func makeFixture() throws -> Fixture {
         let root = FileManager.default.temporaryDirectory
@@ -341,7 +393,7 @@ final class FloatingPinTests: XCTestCase {
             hasNotch: false,
             name: "Floating pin"
         )
-        settings.workspaces.configurations = ["1", "2"].map { name in
+        settings.workspaces.configurations = ["1", "2", "3"].map { name in
             WorkspaceConfiguration(
                 name: name,
                 monitorAssignment: .specificDisplay(OutputId(from: monitor)),
@@ -360,6 +412,10 @@ final class FloatingPinTests: XCTestCase {
                     var pid: pid_t = 0
                     AXUIElementGetPid(element, &pid)
                     recorder.raisedPids.append(pid)
+                },
+                hasOverlappingWindowsAbove: { windowId, candidates, _ in
+                    recorder.overlapQueries.append((windowId, candidates))
+                    return recorder.pinnedFloatIsAbove
                 }
             )
         )
@@ -375,6 +431,7 @@ final class FloatingPinTests: XCTestCase {
 
         let workspace1 = try XCTUnwrap(controller.workspaceManager.workspaceId(for: "1", createIfMissing: false))
         let workspace2 = try XCTUnwrap(controller.workspaceManager.workspaceId(for: "2", createIfMissing: false))
+        let workspace3 = try XCTUnwrap(controller.workspaceManager.workspaceId(for: "3", createIfMissing: false))
         XCTAssertTrue(controller.workspaceManager.setActiveWorkspace(workspace1, on: monitor.id))
         controller.layoutRefreshController.resetState()
         addTeardownBlock { @MainActor in controller.layoutRefreshController.resetState() }
@@ -383,6 +440,7 @@ final class FloatingPinTests: XCTestCase {
             monitor: monitor,
             workspace1: workspace1,
             workspace2: workspace2,
+            workspace3: workspace3,
             recorder: recorder
         )
     }
