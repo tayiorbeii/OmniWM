@@ -132,6 +132,16 @@ final class DwindleLayoutEngine {
         beside anchorToken: WindowToken,
         in workspaceId: WorkspaceDescriptor.ID
     ) -> Bool {
+        summonWindow(token, beside: anchorToken, side: .right, in: workspaceId)
+    }
+
+    @discardableResult
+    func summonWindow(
+        _ token: WindowToken,
+        beside anchorToken: WindowToken,
+        side: WindowSummonSide,
+        in workspaceId: WorkspaceDescriptor.ID
+    ) -> Bool {
         assertSanctionedMutation()
         guard token != anchorToken,
               let sourceNode = findNode(for: token, in: workspaceId),
@@ -152,7 +162,7 @@ final class DwindleLayoutEngine {
         }
 
         setSelectedNode(updatedAnchorNode, in: workspaceId)
-        setPreselection(.right, in: workspaceId)
+        setPreselection(side == .left ? .left : .right, in: workspaceId)
 
         let reinsertedLeaf = addWindow(
             token: token,

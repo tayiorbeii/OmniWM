@@ -10,6 +10,7 @@ struct WindowSwitcherItem {
     let icon: NSImage?
     var workspaceName: String
     var isMinimized: Bool
+    var profileName: String?
 }
 
 @MainActor
@@ -174,13 +175,15 @@ extension WindowSwitcherController {
                 for: entry, title: AXWindowService.titlePreferFast(windowId: UInt32(entry.windowId))
             )
             let title = presentation.title ?? ""
+            let profileName = controller.chromeWindowProfileName(for: entry, title: presentation.title)
             return WindowSwitcherItem(
                 handle: handle,
                 title: title.isEmpty ? (presentation.name ?? "Window") : title,
                 appName: presentation.name ?? "Unknown",
                 icon: presentation.icon,
                 workspaceName: controller.settings.workspaces.displayName(for: workspace.name),
-                isMinimized: entry.observedState.isMinimized
+                isMinimized: entry.observedState.isMinimized,
+                profileName: profileName
             )
         }
     }

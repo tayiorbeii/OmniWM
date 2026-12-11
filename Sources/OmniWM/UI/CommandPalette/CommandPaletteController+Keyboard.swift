@@ -19,7 +19,7 @@ extension CommandPaletteController {
             return false
         }
         if !isUnifiedSearch, handleLauncherScopeKey(event, modifiers: modifiers) { return true }
-        if let action, handlePaletteShortcut(action) { return true }
+        if let action, handlePaletteShortcut(action, event: event) { return true }
         guard modifiers.isEmpty else { return false }
         if !isUnifiedSearch, handleLauncherEditingKey(event.keyCode) { return true }
         return handleBareKey(event.keyCode)
@@ -42,7 +42,7 @@ extension CommandPaletteController {
         }
     }
 
-    private func handlePaletteShortcut(_ action: PaletteShortcut) -> Bool {
+    private func handlePaletteShortcut(_ action: PaletteShortcut, event: NSEvent) -> Bool {
         switch action {
         case .nextResult,
              .previousResult:
@@ -64,9 +64,37 @@ extension CommandPaletteController {
         case .reveal:
             selectCurrent(trigger: .reveal)
         case .alternate:
-            selectCurrent(trigger: .alternate)
+            guard let trigger = resolvedAlternateTrigger(for: event) else { return true }
+            selectCurrent(trigger: trigger)
         }
         return true
+    }
+
+    private func resolvedAlternateTrigger(for event: NSEvent) -> CommandPaletteSelectionTrigger? {
+        guard event.modifierFlags.contains(.shift), selectedItemSupportsSideAwareSummon else {
+            return .alternate
+        }
+        let shift = environment.shiftSideState(event)
+        if shift.left, shift.right {
+            actionFeedbackText = "Release Shift and press just Left Shift or Right Shift, then Enter."
+            return nil
+        }
+        if shift.left {
+            return .alternateLeft
+        }
+        return .alternate
+    }
+
+    private var selectedItemSupportsSideAwareSummon: Bool {
+        switch selectedItemID {
+        case .window?,
+             .browserTab?,
+             .application?,
+             .launcherEntry?:
+            true
+        default:
+            false
+        }
     }
 
     private func navigateMode(for action: PaletteShortcut) -> Bool {

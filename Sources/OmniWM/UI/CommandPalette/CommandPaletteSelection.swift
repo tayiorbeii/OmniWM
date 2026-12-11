@@ -159,6 +159,8 @@ extension CommandPaletteController {
         switch selectedItemID {
         case .window?:
             return resolvedWindowSelectionAction(for: trigger)
+        case let .browserTab(tabId)?:
+            return resolvedBrowserTabSelectionAction(tabId, for: trigger)
         case let .menu(id)?:
             return menuSelectionAction(id)
         case let .clipboard(id)?:
@@ -186,6 +188,9 @@ extension CommandPaletteController {
     private func resolvedWindowSelectionAction(
         for trigger: CommandPaletteSelectionTrigger
     ) -> CommandPaletteActionExecutor.Action? {
+        if case let .browserTab(tabId)? = selectedItemID {
+            return resolvedBrowserTabSelectionAction(tabId, for: trigger)
+        }
         guard let wmController,
               case let .window(token)? = selectedItemID,
               let item = selectableWindowItems.first(where: { $0.id == token }),
@@ -200,19 +205,29 @@ extension CommandPaletteController {
         case .primary,
              .reveal:
             return .navigateWindow(wmController, item.handle)
-        case .alternate:
+        case .alternate,
+             .alternateLeft:
             guard allowsWindowAlternateAction(item) else { return nil }
             if isCurrentWorkspaceEmpty, let workspaceId = focusSession.workspaceId {
                 return .moveWindowToWorkspace(wmController, item.handle, workspaceId)
             }
+            let side = trigger.summonSide ?? .right
             let summonAnchor = focusSession.summonAnchor
             if !item.markNames.isEmpty || summonAnchor == nil {
-                return .summonMarkedWindowRight(wmController, item.handle, summonAnchor)
+                return side == .left
+                    ? .summonMarkedWindowLeft(wmController, item.handle, summonAnchor)
+                    : .summonMarkedWindowRight(wmController, item.handle, summonAnchor)
             }
             guard let summonAnchor,
                   wmController.workspaceManager.entry(for: summonAnchor.token) != nil
-            else { return .summonMarkedWindowRight(wmController, item.handle, nil) }
-            return .summonWindowRight(wmController, item.handle, summonAnchor)
+            else {
+                return side == .left
+                    ? .summonMarkedWindowLeft(wmController, item.handle, nil)
+                    : .summonMarkedWindowRight(wmController, item.handle, nil)
+            }
+            return side == .left
+                ? .summonWindowLeft(wmController, item.handle, summonAnchor)
+                : .summonWindowRight(wmController, item.handle, summonAnchor)
         }
     }
 
@@ -239,7 +254,8 @@ extension CommandPaletteController {
         case .primary,
              .reveal:
             return .copyClipboard(wmController, id)
-        case .alternate:
+        case .alternate,
+             .alternateLeft:
             return .pasteClipboard(wmController, id, focusSession.clipboardPasteTarget(), false)
         }
     }
@@ -282,6 +298,21 @@ extension CommandPaletteController {
             guard !entry.path.isEmpty else { return nil }
             return .revealFile(URL(fileURLWithPath: LauncherPaths.expanded(entry.path)))
         }
+        if entry.kind == .application,
+           let side = trigger.summonSide,
+           let url = ApplicationCatalogFilter.resolvedBundleURL(LauncherPaths.expanded(entry.path)),
+           let action = summonRunningApplicationAction(
+               LauncherApplicationResult(
+                   bundleURL: url,
+                   bundleIdentifier: Bundle(url: url)?.bundleIdentifier,
+                   displayName: entry.name
+               ),
+               side: side,
+               controller: wmController
+           )
+        {
+            return action
+        }
         return .launchEntry(wmController, entry, searchText)
     }
 
@@ -290,9 +321,43 @@ extension CommandPaletteController {
         trigger: CommandPaletteSelectionTrigger
     ) -> CommandPaletteActionExecutor.Action? {
         guard let wmController else { return nil }
-        return trigger == .reveal
-            ? .revealApplication(item.bundleURL)
-            : .openApplication(wmController, item, searchText)
+        if trigger == .reveal {
+            return .revealApplication(item.bundleURL)
+        }
+        if let side = trigger.summonSide,
+           let action = summonRunningApplicationAction(item, side: side, controller: wmController)
+        {
+            return action
+        }
+        return .openApplication(wmController, item, searchText)
+    }
+
+    private func summonRunningApplicationAction(
+        _ item: LauncherApplicationResult,
+        side: WindowSummonSide,
+        controller wmController: WMController
+    ) -> CommandPaletteActionExecutor.Action? {
+        guard let pid = environment.runningApplicationForResult(item),
+              let handle = environment.mostRecentWindowForPID(wmController, pid),
+              let entry = wmController.workspaceManager.entry(for: handle.id),
+              entry.layoutReason == .standard,
+              !wmController.workspaceManager.isAppHidden(pid: pid),
+              entry.mode == .tiling
+        else {
+            return nil
+        }
+        if isCurrentWorkspaceEmpty, let workspaceId = focusSession.workspaceId {
+            return .moveWindowToWorkspace(wmController, handle, workspaceId)
+        }
+        guard let summonAnchor = focusSession.summonAnchor,
+              summonAnchor.token != handle.id,
+              wmController.workspaceManager.entry(for: summonAnchor.token) != nil
+        else {
+            return nil
+        }
+        return side == .left
+            ? .summonWindowLeft(wmController, handle, summonAnchor)
+            : .summonWindowRight(wmController, handle, summonAnchor)
     }
 
     private func fileAction(
@@ -318,6 +383,7 @@ extension CommandPaletteController {
         switch selectedMode {
         case .windows:
             return filteredWindowItems.map { CommandPaletteSelectionID.window($0.id) }
+                + filteredBrowserTabs.map { CommandPaletteSelectionID.browserTab($0.id) }
         case .menu:
             return filteredMenuItems.map { CommandPaletteSelectionID.menu($0.id) }
         case .clipboard:

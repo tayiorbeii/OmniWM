@@ -61,7 +61,8 @@ final class WindowSwitcherTile: NSView {
         setCapturePending(true)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        setAccessibilityLabel("\(item.appName), \(item.title), \(item.workspaceName)")
+        let appAccessibilityName = item.profileName.map { "\(item.appName) (\($0))" } ?? item.appName
+        setAccessibilityLabel("\(appAccessibilityName), \(item.title), \(item.workspaceName)")
         if item.isMinimized { setAccessibilityHelp("Minimized") }
         toolTip = item.title
     }
@@ -73,7 +74,7 @@ final class WindowSwitcherTile: NSView {
     func matches(_ item: WindowSwitcherItem, size: CGSize, content: WindowSwitcherPanel.Content) -> Bool {
         handle === item.handle && self.item.title == item.title && self.item.appName == item.appName
             && self.item.workspaceName == item.workspaceName && self.item.icon === item.icon
-            && self.item.isMinimized == item.isMinimized
+            && self.item.isMinimized == item.isMinimized && self.item.profileName == item.profileName
             && bounds.size == size && scope == content.scope
             && hasCaptureAccess == content.hasCaptureAccess
     }
@@ -94,7 +95,13 @@ final class WindowSwitcherTile: NSView {
         case .visibleWorkspaces,
              .allWorkspaces: layoutWorkspaceBadge(item.workspaceName, size: size)
         }
-        let title = NSTextField(labelWithString: WindowSwitcherTitle.label(appName: item.appName, title: item.title))
+        let title = NSTextField(
+            labelWithString: WindowSwitcherTitle.label(
+                appName: item.appName,
+                title: item.title,
+                profileName: item.profileName
+            )
+        )
         title.font = .systemFont(ofSize: 12, weight: .medium)
         title.textColor = .white
         let shadow = NSShadow()

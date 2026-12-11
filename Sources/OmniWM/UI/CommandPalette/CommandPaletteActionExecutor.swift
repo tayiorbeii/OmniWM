@@ -119,8 +119,11 @@ final class CommandPaletteActionExecutor {
 
     enum Action {
         case navigateWindow(WMController, WindowHandle)
+        case selectChromeTab(CommandPaletteChromeTabActionRequest)
         case summonWindowRight(WMController, WindowHandle, CommandPaletteSummonAnchor)
+        case summonWindowLeft(WMController, WindowHandle, CommandPaletteSummonAnchor)
         case summonMarkedWindowRight(WMController, WindowHandle, CommandPaletteSummonAnchor?)
+        case summonMarkedWindowLeft(WMController, WindowHandle, CommandPaletteSummonAnchor?)
         case moveWindowToWorkspace(WMController, WindowHandle, WorkspaceDescriptor.ID)
         case pressMenu(CommandPaletteFocusTarget, AXUIElement)
         case copyClipboard(WMController, UUID)
@@ -138,19 +141,20 @@ final class CommandPaletteActionExecutor {
         switch action {
         case let .summonMarkedWindowRight(wmController, handle, anchor):
             return environment.summonWindowRightOutcome(wmController, handle, anchor)
+        case let .summonMarkedWindowLeft(wmController, handle, anchor):
+            return environment.summonWindowLeftOutcome(wmController, handle, anchor)
         case let .moveWindowToWorkspace(wmController, handle, workspaceId):
             return environment.moveWindowToWorkspace(wmController, handle, workspaceId)
                 ? .movedToWorkspace
                 : .moveFailed
         case let .navigateWindow(wmController, handle):
             environment.navigateToWindow(wmController, handle)
+        case let .selectChromeTab(request):
+            performChromeTabSelection(request)
         case let .summonWindowRight(wmController, handle, summonAnchor):
-            environment.summonWindowRight(
-                wmController,
-                handle,
-                summonAnchor.token,
-                summonAnchor.workspaceId
-            )
+            environment.summonWindowRight(wmController, handle, summonAnchor.token, summonAnchor.workspaceId)
+        case let .summonWindowLeft(wmController, handle, summonAnchor):
+            environment.summonWindowLeft(wmController, handle, summonAnchor.token, summonAnchor.workspaceId)
         case let .pressMenu(target, element):
             _ = focusSession.focus(target: target)
             environment.scheduleMenuAction { [environment] in

@@ -4,9 +4,19 @@
 import AppKit
 import Foundation
 
+enum WindowSummonSide: Equatable, Sendable {
+    case left
+    case right
+}
+
 extension WindowActionHandler {
     @discardableResult
     func summonWindowRight(handle: WindowHandle) -> Bool {
+        summonWindow(handle: handle, side: .right)
+    }
+
+    @discardableResult
+    func summonWindow(handle: WindowHandle, side: WindowSummonSide) -> Bool {
         guard let controller,
               let currentWorkspace = controller.activeWorkspace(),
               let focusedToken = controller.workspaceManager.selectedManagedToken,
@@ -16,8 +26,9 @@ extension WindowActionHandler {
             return false
         }
 
-        return summonWindowRight(
+        return summonWindow(
             handle: handle,
+            side: side,
             anchorToken: focusedToken,
             anchorWorkspaceId: currentWorkspace.id
         )
@@ -26,6 +37,25 @@ extension WindowActionHandler {
     @discardableResult
     func summonWindowRight(
         handle: WindowHandle,
+        anchorToken: WindowToken,
+        anchorWorkspaceId: WorkspaceDescriptor.ID,
+        focusOrigin: ManagedFocusOrigin = .keyboardOrProgrammatic,
+        commitsFocus: Bool = true
+    ) -> Bool {
+        summonWindow(
+            handle: handle,
+            side: .right,
+            anchorToken: anchorToken,
+            anchorWorkspaceId: anchorWorkspaceId,
+            focusOrigin: focusOrigin,
+            commitsFocus: commitsFocus
+        )
+    }
+
+    @discardableResult
+    func summonWindow(
+        handle: WindowHandle,
+        side: WindowSummonSide,
         anchorToken: WindowToken,
         anchorWorkspaceId: WorkspaceDescriptor.ID,
         focusOrigin: ManagedFocusOrigin = .keyboardOrProgrammatic,
@@ -46,145 +76,152 @@ extension WindowActionHandler {
         guard token != anchorToken else { return false }
 
         let targetWorkspaceId = anchorWorkspaceId
+        let request = SummonPlacementRequest(
+            token: token,
+            side: side,
+            sourceWorkspaceId: targetEntry.workspaceId,
+            targetWorkspaceId: targetWorkspaceId,
+            focusedToken: anchorToken,
+            focusOrigin: commitsFocus ? focusOrigin : nil
+        )
         switch layoutType(for: targetWorkspaceId) {
         case .dwindle:
-            return summonWindowRightInDwindle(
-                token: token,
-                sourceWorkspaceId: targetEntry.workspaceId,
-                targetWorkspaceId: targetWorkspaceId,
-                focusedToken: anchorToken,
-                focusOrigin: commitsFocus ? focusOrigin : nil
-            )
+            return summonWindowInDwindle(request)
         case .niri,
              .defaultLayout:
-            return summonWindowRightInNiri(
-                token: token,
-                sourceWorkspaceId: targetEntry.workspaceId,
-                targetWorkspaceId: targetWorkspaceId,
-                focusedToken: anchorToken,
-                focusOrigin: commitsFocus ? focusOrigin : nil
-            )
+            return summonWindowInNiri(request)
         }
     }
 
+    private struct SummonPlacementRequest {
+        let token: WindowToken
+        let side: WindowSummonSide
+        let sourceWorkspaceId: WorkspaceDescriptor.ID
+        let targetWorkspaceId: WorkspaceDescriptor.ID
+        let focusedToken: WindowToken
+        let focusOrigin: ManagedFocusOrigin?
+    }
+
     @discardableResult
-    private func summonWindowRightInNiri(
-        token: WindowToken,
-        sourceWorkspaceId: WorkspaceDescriptor.ID,
-        targetWorkspaceId: WorkspaceDescriptor.ID,
-        focusedToken: WindowToken,
-        focusOrigin: ManagedFocusOrigin?
-    ) -> Bool {
+    private func summonWindowInNiri(_ request: SummonPlacementRequest) -> Bool {
+        let sideOffset = request.side == .left ? 0 : 1
         guard let controller,
-              let handle = controller.workspaceManager.handle(for: token),
+              let handle = controller.workspaceManager.handle(for: request.token),
               let engine = controller.niriEngine,
-              let focusedNode = engine.findNode(for: focusedToken, in: targetWorkspaceId),
-              let focusedColumn = engine.findColumn(containing: focusedNode, in: targetWorkspaceId),
-              let focusedColumnIndex = engine.columnIndex(of: focusedColumn, in: targetWorkspaceId)
+              let focusedNode = engine.findNode(for: request.focusedToken, in: request.targetWorkspaceId),
+              let focusedColumn = engine.findColumn(containing: focusedNode, in: request.targetWorkspaceId),
+              let focusedColumnIndex = engine.columnIndex(of: focusedColumn, in: request.targetWorkspaceId)
         else {
             return false
         }
 
-        let sourceLayoutType = layoutType(for: sourceWorkspaceId)
+        let sourceLayoutType = layoutType(for: request.sourceWorkspaceId)
 
-        if sourceWorkspaceId == targetWorkspaceId {
+        if request.sourceWorkspaceId == request.targetWorkspaceId {
             guard controller.niriLayoutHandler.insertWindowInNewColumn(
                 handle: handle,
-                insertIndex: focusedColumnIndex + 1,
-                in: targetWorkspaceId
+                insertIndex: focusedColumnIndex + sideOffset,
+                in: request.targetWorkspaceId
             ) else {
                 return false
             }
-            guard let focusOrigin else {
-                requestSummonRelayout(in: targetWorkspaceId, scrollsNiri: true)
+            guard let focusOrigin = request.focusOrigin else {
+                requestSummonRelayout(in: request.targetWorkspaceId, scrollsNiri: true)
                 return true
             }
-            commitSummonedWindowFocus(token, in: targetWorkspaceId, origin: focusOrigin, scrollsNiri: true)
+            commitSummonedWindowFocus(
+                request.token,
+                in: request.targetWorkspaceId,
+                origin: focusOrigin,
+                scrollsNiri: true
+            )
             return true
         }
 
         guard let focusedSlot = engine.projectedSlot(
-                  of: focusedColumn, in: targetWorkspaceId,
-                  membership: engine.projectionMembership(in: targetWorkspaceId)
+                  of: focusedColumn, in: request.targetWorkspaceId,
+                  membership: engine.projectionMembership(in: request.targetWorkspaceId)
               ),
               controller.workspaceNavigationHandler.moveWindow(
                   handle: handle,
-                  toWorkspaceId: targetWorkspaceId,
-                  placement: .position(focusedSlot.index + 1)
+                  toWorkspaceId: request.targetWorkspaceId,
+                  placement: .position(focusedSlot.index + sideOffset)
               ).didMutate
         else {
             return false
         }
 
-        guard let focusOrigin else {
-            requestSummonRelayout(in: targetWorkspaceId, scrollsNiri: true)
+        guard let focusOrigin = request.focusOrigin else {
+            requestSummonRelayout(in: request.targetWorkspaceId, scrollsNiri: true)
             return true
         }
         commitSummonedWindowFocus(
-            token,
-            in: targetWorkspaceId,
+            request.token,
+            in: request.targetWorkspaceId,
             origin: focusOrigin,
-            rememberedFocusToken: sourceLayoutType == .dwindle ? focusedToken : nil,
+            rememberedFocusToken: sourceLayoutType == .dwindle ? request.focusedToken : nil,
             scrollsNiri: true
         )
         return true
     }
 
     @discardableResult
-    private func summonWindowRightInDwindle(
-        token: WindowToken,
-        sourceWorkspaceId: WorkspaceDescriptor.ID,
-        targetWorkspaceId: WorkspaceDescriptor.ID,
-        focusedToken: WindowToken,
-        focusOrigin: ManagedFocusOrigin?
-    ) -> Bool {
+    private func summonWindowInDwindle(_ request: SummonPlacementRequest) -> Bool {
         guard let controller,
               let engine = controller.dwindleEngine,
-              let focusedNode = engine.findNode(for: focusedToken, in: targetWorkspaceId),
+              let focusedNode = engine.findNode(for: request.focusedToken, in: request.targetWorkspaceId),
               focusedNode.isLeaf
         else {
             return false
         }
 
-        if sourceWorkspaceId == targetWorkspaceId {
+        if request.sourceWorkspaceId == request.targetWorkspaceId {
             guard controller.workspaceManager.withEngineMutationScope(label: "summon_window", {
-                engine.summonWindowRight(token, beside: focusedToken, in: targetWorkspaceId)
+                engine.summonWindow(
+                    request.token,
+                    beside: request.focusedToken,
+                    side: request.side,
+                    in: request.targetWorkspaceId
+                )
             }) else {
                 return false
             }
-            controller.workspaceManager.recordLayoutOperation(.windowInserted(token: token), in: targetWorkspaceId)
-            guard let focusOrigin else {
-                requestSummonRelayout(in: targetWorkspaceId)
+            controller.workspaceManager.recordLayoutOperation(
+                .windowInserted(token: request.token),
+                in: request.targetWorkspaceId
+            )
+            guard let focusOrigin = request.focusOrigin else {
+                requestSummonRelayout(in: request.targetWorkspaceId)
                 return true
             }
-            commitSummonedWindowFocus(token, in: targetWorkspaceId, origin: focusOrigin)
+            commitSummonedWindowFocus(request.token, in: request.targetWorkspaceId, origin: focusOrigin)
             return true
         }
 
         _ = controller.dwindleLayoutHandler.activateWindow(
-            focusedToken,
-            in: targetWorkspaceId,
+            request.focusedToken,
+            in: request.targetWorkspaceId,
             layoutRefresh: false,
             focusAfterLayout: false
         )
         controller.workspaceManager.withEngineMutationScope {
-            engine.setPreselection(.right, in: targetWorkspaceId)
+            engine.setPreselection(request.side == .left ? .left : .right, in: request.targetWorkspaceId)
         }
 
         guard controller.workspaceNavigationHandler.moveWindow(
-            handle: WindowHandle(id: token),
-            toWorkspaceId: targetWorkspaceId
+            handle: WindowHandle(id: request.token),
+            toWorkspaceId: request.targetWorkspaceId
         ).didMutate else {
             return false
         }
 
-        guard let focusOrigin else {
-            requestSummonRelayout(in: targetWorkspaceId)
+        guard let focusOrigin = request.focusOrigin else {
+            requestSummonRelayout(in: request.targetWorkspaceId)
             return true
         }
         commitCrossWorkspaceDwindleSummonFocus(
-            token,
-            in: targetWorkspaceId,
+            request.token,
+            in: request.targetWorkspaceId,
             origin: focusOrigin
         )
         return true

@@ -89,8 +89,8 @@ final class WMController {
     )
     let traceCaptureCoordinator: RuntimeTraceCaptureCoordinator
     let appInfoCache = AppInfoCache()
-    @ObservationIgnored
-    lazy var niriEdgePictures = makeEdgePictures()
+    @ObservationIgnored var chromeTabRegistry = ChromeTabRegistry()
+    @ObservationIgnored lazy var niriEdgePictures = makeEdgePictures()
 
     @ObservationIgnored
     let workspaceBarIconResolver: WorkspaceBarIconResolver
