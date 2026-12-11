@@ -292,6 +292,8 @@ private struct GlobalNiriSettingsSection: View {
 
         NiriKeptSizesSettingsSection(settings: settings, controller: controller)
 
+        NiriPinnedWindowsSettingsSection(settings: settings, controller: controller)
+
         Section("Container Primary Span Presets") {
             ForEach(presets.indices, id: \.self) { index in
                 LabeledContent("Preset \(index + 1)") {

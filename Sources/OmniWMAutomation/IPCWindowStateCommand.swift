@@ -4,4 +4,5 @@
 public enum IPCWindowStateCommand: String, CaseIterable, Hashable, Sendable {
     case toggleFloating = "toggle-focused-window-floating"
     case close = "close-focused-window"
+    case togglePinned = "toggle-focused-window-pinned"
 }

@@ -213,6 +213,7 @@ extension NiriLayoutHandler {
             snapshot: snapshot,
             viewOriginBeforeInsertion: viewOriginBeforeInsertion
         )
+        reconcilePinnedWindows(pass: pass, state: &state)
 
         let selection = resolveSelection(
             pass: pass,

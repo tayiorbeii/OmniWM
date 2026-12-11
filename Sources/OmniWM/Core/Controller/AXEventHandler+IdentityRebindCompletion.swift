@@ -134,6 +134,7 @@ extension AXEventHandler {
                 Log.reconcile.error("Runtime window mark rekey conflict from \(oldToken) to \(newToken)")
             }
             controller.intentLedger.rekeyManagedRequest(from: oldToken, to: newToken)
+            controller.pinnedFloats.rekey(from: oldToken, to: newToken)
             controller.rekeyScratchpadWindowResources(from: oldToken, to: newToken, axRef: axRef)
             controller.layoutRefreshController.rekeyPendingRevealTransaction(
                 from: oldToken,

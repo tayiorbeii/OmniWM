@@ -70,6 +70,7 @@ constexpr std::array commandGroups{
     CommandGroup{"toggleContainerFullPrimarySpan", 34},
     CommandGroup{"toggleFloatingFocus", 21},
     CommandGroup{"toggleFocusedWindowFloating", 30},
+    CommandGroup{"toggleFocusedWindowPinned", 28},
     CommandGroup{"toggleFullscreen", 17},
     CommandGroup{"toggleNativeFullscreen", 24},
     CommandGroup{"toggleOverview", 15},

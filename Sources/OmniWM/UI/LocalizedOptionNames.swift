@@ -52,6 +52,34 @@ extension DwindleGroupDrag {
     }
 }
 
+extension NiriPinnedLaneSide {
+    var localizedDisplayName: String {
+        switch self {
+        case .left: "Left"
+        case .right: "Right"
+        }
+    }
+}
+
+extension NiriPinnedFollowScope {
+    var localizedDisplayName: String {
+        switch self {
+        case .window: "Pinned Window Only"
+        case .column: "Whole Pinned Column"
+        }
+    }
+}
+
+extension NiriPinnedFollowConflict {
+    var localizedDisplayName: String {
+        switch self {
+        case .stack: "Stack Into Its Pinned Column"
+        case .replace: "Replace Its Pinned Column for Now"
+        case .stayHome: "Stay Behind"
+        }
+    }
+}
+
 extension AccordionAxis {
     var localizedDisplayName: String {
         switch self {

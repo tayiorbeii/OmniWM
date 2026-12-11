@@ -165,9 +165,10 @@ extension WMController {
             frame: currentFrame
         )
 
+        let changed: Bool
         switch (currentMode, targetMode) {
         case (.tiling, .floating):
-            return promoteWindowToFloating(
+            changed = promoteWindowToFloating(
                 entry,
                 currentFrame: currentFrame,
                 referenceMonitor: referenceMonitor,
@@ -175,11 +176,15 @@ extension WMController {
                 applyFloatingFrame: applyFloatingFrame
             )
         case (.floating, .tiling):
-            return restoreWindowToTiling(entry, currentFrame: currentFrame, referenceMonitor: referenceMonitor)
+            changed = restoreWindowToTiling(entry, currentFrame: currentFrame, referenceMonitor: referenceMonitor)
         case (.tiling, .tiling),
              (.floating, .floating):
             return false
         }
+        if changed {
+            notePinnedWindowModeChange(token, to: targetMode)
+        }
+        return changed
     }
 
     private func promoteWindowToFloating(

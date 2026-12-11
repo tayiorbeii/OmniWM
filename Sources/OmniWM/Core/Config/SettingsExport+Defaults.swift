@@ -136,7 +136,11 @@ extension SettingsExport.Niri {
             keepStripEndsOnScreen: false,
             showSharedEdgePreviews: false,
             accordionPadding: 30,
-            accordionAxis: .horizontal
+            accordionAxis: .horizontal,
+            pinnedLaneSide: .left,
+            pinnedFollowsWorkspaces: true,
+            pinnedFollowScope: .window,
+            pinnedFollowConflict: .stack
         )
     }
 }

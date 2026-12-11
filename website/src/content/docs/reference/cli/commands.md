@@ -210,6 +210,7 @@ See [cycling widths](/features/macos-fusion/#resizing) for how `cycle-size` and 
 | Command | Arguments | Layout | Description |
 |---------|-----------|--------|-------------|
 | `command toggle-focused-window-floating` | — | shared | Toggle focused window between tiled and floating |
+| `command toggle-focused-window-pinned` | — | shared | Pin or unpin the focused window. A floating window gets a floating pin; a tiled Niri window pins its column with that window as the one that follows workspace switches, or unpins it |
 | `command close-focused-window` | — | shared | Close the focused managed window through its close button; returns `window_action_failed` when the window has no close button or refuses the press |
 | `command raise-all-floating-windows` | — | shared | Raise all visible floating windows |
 | `command toggle-floating-focus` | — | shared | Toggle focus between the floating and tiled windows of the active workspace |

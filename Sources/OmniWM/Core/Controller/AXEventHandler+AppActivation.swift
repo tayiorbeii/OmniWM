@@ -51,6 +51,8 @@ extension AXEventHandler {
             controller: controller
         )
 
+        controller.schedulePinnedFloatRaise(excludingPid: pid)
+
         let focusCausality = sameAppFocusCausality(
             pid: pid,
             source: source,

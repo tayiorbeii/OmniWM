@@ -104,6 +104,7 @@ toggle-window-mode
 exit-keyboard-mode
 toggle-focused-window-floating
 close-focused-window
+toggle-focused-window-pinned
 scratchpad-assign
 scratchpad-toggle
 open-menu-anywhere

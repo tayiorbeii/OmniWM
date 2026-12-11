@@ -47,6 +47,8 @@ Global switches: hotkeys, Hyper key, default layout, sleep, updates, IPC, animat
 | `showSecureInputExplanation` *(optional)* | boolean | `true` | Automatically opens the explanation after Secure Input has been on for 10 seconds. While Secure Input is indicated, you can also open the explanation from the OmniWM status menu. See [Secure Input](/guides/keyboard-shortcuts/#secure-input). Settings > Keyboard Shortcuts > Controls. |
 | `workspaceAutoBackAndForth` *(optional)* | boolean | `false` | When a workspace shortcut or command palette entry targets the workspace you are already on, switch to the previously active workspace instead, like i3's `workspace_auto_back_and_forth`. `omniwmctl` workspace commands are unaffected. Settings > Workspaces > Workspace Switching. |
 | `restoreReopenedAppWindows` *(optional)* | boolean | `false` | When an app quits and opens again, its windows go back to their workspace and Niri column width, even when an app rule names another workspace. While OmniWM keeps running, this works for two minutes after the app quits; a departure saved during that time can still restore after OmniWM or your Mac restarts. After a restart, an app's only window also comes back when its title changed. Settings > Workspaces > Reopened Apps. |
+| `floatingPinnedFollowsWorkspaces` *(optional)* | boolean | `true` | **Unreleased.** A pinned floating window moves to the new workspace when you switch workspaces on its display. Settings > Workspaces > Pinned Floating Windows. |
+| `floatingPinnedKeepRaised` *(optional)* | boolean | `true` | **Unreleased.** Raises pinned floating windows again after you switch apps or focus moves. Best effort: macOS keeps the active app's window above them. |
 | `workspaceSwitchWrapAround` *(optional)* | boolean | `true` | Set to `false` to stop Next and Previous Workspace commands at the ends of the current monitor's workspace order. Applies to shortcuts, the command palette, and `omniwmctl`. Settings > Workspaces > Workspace Switching. |
 
 ## focus
@@ -196,6 +198,10 @@ Options for the scrolling (Niri) layout.
 | `edgePeekPercent` *(optional)* | float | `0.0` | Peripheral Vision: keeps a strip of the next column showing at each screen edge that has more columns beyond it, as a percentage of the display's width for horizontal strips or height for vertical strips, clamped to 0–10. `0` shows none. Columns are laid out no larger along the strip than the display minus these strips, unless a window's minimum size or the size it is known to settle at needs more; the strip is then smaller or absent. An edge shared with another display shows none. A display can set its own value with `edgePeekPercent` in its monitor Niri settings. |
 | `accordionPadding` *(optional)* | float | `30` | Size in points of the strip that each neighbor window shows beside the active column. `0` to `200`. |
 | `accordionAxis` *(optional)* | string | `"horizontal"` | Direction of the strips: `horizontal` or `vertical`. |
+| `pinnedLaneSide` *(optional)* | string | `"left"` | **Unreleased.** Which screen edge holds the pinned column: `"left"` or `"right"`. Settings > Layouts > Niri > Pinned Windows. |
+| `pinnedFollowsWorkspaces` *(optional)* | boolean | `true` | **Unreleased.** When you switch workspaces on a display, its pinned window comes along to the new workspace. |
+| `pinnedFollowScope` *(optional)* | string | `"window"` | **Unreleased.** What follows a workspace switch: `"window"` moves only the window that was pinned, `"column"` moves the whole pinned column. |
+| `pinnedFollowConflict` *(optional)* | string | `"stack"` | **Unreleased.** What happens when the workspace you switch to has its own pinned column. `"stack"` adds the arriving window to that column. `"replace"` unpins that column while the arriving window is there and pins it again when the window leaves. `"stayHome"` leaves the window on its own workspace. |
 
 The resize increment defaults to 5% instead of the previous fixed 10%.
 

@@ -102,6 +102,13 @@ final class FloatingWindowRaiser {
         return .executed
     }
 
+    func raisePinnedFloatingWindows(_ elements: [AXUIElement]) {
+        guard let controller, canRaiseWindows(controller) else { return }
+        for element in elements {
+            controller.windowFocusOperations.raiseWindow(element)
+        }
+    }
+
     private func canRaiseWindows(_ controller: WMController) -> Bool {
         guard !controller.isLockScreenActive else { return false }
         if controller.hasStartedServices {

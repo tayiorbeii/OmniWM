@@ -76,6 +76,10 @@ final class WindowActionHandler {
         floatingWindows.raiseAllFloatingWindows()
     }
 
+    func raisePinnedFloatingWindows(_ elements: [AXUIElement]) {
+        floatingWindows.raisePinnedFloatingWindows(elements)
+    }
+
     func toggleFloatingFocus() -> ExternalCommandResult {
         floatingWindows.toggleFloatingFocus()
     }

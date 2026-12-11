@@ -79,6 +79,67 @@ final class SettingsExportApplicationTests: XCTestCase {
         }
     }
 
+    func testPinnedWindowSettingsPersistAndImport() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let settings = SettingsStore(
+            persistence: SettingsFilePersistence(directory: directory, startWatching: false, deferSaves: false),
+            runtimeState: RuntimeStateStore(directory: directory, deferSaves: false)
+        )
+        XCTAssertEqual(settings.niri.pinnedWindowPolicy, NiriPinnedWindowPolicy())
+        XCTAssertTrue(settings.workspaces.floatingPinnedFollowsWorkspaces)
+        XCTAssertTrue(settings.workspaces.floatingPinnedKeepRaised)
+
+        settings.niri.pinnedLaneSide = .right
+        settings.niri.pinnedFollowsWorkspaces = false
+        settings.niri.pinnedFollowScope = .column
+        settings.niri.pinnedFollowConflict = .stayHome
+        settings.workspaces.floatingPinnedFollowsWorkspaces = false
+        settings.workspaces.floatingPinnedKeepRaised = false
+
+        let saved = try SettingsLuauDocument(Data(contentsOf: settings.settingsFileURL)).export
+        XCTAssertEqual(saved.niri.pinnedLaneSide, .right)
+        XCTAssertEqual(saved.niri.pinnedFollowsWorkspaces, false)
+        XCTAssertEqual(saved.niri.pinnedFollowScope, .column)
+        XCTAssertEqual(saved.niri.pinnedFollowConflict, .stayHome)
+        XCTAssertFalse(saved.floatingPinnedFollowsWorkspaces)
+        XCTAssertFalse(saved.floatingPinnedKeepRaised)
+
+        for conflict in NiriPinnedFollowConflict.allCases {
+            var values = saved
+            values.niri.pinnedFollowConflict = conflict
+            values.floatingPinnedKeepRaised = true
+            settings.applyExport(values)
+
+            XCTAssertEqual(settings.niri.pinnedFollowConflict, conflict)
+            XCTAssertEqual(settings.toExport().niri.pinnedFollowConflict, conflict)
+            XCTAssertTrue(settings.workspaces.floatingPinnedKeepRaised)
+        }
+    }
+
+    func testPinnedWindowPolicyReachesTheNiriEngine() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let settings = SettingsStore(
+            persistence: SettingsFilePersistence(directory: directory, startWatching: false, deferSaves: false),
+            runtimeState: RuntimeStateStore(directory: directory, deferSaves: false),
+            autosaveEnabled: false
+        )
+        settings.niri.pinnedLaneSide = .right
+        let controller = WMController(settings: settings)
+        controller.enableNiriLayout()
+        let engine = try XCTUnwrap(controller.niriEngine)
+        XCTAssertEqual(engine.pinnedWindowPolicy.laneSide, .right)
+
+        settings.niri.pinnedFollowScope = .column
+        settings.niri.pinnedFollowConflict = .replace
+        controller.applyNiriPinnedWindowPolicy()
+
+        XCTAssertEqual(engine.pinnedWindowPolicy, NiriPinnedWindowPolicy(
+            laneSide: .right, followsWorkspaces: true, followScope: .column, followConflict: .replace
+        ))
+    }
+
     func testCallbacksObserveTheirExistingApplicationPhases() {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

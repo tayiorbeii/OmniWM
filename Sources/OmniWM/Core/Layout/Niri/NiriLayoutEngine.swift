@@ -140,6 +140,7 @@ final class NiriLayoutEngine {
     }
 
     var policies = NiriStripPolicies()
+    var pinnedWindowPolicy = NiriPinnedWindowPolicy()
 
     var hasSetEdgePeekCaps = false
     var edgePeeksPossible = false

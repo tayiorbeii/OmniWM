@@ -196,6 +196,7 @@ extension AXEventHandler {
             ))
         )
         completeAppTerminationFocusRecoveryIfNeeded(entry.token)
+        controller.schedulePinnedFloatRaise(excludingPid: entry.pid)
         return true
     }
 

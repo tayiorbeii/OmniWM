@@ -21,11 +21,11 @@ final class WMController {
     var diagnosticsIssues: [DiagnosticsIssue] = []
 
     let settings: SettingsStore
-    @ObservationIgnored
-    private var appliedBorderLayoutConfig: BorderLayoutConfig
+    @ObservationIgnored private var appliedBorderLayoutConfig: BorderLayoutConfig
     let workspaceManager: WorkspaceManager
-    @ObservationIgnored
-    let windowMarkRegistry = WindowMarkRegistry()
+    @ObservationIgnored let windowMarkRegistry = WindowMarkRegistry()
+    @ObservationIgnored let pinnedFloats = PinnedFloatingWindows()
+    @ObservationIgnored var lastActiveWorkspaceByMonitor: [Monitor.ID: WorkspaceDescriptor.ID] = [:]
     let hotkeys = HotkeyCenter()
     let presentationShortcutCache: PresentationShortcutCache
     @ObservationIgnored

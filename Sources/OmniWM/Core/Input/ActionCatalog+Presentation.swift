@@ -35,6 +35,7 @@ extension ActionCatalog {
             ),
             IPCWindowStateCommand.toggleFloating.actionSpec(),
             IPCWindowStateCommand.close.actionSpec(),
+            IPCWindowStateCommand.togglePinned.actionSpec(),
             openMenuAnywhereActionSpec,
             openSettingsActionSpec,
             openCommunityActionSpec,

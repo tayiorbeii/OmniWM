@@ -94,6 +94,25 @@ struct WorkspacesSettingsTab: View {
                 )
             }
 
+            Section("Pinned Floating Windows") {
+                Toggle(
+                    "Pinned Floating Windows Follow Workspace Switches",
+                    isOn: Bindable(settings.workspaces).floatingPinnedFollowsWorkspaces
+                )
+                .id("Pinned Floating Windows Follow Workspace Switches")
+                .settingsField(.generalFloatingPinnedFollowsWorkspaces)
+
+                Toggle(
+                    "Keep Pinned Floating Windows Raised",
+                    isOn: Bindable(settings.workspaces).floatingPinnedKeepRaised
+                )
+                .id("Keep Pinned Floating Windows Raised")
+                .settingsField(.generalFloatingPinnedKeepRaised)
+                SettingsCaption(
+                    "OmniWM raises a pinned floating window again after you switch apps. macOS still keeps the active app’s window above it."
+                )
+            }
+
             Section("Reopened Apps") {
                 Toggle(
                     "Restore Windows of Reopened Apps",
