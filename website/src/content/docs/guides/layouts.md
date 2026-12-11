@@ -31,7 +31,7 @@ Each workspace keeps its own pinned column while OmniWM runs. The workspace uses
 
 ### Pinned windows
 
-**Unreleased** (available when building from `main`). `Toggle Pinned Window` (unassigned by default; `omniwmctl command toggle-focused-window-pinned`) pins the focused window so it stays with you while you switch workspaces on its display. A pinned window is never hidden by a workspace switch.
+**Unreleased** (available when building from `main`). `Toggle Pinned Window` (`Option + P` by default; `omniwmctl command toggle-focused-window-pinned`) pins the focused window so it stays with you while you switch workspaces on its display. A pinned window is never hidden by a workspace switch.
 
 - **Tiled Niri window.** The action pins its column, as `Toggle Pinned Column` does, and remembers the focused window as the one that follows you. Run it again on that column to unpin. `niri.pinnedLaneSide` puts the lane on the `"left"` (default) or `"right"` edge.
 - **Follow scope.** `niri.pinnedFollowsWorkspaces` (default on) turns following on or off. `niri.pinnedFollowScope` moves only the pinned window (`"window"`, default; windows stacked below it stay pinned on their own workspace) or the whole column (`"column"`).

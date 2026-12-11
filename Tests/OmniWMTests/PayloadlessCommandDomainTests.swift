@@ -49,7 +49,7 @@ final class PayloadlessCommandDomainTests: XCTestCase {
             command: .windowState(.togglePinned),
             id: "toggleFocusedWindowPinned",
             title: "Toggle Pinned Window",
-            binding: .unassigned,
+            binding: KeyBinding(keyCode: UInt32(kVK_ANSI_P), modifiers: UInt32(optionKey)),
             ipcName: .windowState(.togglePinned)
         )
         XCTAssertEqual(ActionCatalog.spec(for: "toggleFocusedWindowPinned")?.category, .layout)

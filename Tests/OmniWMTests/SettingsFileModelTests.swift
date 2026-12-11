@@ -580,7 +580,26 @@ final class SettingsFileModelTests: XCTestCase {
         let resolved = try HotkeyBindingRegistry.resolve(older)
 
         for id in ["undo", "redo"] {
-            let expected = try XCTUnwrap(defaults.first { $0.id == id }?.binding)
+            let expected = try XCTUnwrap(defaults.first { $0.id == id }?.binding, id)
+            XCTAssertNotEqual(expected, .unassigned, id)
+            XCTAssertEqual(resolved.first { $0.id == id }?.binding, expected, id)
+        }
+    }
+
+    func testAConfigFromBeforePinningGivesPinnedActionsTheirKeys() throws {
+        let defaults = HotkeyBindingRegistry.defaults()
+        let pinIDs = [
+            "toggleFocusedWindowPinned", "togglePinnedCanvas", "pinColumn",
+            "unpinColumn", "widenPinnedLane", "narrowPinnedLane"
+        ]
+        let older = defaults
+            .filter { !HotkeyBindingRegistry.idsGivenTheirDefaultWhenMissing.contains($0.id) }
+            .map { PersistedHotkeyBinding(id: $0.id, trigger: $0.binding) }
+
+        let resolved = try HotkeyBindingRegistry.resolve(older)
+
+        for id in pinIDs {
+            let expected = try XCTUnwrap(defaults.first { $0.id == id }?.binding, id)
             XCTAssertNotEqual(expected, .unassigned, id)
             XCTAssertEqual(resolved.first { $0.id == id }?.binding, expected, id)
         }

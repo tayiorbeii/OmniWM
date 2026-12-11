@@ -184,7 +184,7 @@ The window-to-monitor actions send the focused window directly to the current wo
 | Toggle Floating/Tiled Focus | `Unassigned` | `Shared` |
 | Rescue Off-Screen Floating Windows | `Unassigned` | `Shared` |
 | Toggle Focused Window Floating | `Unassigned` | `Shared` |
-| Toggle Pinned Window | `Unassigned` | `Shared` |
+| Toggle Pinned Window | `Option + P` | `Shared` |
 | Toggle Scratchpad 1-10 Assignment for Focused Window | `Unassigned` | `Shared` |
 | Toggle Scratchpad 1-10 | `Unassigned` | `Shared` |
 | Toggle Workspace Layout | `Option + Shift + L` | `Shared` |
@@ -197,9 +197,9 @@ The window-to-monitor actions send the focused window directly to the current wo
 | Move Container Left / Right | `Control + Option + Shift + Left / Right Arrow` | `Shared` |
 | Move Container Up / Down | `Unassigned` | `Dwindle` |
 | Toggle Tabbed Mode for Focused Column | `Option + T` | `Niri` |
-| Toggle Pinned Column | `Unassigned` | `Niri` |
-| Pin Focused Column / Unpin Column | `Unassigned` | `Niri` |
-| Widen / Narrow Pinned Column Lane | `Unassigned` | `Niri` |
+| Toggle Pinned Column | `Option + Shift + P` | `Niri` |
+| Pin Focused Column / Unpin Column | `Control + Option + P` / `Control + Option + Shift + P` | `Niri` |
+| Widen / Narrow Pinned Column Lane | `Control + Option + =` / `Control + Option + -` | `Niri` |
 | Toggle Container Full Primary Span | `Option + Shift + F` | `Niri` |
 | Expand Container to Available Primary Span | `Control + Option + F` | `Niri` |
 | Move Focused Column to First / Last Position | `Control + Option + Home / End` | `Niri` |

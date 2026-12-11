@@ -447,10 +447,12 @@ struct ChromeAppleScriptBridge: Sendable {
     """
 
     private static func selectTabScript(tabId: String) -> String {
+        // Snapshot window references before raising one changes their order.
         """
         if application "Google Chrome" is not running then error "Chrome is no longer running"
         tell application "Google Chrome"
-          repeat with targetWindow in windows
+          set chromeWindows to get windows
+          repeat with targetWindow in chromeWindows
             set tabIds to get id of every tab of targetWindow
             repeat with tabIndex from 1 to count of tabIds
               if (item tabIndex of tabIds as text) is "\(tabId)" then

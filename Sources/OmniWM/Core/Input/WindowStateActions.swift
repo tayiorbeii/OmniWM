@@ -33,7 +33,7 @@ extension IPCWindowStateCommand {
             category = .focus
         case .togglePinned:
             id = "toggleFocusedWindowPinned"
-            binding = .unassigned
+            binding = KeyBinding(keyCode: UInt32(kVK_ANSI_P), modifiers: UInt32(optionKey))
             keywords = ["pin", "pinned", "sticky", "follow"]
             category = .layout
         }
