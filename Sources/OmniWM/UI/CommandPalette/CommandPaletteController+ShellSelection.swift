@@ -9,6 +9,7 @@ extension CommandPaletteController {
         let key: String
         switch selection {
         case let .window(token): key = Self.shellRowID(token)
+        case let .browserTab(id): key = "chrome-tab-" + id
         case let .menu(id): key = "menu-" + id.uuidString
         case let .clipboard(id): key = "clipboard-" + id.uuidString
         case let .command(id): key = id

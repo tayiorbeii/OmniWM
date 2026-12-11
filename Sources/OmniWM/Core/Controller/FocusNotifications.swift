@@ -72,6 +72,7 @@ final class FocusNotificationDispatcher {
 
         if currentToken != lastNotifiedFocusedToken || currentWindowId != lastNotifiedFocusedWindowId {
             controller.refreshFocusedRuleShortcutYield(for: currentToken)
+            controller.chromeTabRegistry.observeFocusedWindow(currentToken, in: controller)
             var info: [AnyHashable: Any] = [:]
             if let oldToken = lastNotifiedFocusedToken {
                 info[OmniWMFocusNotificationKey.oldWindowToken] = oldToken

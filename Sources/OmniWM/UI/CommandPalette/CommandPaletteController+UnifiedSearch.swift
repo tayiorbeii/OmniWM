@@ -48,6 +48,7 @@ extension CommandPaletteController {
         unifiedSelectionFollowsFirstRow = true
         pendingUnifiedSelection = nil
         unifiedLearnedPicks = wmController?.settings.unifiedSearchLearnedPicks(for: searchText) ?? []
+        startChromeTabsLoadIfNeeded()
         startUnifiedLauncherSearches()
         filterInputDidChange()
         selectionScrollRequest &+= 1
@@ -241,15 +242,23 @@ extension CommandPaletteController {
             windows.enumerated().map { ($0.element.id, $0.offset) },
             uniquingKeysWith: { first, _ in first }
         )
-        return CommandPaletteSearch.filterWindowItems(windows, query: searchText).map { item in
+        let windowMatches = CommandPaletteSearch.filterWindowItems(windows, query: searchText).map { item in
             UnifiedSearchCandidate(
                 id: .window(item.id),
                 title: item.title.isEmpty ? item.appName : item.title,
-                otherFields: [item.appName, item.workspaceName] + item.markNames,
+                otherFields: [item.appName, item.profileName, item.workspaceName].compactMap(\.self) + item.markNames,
                 pickKey: item.bundleIdentifier.map { .window(bundleID: $0) },
                 focusRecency: recency[item.id]
             )
         }
+        let tabMatches = CommandPaletteSearch.filterBrowserTabItems(browserTabs, query: searchText).map { tab in
+            UnifiedSearchCandidate(
+                id: .browserTab(tab.id),
+                title: tab.title.isEmpty ? tab.url : tab.title,
+                otherFields: [tab.profileName, tab.url, tab.appName, "Chrome tab", tab.workspaceName].compactMap(\.self)
+            )
+        }
+        return windowMatches + tabMatches
     }
 
     private func menuCandidates() -> [UnifiedSearchCandidate] {

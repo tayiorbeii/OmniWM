@@ -16,6 +16,19 @@ struct CommandPaletteWindowItem: Identifiable {
     let markNames: [String]
     var bundleIdentifier: String?
     var hostedSymbol: String?
+    var profileName: String?
+}
+
+struct CommandPaletteBrowserTabItem: Identifiable, Equatable {
+    let id: String
+    let chromeWindowId: String
+    let title: String
+    let url: String
+    let profileName: String?
+    let windowToken: WindowToken?
+    let workspaceName: String?
+    var bundleIdentifier: String = ChromeAppleScriptBridge.googleChromeBundleId
+    var appName: String = "Google Chrome"
 }
 
 struct CommandPaletteCommandItem: Identifiable {
@@ -113,6 +126,7 @@ struct CommandPaletteGroupResolution {
 
 enum CommandPaletteSelectionID: Hashable {
     case window(WindowToken)
+    case browserTab(String)
     case menu(UUID)
     case clipboard(UUID)
     case command(String)
@@ -128,7 +142,8 @@ enum CommandPaletteSelectionID: Hashable {
 extension CommandPaletteSelectionID {
     var mode: CommandPaletteMode? {
         switch self {
-        case .window: .windows
+        case .window,
+             .browserTab: .windows
         case .menu: .menu
         case .clipboard: .clipboard
         case .command: .commands
@@ -146,7 +161,22 @@ extension CommandPaletteSelectionID {
 enum CommandPaletteSelectionTrigger: Equatable {
     case primary
     case alternate
+    case alternateLeft
     case reveal
+
+    var summonSide: WindowSummonSide? {
+        switch self {
+        case .alternate: .right
+        case .alternateLeft: .left
+        case .primary,
+             .reveal: nil
+        }
+    }
+}
+
+struct CommandPaletteShiftSideState: Equatable, Sendable {
+    let left: Bool
+    let right: Bool
 }
 
 struct CommandPaletteClipboardPasteTarget {

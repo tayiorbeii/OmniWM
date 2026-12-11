@@ -317,11 +317,59 @@ extension WMController {
         anchorToken: WindowToken,
         anchorWorkspaceId: WorkspaceDescriptor.ID
     ) {
-        windowActionHandler.summonWindowRight(
-            handle: handle,
+        summonCommandPaletteWindow(
+            handle,
+            side: .right,
             anchorToken: anchorToken,
             anchorWorkspaceId: anchorWorkspaceId
         )
+    }
+
+    func summonCommandPaletteWindow(
+        _ handle: WindowHandle,
+        side: WindowSummonSide,
+        anchorToken: WindowToken,
+        anchorWorkspaceId: WorkspaceDescriptor.ID
+    ) {
+        windowActionHandler.summonWindow(
+            handle: handle,
+            side: side,
+            anchorToken: anchorToken,
+            anchorWorkspaceId: anchorWorkspaceId
+        )
+    }
+
+    func chromeWindowProfileName(for entry: WindowState, title: String?) -> String? {
+        guard entry.target.hostedMetadata == nil else { return nil }
+        let bundleId = appInfoCache.bundleId(for: entry.pid)
+        return chromeTabRegistry.profileName(
+            for: entry.token,
+            bundleId: bundleId,
+            title: title,
+            axElement: entry.axRef?.element
+        )
+    }
+
+    func chromeWindowSnapshots() -> [ChromeWindowSnapshot] {
+        workspaceManager.allEntries().compactMap { entry -> ChromeWindowSnapshot? in
+            guard entry.layoutReason == .standard,
+                  entry.target.hostedMetadata == nil,
+                  appInfoCache.bundleId(for: entry.pid) == ChromeAppleScriptBridge.googleChromeBundleId
+            else {
+                return nil
+            }
+            let title = AXWindowService.titlePreferFast(windowId: UInt32(entry.windowId)) ?? ""
+            let workspaceName = workspaceManager.descriptor(for: entry.workspaceId).map {
+                settings.workspaces.displayName(for: $0.name)
+            } ?? "?"
+            let profileName = chromeWindowProfileName(for: entry, title: title)
+            return ChromeWindowSnapshot(
+                token: entry.token,
+                title: title,
+                profileName: profileName,
+                workspaceName: workspaceName
+            )
+        }
     }
 
     func toggleOverview() {

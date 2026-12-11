@@ -57,6 +57,9 @@ enum CommandPaletteSearch {
         if let range = appName.range(of: query) {
             return 1000 + appName.distance(from: appName.startIndex, to: range.lowerBound)
         }
+        if let profileName = item.profileName?.lowercased(), let range = profileName.range(of: query) {
+            return 1500 + profileName.distance(from: profileName.startIndex, to: range.lowerBound)
+        }
         let workspaceName = item.workspaceName.lowercased()
         if let range = workspaceName.range(of: query) {
             return 2000 + workspaceName.distance(from: workspaceName.startIndex, to: range.lowerBound)
@@ -67,7 +70,26 @@ enum CommandPaletteSearch {
         {
             return 3000 + term.distance(from: term.startIndex, to: range.lowerBound)
         }
-        return nil
+        return multiWordWindowSearchRank(item, query: query)
+    }
+
+    private static func multiWordWindowSearchRank(_ item: CommandPaletteWindowItem, query: String) -> Int? {
+        let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard words.count > 1 else { return nil }
+        let fields = [
+            item.title.lowercased(),
+            item.appName.lowercased(),
+            item.profileName?.lowercased() ?? "",
+            item.workspaceName.lowercased()
+        ] + item.markNames.map { $0.lowercased() }
+        var matchedFieldIndices: Set<Int> = []
+        for word in words {
+            let indices = fields.indices.filter { !fields[$0].isEmpty && fields[$0].contains(word) }
+            guard !indices.isEmpty else { return nil }
+            matchedFieldIndices.formUnion(indices)
+        }
+        guard matchedFieldIndices.count >= 2 else { return nil }
+        return 4000
     }
 
     static func filterMenuItems(_ items: [MenuItemModel], query rawQuery: String) -> [MenuItemModel] {
@@ -301,6 +323,7 @@ enum CommandPaletteSearch {
                 for: entry, title: AXWindowService.titlePreferFast(windowId: UInt32(entry.windowId))
             )
             let workspaceName = wmController.workspaceManager.descriptor(for: entry.workspaceId)?.name ?? "?"
+            let profileName = wmController.chromeWindowProfileName(for: entry, title: presentation.title)
 
             items.append(CommandPaletteWindowItem(
                 id: entry.token,
@@ -313,7 +336,8 @@ enum CommandPaletteSearch {
                 bundleIdentifier: entry.target.hostedMetadata == nil
                     ? wmController.appInfoCache.bundleId(for: entry.pid)
                     : nil,
-                hostedSymbol: entry.target.hostedMetadata?.icon
+                hostedSymbol: entry.target.hostedMetadata?.icon,
+                profileName: profileName
             ))
         }
 

@@ -40,6 +40,22 @@ extension WindowActionHandler {
         anchorWorkspaceId: WorkspaceDescriptor.ID,
         commitsFocus: Bool = true
     ) -> WindowSummonRightOutcome {
+        summonWindowOutcome(
+            handle: handle,
+            side: .right,
+            anchorToken: anchorToken,
+            anchorWorkspaceId: anchorWorkspaceId,
+            commitsFocus: commitsFocus
+        )
+    }
+
+    func summonWindowOutcome(
+        handle: WindowHandle,
+        side: WindowSummonSide,
+        anchorToken: WindowToken,
+        anchorWorkspaceId: WorkspaceDescriptor.ID,
+        commitsFocus: Bool = true
+    ) -> WindowSummonRightOutcome {
         guard let controller,
               let anchorEntry = controller.workspaceManager.entry(for: anchorToken),
               anchorEntry.workspaceId == anchorWorkspaceId,
@@ -74,8 +90,9 @@ extension WindowActionHandler {
             return .unsupportedLayout
         }
 
-        return summonWindowRight(
+        return summonWindow(
             handle: liveHandle,
+            side: side,
             anchorToken: anchorToken,
             anchorWorkspaceId: anchorWorkspaceId,
             commitsFocus: commitsFocus

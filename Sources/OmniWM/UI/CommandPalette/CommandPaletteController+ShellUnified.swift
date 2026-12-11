@@ -44,14 +44,22 @@ extension CommandPaletteController {
 
     private func decorateUnifiedRow(_ row: inout ShellCommandPaletteData.Row, line: UnifiedSearchResults.Line) {
         if case let .row(selection) = line {
-            if row.selected, case let .window(token) = selection, isSummonRightAvailable,
-               let item = windows.first(where: { $0.id == token }), allowsWindowAlternateAction(item)
-            {
-                let hint = CommandPalettePresentation.selectedWindowHint(
-                    isSummonRightAvailable: true, shortcuts: shortcuts
-                )
-                row.hint = hint?.title
-                row.hintShortcut = hint?.shortcut
+            if row.selected, isSummonRightAvailable {
+                let allowsAlternate: Bool = switch selection {
+                case let .window(token):
+                    windows.first { $0.id == token }.map(allowsWindowAlternateAction) ?? false
+                case let .browserTab(tabId):
+                    browserTabs.first { $0.id == tabId }.map(allowsBrowserTabAlternateAction) ?? false
+                default:
+                    false
+                }
+                if allowsAlternate {
+                    let hint = CommandPalettePresentation.selectedWindowHint(
+                        isSummonRightAvailable: true, shortcuts: shortcuts
+                    )
+                    row.hint = hint?.title
+                    row.hintShortcut = hint?.shortcut
+                }
             }
             if let hit = unifiedResults.topHits.firstIndex(of: selection) {
                 let shortcut = shortcuts.paletteLabel(for: .topHit(hit))
@@ -108,6 +116,7 @@ extension CommandPaletteController {
     func shellUnifiedRow(_ selection: CommandPaletteSelectionID) -> ShellCommandPaletteData.Row? {
         switch selection {
         case .window,
+             .browserTab,
              .menu,
              .clipboard,
              .command: return shellSourceRow(selection)
@@ -162,6 +171,9 @@ extension CommandPaletteController {
         case let .window(id):
             if let row = shellRowCache[id] { return row }
             return windows.first { $0.id == id }.map { cachedShellRow($0) }
+        case let .browserTab(id):
+            if let row = chromeTabSession.shellRowCache[id] { return row }
+            return browserTabs.first { $0.id == id }.map { cachedShellRow($0) }
         case let .menu(id):
             if let row = shellMenuRowCache[id] { return row }
             return menuItems.first { $0.id == id }.map { cachedShellRow($0) }

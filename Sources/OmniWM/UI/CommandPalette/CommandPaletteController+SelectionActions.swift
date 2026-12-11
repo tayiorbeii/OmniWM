@@ -32,7 +32,7 @@ extension CommandPaletteController {
             return
         }
         let previousSelectionID = selectedItemID
-        if selectedMode == .windows {
+        if selectedMode == .windows, case .window? = previousSelectionID {
             refreshWindowItems()
         }
         guard selectedItemID == previousSelectionID,
@@ -85,7 +85,9 @@ extension CommandPaletteController {
             return
         }
 
-        if case .summonMarkedWindowRight = action {
+        switch action {
+        case .summonMarkedWindowRight,
+             .summonMarkedWindowLeft:
             let outcome = actionExecutor.perform(action) ?? .actionFailed
             guard outcome == .summoned else {
                 actionFeedbackText = markedSummonFeedback(for: outcome)
@@ -93,6 +95,8 @@ extension CommandPaletteController {
             }
             dismiss(reason: .selection)
             return
+        default:
+            break
         }
         if case .command(_, .openCommandPalette, _) = action {
             dismiss(reason: .cancel)

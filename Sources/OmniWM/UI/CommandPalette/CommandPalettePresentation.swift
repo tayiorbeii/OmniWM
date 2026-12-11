@@ -71,7 +71,8 @@ enum CommandPalettePresentation {
         guard isSummonRightAvailable else { return nil }
         let shortcut = shortcuts.paletteLabel(for: .alternate)
         guard !shortcut.isEmpty else { return nil }
-        return InlineHint(title: "Summon Right", shortcut: shortcut)
+        let title = shortcut == "⇧↩" ? "Summon L/R" : "Summon Right"
+        return InlineHint(title: title, shortcut: shortcut)
     }
 
     static func allowsSummonRight(

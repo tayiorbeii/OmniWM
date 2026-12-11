@@ -20,10 +20,7 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
             } else if isVisible, isLauncherMode {
                 launcherSearchTextDidChange(from: oldValue)
             } else {
-                if selectedMode == .windows, searchText != oldValue {
-                    selectedItemID = nil
-                }
-                filterInputDidChange()
+                handleModeSearchTextDidChange(from: oldValue)
             }
             if !searchText.isEmpty {
                 expandResults()
@@ -126,6 +123,7 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
     let actionExecutor: CommandPaletteActionExecutor
     let groupBrowser = CommandPaletteGroupBrowser()
     let recipeBrowser = CommandPaletteRecipeBrowser()
+    let chromeTabSession = CommandPaletteChromeTabSession()
     private let menuSession: CommandPaletteMenuSession
     private var isProgrammaticDismiss = false
     var isConfirmingClipboardClear = false
@@ -303,6 +301,7 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
     }
 
     private func refreshFilteredItems() {
+        if selectedMode == .windows { chromeTabSession.updateFilter(query: searchText) }
         filteredItems = switch selectedMode {
         case .windows:
             .windows(CommandPaletteSearch.filterWindowItems(windows, query: searchText))
@@ -373,6 +372,7 @@ extension CommandPaletteController {
         isClipboardPreviewLoading = false
         isMenuLoading = false
         menuSession.invalidate()
+        resetChromeTabsSession()
         if let wmController {
             releasePaletteSession(wmController)
         }

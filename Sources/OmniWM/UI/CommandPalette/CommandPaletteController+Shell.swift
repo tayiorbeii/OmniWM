@@ -144,8 +144,10 @@ extension CommandPaletteController {
     private func shellHeader() -> CommandPaletteShellHeader {
         let menuAvailable = isMenuModeAvailable
         let enabled = enabledModes
+        let showsChromeIndexAction = selectedMode == .windows && hasUnindexedChromeWindows
         if let cached = shellHeaderCache, cached.mode == selectedMode,
-           cached.menuAvailable == menuAvailable, cached.enabledModes == enabled
+           cached.menuAvailable == menuAvailable, cached.enabledModes == enabled,
+           cached.showsChromeIndexAction == showsChromeIndexAction
         {
             return cached
         }
@@ -153,6 +155,7 @@ extension CommandPaletteController {
             mode: selectedMode,
             menuAvailable: menuAvailable,
             enabledModes: enabled,
+            showsChromeIndexAction: showsChromeIndexAction,
             modes: enabled.map { mode in
                 let hint = CommandPalettePresentation.modeHint(for: mode, shortcuts: shortcuts)
                 return ShellCommandPaletteData.Mode(
@@ -173,22 +176,35 @@ extension CommandPaletteController {
 
     func windowRows(into data: inout ShellCommandPaletteData, limit: Float) {
         let items = selectableWindowItems
-        let selectedToken: WindowToken? = if case let .window(token)? = selectedItemID { token } else { nil }
+        let tabs = isUnifiedSearch ? [] : filteredBrowserTabs
         var ids: [String] = []
-        ids.reserveCapacity(items.count)
+        ids.reserveCapacity(items.count + tabs.count)
         var selectedIndex: Int?
         for (index, item) in items.enumerated() {
             ids.append(shellRowKey(.window(item.id)))
-            if item.id == selectedToken { selectedIndex = index }
+            if selectedItemID == .window(item.id) { selectedIndex = index }
+        }
+        for (tabOffset, tab) in tabs.enumerated() {
+            ids.append(shellRowKey(.browserTab(tab.id)))
+            if selectedItemID == .browserTab(tab.id) { selectedIndex = items.count + tabOffset }
         }
         let range = sliceRows(ids: ids, selectedIndex: selectedIndex, limit: limit, into: &data)
         let summonAvailable = isSummonRightAvailable
         for index in range {
-            let item = items[index]
-            var row = cachedShellRow(item)
+            var row: ShellCommandPaletteData.Row
+            let allowsAlternate: Bool
+            if index < items.count {
+                let item = items[index]
+                row = cachedShellRow(item)
+                allowsAlternate = allowsWindowAlternateAction(item)
+            } else {
+                let tab = tabs[index - items.count]
+                row = cachedShellRow(tab)
+                allowsAlternate = allowsBrowserTabAlternateAction(tab)
+            }
             if index == selectedIndex {
                 row.selected = true
-                if summonAvailable, allowsWindowAlternateAction(item) {
+                if summonAvailable, allowsAlternate {
                     let hint = CommandPalettePresentation.selectedWindowHint(
                         isSummonRightAvailable: true, shortcuts: shortcuts
                     )
@@ -316,7 +332,7 @@ extension CommandPaletteController {
     }
 
     private var windowActions: [ShellCommandPaletteData.Action] {
-        [
+        var actions = [
             ShellCommandPaletteData.Action(
                 id: "mark set",
                 title: "Mark selected window…",
@@ -330,6 +346,17 @@ extension CommandPaletteController {
                 shortcut: shortcuts.paletteLabel(for: .removeMark)
             )
         ]
+        if hasUnindexedChromeWindows {
+            actions.append(
+                ShellCommandPaletteData.Action(
+                    id: "chrome index",
+                    title: "Index Chrome windows",
+                    symbol: "person.crop.circle.badge.checkmark",
+                    shortcut: ""
+                )
+            )
+        }
+        return actions
     }
 
     private static func shellRow(_ item: CommandPaletteWindowItem) -> ShellCommandPaletteData.Row {
@@ -338,11 +365,12 @@ extension CommandPaletteController {
             badges.append(.init(text: "App hidden", tone: .danger, symbol: "eye.slash.fill"))
         }
         badges.append(.init(text: item.workspaceName, tone: .neutral, symbol: nil))
+        let subtitle = item.profileName.map { "\(item.appName) · \($0)" } ?? item.appName
         return ShellCommandPaletteData.Row(
             id: shellRowID(item.id),
             kind: .window,
             title: item.title.isEmpty ? item.appName : item.title,
-            subtitle: item.appName,
+            subtitle: subtitle,
             icon: .init(
                 app: item.bundleIdentifier,
                 pid: item.hostedSymbol == nil ? item.id.pid : nil,
@@ -399,6 +427,9 @@ extension CommandPaletteController {
             if argument == "set" { setMarkOnSelectedWindow() } else if argument == "remove" {
                 removeMarkFromSelectedWindow()
             }
+        case "chrome":
+            guard selectedMode == .windows, argument == "index" else { return }
+            indexChromeWindows()
         case "clear":
             searchText = ""
         default:
@@ -457,6 +488,7 @@ struct CommandPaletteShellHeader {
     let mode: CommandPaletteMode
     let menuAvailable: Bool
     let enabledModes: [CommandPaletteMode]
+    let showsChromeIndexAction: Bool
     let modes: [ShellCommandPaletteData.Mode]
     let placeholder: String
     let actions: [ShellCommandPaletteData.Action]

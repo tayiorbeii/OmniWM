@@ -51,11 +51,13 @@ extension CommandPaletteController {
     func loadSavedDefinitions(from wmController: WMController) {
         groupBrowser.load(wmController.savedWindowGroupCatalog)
         recipeBrowser.load(wmController.savedLayoutRecipeCatalog)
+        resetChromeTabsSession()
     }
 
     func clearSavedDefinitions() {
         groupBrowser.clear()
         recipeBrowser.clear()
+        resetChromeTabsSession()
     }
 
     func refreshRecipeItems() {

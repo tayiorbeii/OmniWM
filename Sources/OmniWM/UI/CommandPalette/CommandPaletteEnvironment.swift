@@ -55,6 +55,33 @@ struct CommandPaletteEnvironment {
         $0.defaultSavedWindowGroupReader
     }
 
+    var fetchChromeTabs: @MainActor (WMController, [ChromeWindowSnapshot]) async throws -> [ChromeTabEntry] = {
+        controller, snapshots in
+        try await controller.chromeTabRegistry.loadTabs(matching: snapshots)
+    }
+
+    var selectChromeTab: @MainActor (WMController, String) async throws -> ChromeTabSelectionResult = {
+        controller, tabId in
+        try await controller.chromeTabRegistry.selectTab(tabId: tabId)
+    }
+
+    var indexChromeWindows: @MainActor (WMController) async -> ChromeWindowIndexSummary = { controller in
+        await controller.chromeTabRegistry.indexUnassociatedChromeWindows(in: controller)
+    }
+
+    var shiftSideState: (NSEvent) -> CommandPaletteShiftSideState = { event in
+        let raw = event.modifierFlags.rawValue
+        let deviceLeft = (raw & UInt(NX_DEVICELSHIFTKEYMASK)) != 0
+        let deviceRight = (raw & UInt(NX_DEVICERSHIFTKEYMASK)) != 0
+        if deviceLeft || deviceRight {
+            return CommandPaletteShiftSideState(left: deviceLeft, right: deviceRight)
+        }
+        return CommandPaletteShiftSideState(
+            left: CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(kVK_Shift)),
+            right: CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(kVK_RightShift))
+        )
+    }
+
     var fetchMenuItems: (pid_t) -> [MenuItemModel] = { MenuAnywhereFetcher().fetchMenuItemsSync(for: $0) }
     var applicationActivationNotifications: NotificationCenter = NSWorkspace.shared.notificationCenter
     var performCommand: (WMController, HotkeyCommand) -> ExternalCommandResult = { controller, command in
@@ -183,6 +210,19 @@ struct CommandPaletteEnvironment {
         )
     }
 
+    var summonWindowLeft: @MainActor (WMController, WindowHandle, WindowToken, WorkspaceDescriptor.ID) -> Void = {
+        controller,
+        handle,
+        anchorToken,
+        anchorWorkspaceId in
+        controller.summonCommandPaletteWindow(
+            handle,
+            side: .left,
+            anchorToken: anchorToken,
+            anchorWorkspaceId: anchorWorkspaceId
+        )
+    }
+
     var moveWindowToWorkspace: @MainActor (WMController, WindowHandle, WorkspaceDescriptor.ID) -> Bool = {
         controller,
         handle,
@@ -209,6 +249,20 @@ struct CommandPaletteEnvironment {
             guard let anchor else { return .noAnchor }
             return controller.windowActionHandler.summonWindowRightOutcome(
                 handle: handle,
+                anchorToken: anchor.token,
+                anchorWorkspaceId: anchor.workspaceId
+            )
+        }
+
+    var summonWindowLeftOutcome: @MainActor (WMController, WindowHandle, CommandPaletteSummonAnchor?)
+        -> WindowSummonRightOutcome = {
+            controller,
+            handle,
+            anchor in
+            guard let anchor else { return .noAnchor }
+            return controller.windowActionHandler.summonWindowOutcome(
+                handle: handle,
+                side: .left,
                 anchorToken: anchor.token,
                 anchorWorkspaceId: anchor.workspaceId
             )
