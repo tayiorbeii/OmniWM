@@ -98,23 +98,28 @@ extension ActionCatalog {
         specs.append(contentsOf: [
             action(
                 id: "togglePinnedCanvas", command: .column(.togglePinnedCanvas), category: .column,
-                binding: .unassigned, keywords: keywords
+                binding: KeyBinding(keyCode: UInt32(kVK_ANSI_P), modifiers: UInt32(optionKey | shiftKey)),
+                keywords: keywords
             ),
             action(
                 id: "pinColumn", command: .column(.pin), category: .column,
-                binding: .unassigned, visibility: .advanced, keywords: keywords
+                binding: KeyBinding(keyCode: UInt32(kVK_ANSI_P), modifiers: UInt32(controlKey | optionKey)),
+                visibility: .advanced, keywords: keywords
             ),
             action(
                 id: "unpinColumn", command: .column(.unpin), category: .column,
-                binding: .unassigned, visibility: .advanced, keywords: keywords
+                binding: KeyBinding(keyCode: UInt32(kVK_ANSI_P), modifiers: UInt32(controlKey | optionKey | shiftKey)),
+                visibility: .advanced, keywords: keywords
             ),
             action(
                 id: "widenPinnedLane", command: .column(.widenPinnedLane), category: .column,
-                binding: .unassigned, visibility: .advanced, keywords: keywords + ["grow", "wider"]
+                binding: KeyBinding(keyCode: UInt32(kVK_ANSI_Equal), modifiers: UInt32(controlKey | optionKey)),
+                visibility: .advanced, keywords: keywords + ["grow", "wider"]
             ),
             action(
                 id: "narrowPinnedLane", command: .column(.narrowPinnedLane), category: .column,
-                binding: .unassigned, visibility: .advanced, keywords: keywords + ["shrink", "narrower"]
+                binding: KeyBinding(keyCode: UInt32(kVK_ANSI_Minus), modifiers: UInt32(controlKey | optionKey)),
+                visibility: .advanced, keywords: keywords + ["shrink", "narrower"]
             )
         ])
     }
