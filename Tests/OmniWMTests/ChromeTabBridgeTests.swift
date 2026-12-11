@@ -69,8 +69,10 @@ final class ChromeTabBridgeTests: XCTestCase {
     }
 
     func testSelectTabConfirmsReturnedWindowAndTabIdentifiers() async throws {
-        let bridge = ChromeAppleScriptBridge(executor: StubAppleScriptExecutor { _ in
-            #"{"404", "999"}"#
+        let bridge = ChromeAppleScriptBridge(executor: StubAppleScriptExecutor { script in
+            XCTAssertTrue(script.contains("set chromeWindows to get windows"))
+            XCTAssertTrue(script.contains("repeat with targetWindow in chromeWindows"))
+            return #"{"404", "999"}"#
         })
 
         let result = try await bridge.selectTab(tabId: "999")
