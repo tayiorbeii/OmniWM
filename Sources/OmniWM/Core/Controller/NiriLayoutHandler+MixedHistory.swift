@@ -48,6 +48,11 @@ extension NiriLayoutHandler {
                 )
             }
             requestLayoutCommandRelayout(in: other)
+            reconcileRememberedFocusAfterHistoryReplay(
+                in: other,
+                engine: engine,
+                controller: controller
+            )
         }
         if stepped,
            let followed,
@@ -90,5 +95,162 @@ extension NiriLayoutHandler {
             isExcluded: isExcluded
         )
         return nil
+    }
+
+    func finishAppliedLayoutHistoryStep(
+        _ fronted: NiriWindow?,
+        stepped: Bool,
+        in workspaceId: WorkspaceDescriptor.ID
+    ) {
+        guard let controller else { return }
+        if let fronted {
+            frontRestoredWindow(fronted, in: workspaceId, controller: controller)
+        }
+        if stepped, let niriEngine = controller.niriEngine {
+            reconcileRememberedFocusAfterHistoryReplay(
+                in: workspaceId,
+                engine: niriEngine,
+                controller: controller
+            )
+        }
+    }
+
+    func reconcileRememberedFocusAfterHistoryReplay(
+        in workspaceId: WorkspaceDescriptor.ID,
+        engine: NiriLayoutEngine,
+        controller: WMController
+    ) {
+        let manager = controller.workspaceManager
+        guard manager.activeLayoutKind(for: workspaceId) == .niri else { return }
+
+        let fallbackTiled = selectedVisibleTiledToken(
+            in: workspaceId,
+            engine: engine,
+            manager: manager
+        )
+        reconcilePrimaryRememberedFocus(
+            in: workspaceId,
+            fallbackTiled: fallbackTiled,
+            engine: engine,
+            manager: manager
+        )
+
+        let currentTiled = manager.focusSessionSnapshot.lastTiledFocusedByWorkspace[workspaceId]
+        let resolvedTiled = resolvedTiledRememberedFocus(
+            in: workspaceId,
+            fallbackTiled: fallbackTiled,
+            engine: engine,
+            manager: manager
+        )
+        guard resolvedTiled != currentTiled else { return }
+
+        if let resolvedTiled {
+            _ = manager.rememberFocusFallback(resolvedTiled, in: workspaceId)
+        } else {
+            clearStaleTiledRememberedFocus(in: workspaceId, manager: manager)
+        }
+    }
+
+    private func reconcilePrimaryRememberedFocus(
+        in workspaceId: WorkspaceDescriptor.ID,
+        fallbackTiled: WindowToken?,
+        engine: NiriLayoutEngine,
+        manager: WorkspaceManager
+    ) {
+        guard let currentPrimary = manager.focusSessionSnapshot.lastFocusedByWorkspace[workspaceId] else {
+            return
+        }
+        if manager.eligibleFocusCandidate(currentPrimary, in: workspaceId, mode: .floating) != nil
+            || isValidRememberedTiledToken(currentPrimary, in: workspaceId, engine: engine, manager: manager)
+        {
+            return
+        }
+        if let replacement = fallbackTiled ?? manager.preferredFloatingFocusToken(in: workspaceId) {
+            _ = manager.rememberFocus(replacement, in: workspaceId)
+        } else {
+            manager.forgetRememberedFocus(in: workspaceId)
+        }
+    }
+
+    private func resolvedTiledRememberedFocus(
+        in workspaceId: WorkspaceDescriptor.ID,
+        fallbackTiled: WindowToken?,
+        engine: NiriLayoutEngine,
+        manager: WorkspaceManager
+    ) -> WindowToken? {
+        if let currentTiled = manager.focusSessionSnapshot.lastTiledFocusedByWorkspace[workspaceId],
+           isValidRememberedTiledToken(currentTiled, in: workspaceId, engine: engine, manager: manager)
+        {
+            return currentTiled
+        }
+        return fallbackTiled
+    }
+
+    private func selectedVisibleTiledToken(
+        in workspaceId: WorkspaceDescriptor.ID,
+        engine: NiriLayoutEngine,
+        manager: WorkspaceManager
+    ) -> WindowToken? {
+        let isExcluded: (WindowToken) -> Bool = { manager.isWindowSuppressedByMacOS($0) }
+        let currentSelection = manager.niriViewportState(for: workspaceId).selectedNodeId
+        guard let visibleNodeId = engine.validateVisibleSelection(
+                  currentSelection,
+                  in: workspaceId,
+                  isExcluded: isExcluded
+              ),
+              let visibleWindow = engine.findNode(by: visibleNodeId, in: workspaceId) as? NiriWindow
+        else {
+            return nil
+        }
+        return isEligibleTiledEntry(visibleWindow.token, in: workspaceId, manager: manager)
+            ? visibleWindow.token
+            : nil
+    }
+
+    private func isValidRememberedTiledToken(
+        _ token: WindowToken,
+        in workspaceId: WorkspaceDescriptor.ID,
+        engine: NiriLayoutEngine,
+        manager: WorkspaceManager
+    ) -> Bool {
+        guard isEligibleTiledEntry(token, in: workspaceId, manager: manager),
+              let node = engine.findNode(for: token, in: workspaceId)
+        else {
+            return false
+        }
+        return engine.visibleRestoredWindow(
+            for: node,
+            in: workspaceId,
+            isExcluded: { manager.isWindowSuppressedByMacOS($0) }
+        )?.id == node.id
+    }
+
+    private func isEligibleTiledEntry(
+        _ token: WindowToken,
+        in workspaceId: WorkspaceDescriptor.ID,
+        manager: WorkspaceManager
+    ) -> Bool {
+        guard let entry = manager.entry(for: token) else { return false }
+        return entry.workspaceId == workspaceId
+            && entry.mode == .tiling
+            && !manager.isWindowSuppressedByMacOS(token)
+            && entry.hiddenState?.isScratchpad != true
+    }
+
+    private func clearStaleTiledRememberedFocus(
+        in workspaceId: WorkspaceDescriptor.ID,
+        manager: WorkspaceManager
+    ) {
+        let preservedPrimary = manager.focusSessionSnapshot.lastFocusedByWorkspace[workspaceId]
+            .flatMap { manager.eligibleFocusCandidate($0, in: workspaceId, mode: .floating) }
+        let preservedFloating = manager.focusSessionSnapshot.lastFloatingFocusedByWorkspace[workspaceId]
+            .flatMap { manager.eligibleFocusCandidate($0, in: workspaceId, mode: .floating) }
+        manager.forgetRememberedFocus(in: workspaceId)
+        if let preservedFloating, preservedFloating != preservedPrimary {
+            _ = manager.rememberFocusFallback(preservedFloating, in: workspaceId)
+        }
+        if let preservedPrimary {
+            _ = manager.rememberFocus(preservedPrimary, in: workspaceId)
+        }
     }
 }

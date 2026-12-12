@@ -3764,6 +3764,259 @@ final class WindowQuickActionsTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(fixture.node(11, in: wsFallbackSource)).isHiddenInTabbedMode)
     }
 
+    func testInactiveWorkspaceActivationAfterUndoFocusesVisibleRestoredTabAndPreservesValidFocus() async throws {
+        try await verifyInactiveNiriSourceActivationAfterDestinationUndo(destinationIsDwindle: false, displayId: 9145)
+        try await verifyInactiveNiriSourceActivationAfterDestinationUndo(destinationIsDwindle: true, displayId: 9146)
+        try await verifyInactiveNiriDestinationActivationAfterSourceUndo(sourceIsDwindle: false, displayId: 9147)
+        try await verifyInactiveNiriDestinationActivationAfterSourceUndo(sourceIsDwindle: true, displayId: 9148)
+        try await verifyUndoPreservesIndependentValidTiledFocusOnInactiveNiriSource()
+        try await verifyUndoPreservesFloatingFocusAndRepairsStaleTiledFallback()
+    }
+
+    private func verifyInactiveNiriSourceActivationAfterDestinationUndo(
+        destinationIsDwindle: Bool,
+        displayId: UInt32
+    ) async throws {
+        let monitor = NiriGatherFixture.monitor(displayId: displayId)
+        let fixture = try NiriGatherFixture(
+            prefix: destinationIsDwindle ? "DwindleDestUndoSwitch" : "NiriDestUndoSwitch",
+            monitors: [monitor],
+            workspaces: [
+                .init(name: "1", layoutType: destinationIsDwindle ? .dwindle : .niri),
+                .init(name: "2", layoutType: .niri)
+            ]
+        )
+        defer { fixture.controller.layoutRefreshController.resetState() }
+
+        let wsDest = fixture.workspace("1")
+        let wsSource = fixture.workspace("2")
+        XCTAssertTrue(fixture.manager.setActiveWorkspace(wsDest, on: monitor.id))
+        fixture.add([1], to: wsDest)
+        fixture.add([3, 4, 5], to: wsSource)
+        fixture.stack(4, onto: 3, in: wsSource)
+        fixture.stack(5, onto: 3, in: wsSource)
+        fixture.manager.withEngineMutationScope(in: wsSource) {
+            guard let sourceCol = fixture.engine.columns(in: wsSource).first else {
+                return XCTFail("Missing source column")
+            }
+            sourceCol.displayMode = .tabbed
+            sourceCol.setActiveTileIdx(0)
+            fixture.engine.updateTabbedColumnVisibility(column: sourceCol)
+        }
+        fixture.select(3, in: wsSource)
+        _ = fixture.manager.rememberFocus(fixture.token(3), in: wsSource)
+
+        let handle3 = try XCTUnwrap(fixture.manager.handle(for: fixture.token(3)))
+        if destinationIsDwindle {
+            XCTAssertNotNil(
+                fixture.controller.workspaceNavigationHandler.moveWindow(handle: handle3, toWorkspaceId: wsDest)
+                    .mutation
+            )
+        } else {
+            fixture.select(1, in: wsDest)
+            _ = fixture.manager.setManagedFocus(fixture.token(1), in: wsDest, onMonitor: monitor.id)
+            XCTAssertEqual(
+                fixture.controller.windowActionHandler.summonAndJoinSideColumnOutcome(
+                    handle: handle3, side: .right, anchorToken: fixture.token(1), anchorWorkspaceId: wsDest
+                ),
+                .summoned
+            )
+        }
+        XCTAssertEqual(fixture.manager.focusSessionSnapshot.lastFocusedByWorkspace[wsSource], fixture.token(4))
+
+        let undone = destinationIsDwindle
+            ? fixture.controller.dwindleLayoutHandler.stepLayoutHistory(.undo, in: wsDest)
+            : fixture.handler.stepLayoutHistory(.undo, in: wsDest)
+        XCTAssertTrue(undone)
+        XCTAssertEqual(fixture.layout(wsSource), [[3, 4, 5]])
+        XCTAssertEqual(fixture.manager.focusSessionSnapshot.lastFocusedByWorkspace[wsSource], fixture.token(3))
+
+        fixture.focusRecorder.operations.removeAll()
+        XCTAssertTrue(fixture.controller.workspaceNavigationHandler.switchWorkspace(rawWorkspaceID: "2"))
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
+        XCTAssertTrue(fixture.focusRecorder.operations.contains("focusSpecificWindow \(fixture.token(3).windowId)"))
+        XCTAssertFalse(fixture.focusRecorder.operations.contains("focusSpecificWindow \(fixture.token(4).windowId)"))
+    }
+
+    private func verifyInactiveNiriDestinationActivationAfterSourceUndo(
+        sourceIsDwindle: Bool,
+        displayId: UInt32
+    ) async throws {
+        let monitor = NiriGatherFixture.monitor(displayId: displayId)
+        let fixture = try NiriGatherFixture(
+            prefix: sourceIsDwindle ? "DwindleSrcUndoDestSwitch" : "NiriSrcUndoDestSwitch",
+            monitors: [monitor],
+            workspaces: [
+                .init(name: "1", layoutType: .niri),
+                .init(name: "2", layoutType: sourceIsDwindle ? .dwindle : .niri)
+            ]
+        )
+        defer { fixture.controller.layoutRefreshController.resetState() }
+
+        let wsDest = fixture.workspace("1")
+        let wsSource = fixture.workspace("2")
+        XCTAssertTrue(fixture.manager.setActiveWorkspace(wsDest, on: monitor.id))
+        fixture.add([1, 2, 3], to: wsDest)
+        fixture.stack(3, onto: 2, in: wsDest)
+        fixture.manager.withEngineMutationScope(in: wsDest) {
+            let cols = fixture.engine.columns(in: wsDest)
+            guard cols.count == 2 else { return XCTFail("Expected 2 columns on destination") }
+            cols[1].displayMode = .tabbed
+            cols[1].setActiveTileIdx(0)
+            fixture.engine.updateTabbedColumnVisibility(column: cols[1])
+        }
+        fixture.add([4], to: wsSource)
+        fixture.select(1, in: wsDest)
+        _ = fixture.manager.setManagedFocus(fixture.token(1), in: wsDest, onMonitor: monitor.id)
+
+        let handle4 = try XCTUnwrap(fixture.manager.handle(for: fixture.token(4)))
+        XCTAssertEqual(
+            fixture.controller.windowActionHandler.summonAndJoinSideColumnOutcome(
+                handle: handle4, side: .right, anchorToken: fixture.token(1), anchorWorkspaceId: wsDest
+            ),
+            .summoned
+        )
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
+        _ = fixture.manager.setManagedFocus(fixture.token(4), in: wsDest, onMonitor: monitor.id)
+        XCTAssertEqual(fixture.manager.focusSessionSnapshot.lastFocusedByWorkspace[wsDest], fixture.token(4))
+        XCTAssertEqual(fixture.manager.focusSessionSnapshot.lastTiledFocusedByWorkspace[wsDest], fixture.token(4))
+
+        XCTAssertTrue(fixture.controller.workspaceNavigationHandler.switchWorkspace(rawWorkspaceID: "2"))
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
+
+        let undone = sourceIsDwindle
+            ? fixture.controller.dwindleLayoutHandler.stepLayoutHistory(.undo, in: wsSource)
+            : fixture.handler.stepLayoutHistory(.undo, in: wsSource)
+        XCTAssertTrue(undone)
+        XCTAssertEqual(fixture.layout(wsDest), [[1], [2, 3]])
+        XCTAssertEqual(fixture.manager.lastFocusedToken(in: wsDest), fixture.token(2))
+
+        fixture.focusRecorder.operations.removeAll()
+        XCTAssertTrue(fixture.controller.workspaceNavigationHandler.switchWorkspace(rawWorkspaceID: "1"))
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
+        XCTAssertTrue(fixture.focusRecorder.operations.contains("focusSpecificWindow \(fixture.token(2).windowId)"))
+        XCTAssertFalse(fixture.focusRecorder.operations.contains("focusSpecificWindow \(fixture.token(1).windowId)"))
+        XCTAssertFalse(fixture.focusRecorder.operations.contains("focusSpecificWindow \(fixture.token(3).windowId)"))
+        XCTAssertFalse(fixture.focusRecorder.operations.contains("focusSpecificWindow \(fixture.token(4).windowId)"))
+    }
+
+    private func verifyUndoPreservesIndependentValidTiledFocusOnInactiveNiriSource() async throws {
+        let monitor = NiriGatherFixture.monitor(displayId: 9149)
+        let fixture = try NiriGatherFixture(
+            prefix: "UndoPreservesValidTiledFocus",
+            monitors: [monitor],
+            workspaces: [
+                .init(name: "1", layoutType: .niri),
+                .init(name: "2", layoutType: .niri)
+            ]
+        )
+        defer { fixture.controller.layoutRefreshController.resetState() }
+
+        let wsDest = fixture.workspace("1")
+        let wsSource = fixture.workspace("2")
+        XCTAssertTrue(fixture.manager.setActiveWorkspace(wsDest, on: monitor.id))
+        fixture.add([1], to: wsDest)
+        fixture.add([10, 3, 4, 5], to: wsSource)
+        fixture.stack(4, onto: 3, in: wsSource)
+        fixture.stack(5, onto: 3, in: wsSource)
+        fixture.manager.withEngineMutationScope(in: wsSource) {
+            let cols = fixture.engine.columns(in: wsSource)
+            guard cols.count == 2 else { return XCTFail("Expected 2 columns on source") }
+            cols[1].displayMode = .tabbed
+            cols[1].setActiveTileIdx(0)
+            fixture.engine.updateTabbedColumnVisibility(column: cols[1])
+        }
+        fixture.select(3, in: wsSource)
+        _ = fixture.manager.rememberFocus(fixture.token(3), in: wsSource)
+        fixture.select(1, in: wsDest)
+        _ = fixture.manager.setManagedFocus(fixture.token(1), in: wsDest, onMonitor: monitor.id)
+
+        let handle3 = try XCTUnwrap(fixture.manager.handle(for: fixture.token(3)))
+        XCTAssertEqual(
+            fixture.controller.windowActionHandler.summonAndJoinSideColumnOutcome(
+                handle: handle3, side: .right, anchorToken: fixture.token(1), anchorWorkspaceId: wsDest
+            ),
+            .summoned
+        )
+        fixture.select(10, in: wsSource)
+        _ = fixture.manager.rememberFocus(fixture.token(10), in: wsSource)
+
+        XCTAssertTrue(fixture.handler.stepLayoutHistory(.undo, in: wsDest))
+        XCTAssertEqual(fixture.layout(wsSource), [[10], [3, 4, 5]])
+        XCTAssertEqual(fixture.manager.focusSessionSnapshot.lastFocusedByWorkspace[wsSource], fixture.token(10))
+
+        fixture.focusRecorder.operations.removeAll()
+        XCTAssertTrue(fixture.controller.workspaceNavigationHandler.switchWorkspace(rawWorkspaceID: "2"))
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
+        XCTAssertTrue(fixture.focusRecorder.operations.contains("focusSpecificWindow \(fixture.token(10).windowId)"))
+        XCTAssertFalse(fixture.focusRecorder.operations.contains("focusSpecificWindow \(fixture.token(3).windowId)"))
+        XCTAssertFalse(fixture.focusRecorder.operations.contains("focusSpecificWindow \(fixture.token(4).windowId)"))
+    }
+
+    private func verifyUndoPreservesFloatingFocusAndRepairsStaleTiledFallback() async throws {
+        let monitor = NiriGatherFixture.monitor(displayId: 9150)
+        let fixture = try NiriGatherFixture(
+            prefix: "UndoPreservesFloatingRepairsTiled",
+            monitors: [monitor],
+            workspaces: [
+                .init(name: "1", layoutType: .niri),
+                .init(name: "2", layoutType: .niri)
+            ]
+        )
+        defer { fixture.controller.layoutRefreshController.resetState() }
+
+        let wsDest = fixture.workspace("1")
+        let wsSource = fixture.workspace("2")
+        XCTAssertTrue(fixture.manager.setActiveWorkspace(wsDest, on: monitor.id))
+        fixture.add([1], to: wsDest)
+        fixture.add([3, 4, 5], to: wsSource)
+        fixture.stack(4, onto: 3, in: wsSource)
+        fixture.stack(5, onto: 3, in: wsSource)
+        fixture.manager.withEngineMutationScope(in: wsSource) {
+            guard let sourceCol = fixture.engine.columns(in: wsSource).first else {
+                return XCTFail("Missing source column")
+            }
+            sourceCol.displayMode = .tabbed
+            sourceCol.setActiveTileIdx(0)
+            fixture.engine.updateTabbedColumnVisibility(column: sourceCol)
+        }
+        let floatToken = WindowToken(pid: 73_940, windowId: 73_940)
+        _ = fixture.manager.addWindow(
+            WindowAdmissionTestSupport.axRef(for: floatToken),
+            pid: floatToken.pid,
+            windowId: floatToken.windowId,
+            to: wsSource,
+            mode: .floating
+        )
+        fixture.select(3, in: wsSource)
+        _ = fixture.manager.rememberFocus(fixture.token(3), in: wsSource)
+        fixture.select(1, in: wsDest)
+        _ = fixture.manager.setManagedFocus(fixture.token(1), in: wsDest, onMonitor: monitor.id)
+
+        let handle3 = try XCTUnwrap(fixture.manager.handle(for: fixture.token(3)))
+        XCTAssertEqual(
+            fixture.controller.windowActionHandler.summonAndJoinSideColumnOutcome(
+                handle: handle3, side: .right, anchorToken: fixture.token(1), anchorWorkspaceId: wsDest
+            ),
+            .summoned
+        )
+        _ = fixture.manager.rememberFocus(floatToken, in: wsSource)
+        XCTAssertEqual(fixture.manager.lastFocusedToken(in: wsSource), fixture.token(4))
+        XCTAssertEqual(fixture.manager.focusSessionSnapshot.lastFocusedByWorkspace[wsSource], floatToken)
+
+        XCTAssertTrue(fixture.handler.stepLayoutHistory(.undo, in: wsDest))
+        XCTAssertEqual(fixture.layout(wsSource), [[3, 4, 5]])
+        XCTAssertEqual(fixture.manager.focusSessionSnapshot.lastFocusedByWorkspace[wsSource], floatToken)
+        XCTAssertEqual(fixture.manager.focusSessionSnapshot.lastTiledFocusedByWorkspace[wsSource], fixture.token(3))
+
+        fixture.focusRecorder.operations.removeAll()
+        XCTAssertTrue(fixture.controller.workspaceNavigationHandler.switchWorkspace(rawWorkspaceID: "2"))
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
+        XCTAssertTrue(fixture.focusRecorder.operations.contains("focusSpecificWindow \(floatToken.windowId)"))
+        XCTAssertFalse(fixture.focusRecorder.operations.contains("focusSpecificWindow \(fixture.token(3).windowId)"))
+        XCTAssertFalse(fixture.focusRecorder.operations.contains("focusSpecificWindow \(fixture.token(4).windowId)"))
+    }
+
     private func verifyCrossWorkspaceSummonJoinFittedSizing(
         orientation: Monitor.Orientation,
         displayId: UInt32

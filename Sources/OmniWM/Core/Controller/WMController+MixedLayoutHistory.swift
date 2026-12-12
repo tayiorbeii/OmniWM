@@ -65,6 +65,15 @@ extension WMController {
             return moves.map { CrossWorkspaceDropAssignment(token: $0.token, workspaceId: $0.target) }
         }
         guard let result, result.changed else { return result }
+        if let niriEngine {
+            for niriId in niriIds {
+                niriLayoutHandler.reconcileRememberedFocusAfterHistoryReplay(
+                    in: niriId,
+                    engine: niriEngine,
+                    controller: self
+                )
+            }
+        }
         let followed = finishMixedHistory(moves, in: workspaceId, broughtBack: broughtBack, keepingFocus: keepingFocus)
         return MixedLayoutHistoryResult(changed: true, focused: result.focused, followed: followed)
     }

@@ -24,7 +24,7 @@ extension WorkspaceManager {
     }
 
     @discardableResult
-    private func rememberFocusFallback(_ token: WindowToken, in workspaceId: WorkspaceDescriptor.ID) -> Bool {
+    func rememberFocusFallback(_ token: WindowToken, in workspaceId: WorkspaceDescriptor.ID) -> Bool {
         let mode = windowMode(for: token) ?? .tiling
         guard focusSessionSnapshot.focusFallbackToken(in: workspaceId, mode: mode) != token else { return false }
         recordReconcileEvent(

@@ -403,9 +403,7 @@ extension NiriLayoutHandler {
             startScrollAnimationIfNeeded(for: wsId, state: state, engine: engine)
             stepped = true
         }
-        if frontsRestoredWindow, let fronted {
-            frontRestoredWindow(fronted, in: workspaceId, controller: controller)
-        }
+        finishAppliedLayoutHistoryStep(frontsRestoredWindow ? fronted : nil, stepped: stepped, in: workspaceId)
         return stepped
     }
 
