@@ -388,10 +388,12 @@ extension NiriLayoutEngine {
             let at = previous.flatMap { previous in order.firstIndex { $0 === previous } }.map { $0 + 1 } ?? 0
             order.insert(column, at: at)
         }
-        for (index, column) in order.enumerated() {
-            root.insertChild(column, at: index)
+        for index in order.indices {
+            root.insertChild(order[index], at: index)
         }
-        for column in root.columns where column.windowNodes.isEmpty {
+        for column in root.columns
+            where column.windowNodes.isEmpty && !column.isLiveDropSpace && !column.isLiveHomeSpot
+        {
             column.remove()
         }
 

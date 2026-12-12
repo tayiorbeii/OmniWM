@@ -117,6 +117,7 @@ extension WMController {
               workspaceManager.descriptor(for: move.target) != nil,
               workspaceManager.monitor(for: move.source) != nil, workspaceManager.monitor(for: move.target) != nil,
               workspaceManager.activeLayoutKind(for: move.target) == targetLayout,
+              !workspaceManager.isWindowSuppressedByMacOS(move.token),
               workspaceManager.entry(for: move.token)?.target.hostedMetadata?.role.parent == nil,
               dwindleLayoutHandler.groupMemberActivationIsAllowed(move.token, workspaceId: move.source),
               let niri = niriEngine, let dwindle = dwindleEngine,
@@ -124,7 +125,12 @@ extension WMController {
               !niriLayoutHandler.isMouseResizeUnderway(engine: niri)
         else { return false }
         for id in [move.source, move.target] where workspaceManager.activeLayoutKind(for: id) == .niri {
-            if niri.isLiveColumnMoveActive(in: id) || niri.isLiveStackDropPending(in: id) { return false }
+            if niri.isLiveColumnMoveActive(in: id)
+                || niri.isLiveStackDropPending(in: id)
+                || niri.hasLiveDragPlaceholders(in: id)
+            {
+                return false
+            }
         }
         return workspaceManager.activeLayoutKind(for: move.source) == .niri
             ? niri.findNode(for: move.token, in: move.source) != nil

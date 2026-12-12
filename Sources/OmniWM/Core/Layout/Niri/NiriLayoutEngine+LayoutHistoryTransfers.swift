@@ -102,9 +102,12 @@ extension NiriLayoutEngine {
     }
 
     func restoreAwayColumns(_ away: NiriLayoutAway, in workspaceId: WorkspaceDescriptor.ID) {
-        guard let root = root(for: workspaceId) else { return }
-        let windows = Dictionary(root.allWindows.map { ($0.token, $0) }, uniquingKeysWith: { first, _ in first })
-        restoreAwayColumns(away, in: root, windows: windows)
+        guard let workspace = states[workspaceId] else { return }
+        let windows = Dictionary(
+            workspace.root.allWindows.map { ($0.token, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        restoreAwayColumns(away, in: workspace, windows: windows)
     }
 
     func restoreAwayColumns(
@@ -117,7 +120,7 @@ extension NiriLayoutEngine {
         let root = workspace.root
         var windows = Dictionary(root.allWindows.map { ($0.token, $0) }, uniquingKeysWith: { first, _ in first })
         for index in arrivals.indices { windows[arrivals[index].token] = arrivals[index] }
-        restoreAwayColumns(away, in: root, windows: consume windows)
+        restoreAwayColumns(away, in: workspace, windows: consume windows)
         for index in arrivals.indices where arrivals[index].parent?.parent === root {
             workspace.index(arrivals[index])
         }
@@ -125,25 +128,20 @@ extension NiriLayoutEngine {
 
     private func restoreAwayColumns(
         _ away: NiriLayoutAway,
-        in root: NiriRoot,
+        in workspace: NiriWorkspaceState,
         windows: consuming [WindowToken: NiriWindow]
     ) {
         let availableWindows = consume windows
         let moved = Set(away.tokens)
         let saved = away.snapshot.columns
+        let root = workspace.root
         for (index, column) in saved.enumerated() {
             let returning = column.windows.filter(moved.contains).compactMap { availableWindows[$0] }
             guard !returning.isEmpty else { continue }
             let stayed = column.windows.lazy.filter { !moved.contains($0) }.compactMap { availableWindows[$0] }
-            let container: NiriContainer
-            let comesBackWhole: Bool
-            if let host = stayed.first?.parent as? NiriContainer {
-                container = host
-                comesBackWhole = false
-            } else {
-                container = NiriContainer()
-                comesBackWhole = true
-            }
+            let hostColumn = stayed.first?.parent as? NiriContainer
+            let container = hostColumn ?? NiriContainer()
+            let preservedActiveWindow = hostColumn == nil ? nil : container.activeWindow
             let wanted = column.windows.compactMap { availableWindows[$0] }
                 .filter { moved.contains($0.token) || $0.parent === container }
             for (position, window) in wanted.enumerated()
@@ -151,10 +149,8 @@ extension NiriLayoutEngine {
             {
                 container.insertChild(window, at: position)
             }
-            if comesBackWhole {
-                for emptied in root.columns where emptied.windowNodes.isEmpty {
-                    emptied.remove()
-                }
+            if hostColumn == nil {
+                removeEmptiedNonPlaceholderColumns(in: root)
                 root.insertChild(
                     container,
                     at: awayColumnIndex(index, in: root, saved: saved, moved: moved, windows: availableWindows)
@@ -163,15 +159,108 @@ extension NiriLayoutEngine {
                 container.displayMode = column.displayMode
                 container.setActiveTileIdx(column.activeTile)
             } else {
-                for window in returning {
-                    column.sizing.windows[window.token]?.restore(window, engine: self)
-                }
+                restoreReturningAwayWindows(returning, in: container, saved: column, active: preservedActiveWindow)
             }
             updateTabbedColumnVisibility(column: container)
         }
-        for emptied in root.columns where emptied.windowNodes.isEmpty {
+        removeEmptiedNonPlaceholderColumns(in: root)
+        restoreAwayManualFittedSizing(from: away.snapshot, in: workspace)
+    }
+
+    private func restoreReturningAwayWindows(
+        _ returning: [NiriWindow],
+        in container: NiriContainer,
+        saved: NiriLayoutSnapshot.Column,
+        active preservedActiveWindow: NiriWindow?
+    ) {
+        for window in returning {
+            saved.sizing.windows[window.token]?.restore(window, engine: self)
+        }
+        if let preservedActiveWindow,
+           let preservedIndex = container.windowNodes.firstIndex(where: { $0 === preservedActiveWindow })
+        {
+            container.setActiveTileIdx(preservedIndex)
+        }
+    }
+
+    private func removeEmptiedNonPlaceholderColumns(in root: NiriRoot) {
+        for emptied in root.columns
+            where emptied.windowNodes.isEmpty && !emptied.isLiveDropSpace && !emptied.isLiveHomeSpot
+        {
             emptied.remove()
         }
+    }
+
+    private func restoreAwayManualFittedSizing(
+        from snapshot: NiriLayoutSnapshot,
+        in workspace: NiriWorkspaceState
+    ) {
+        guard snapshot.manualWidthColumnCount != nil || snapshot.manualHeightColumnCount != nil,
+              workspace.shrinkToFitColumnIds.isEmpty
+        else { return }
+        let restoredColumns = workspace.root.columns.filter { !$0.windowNodes.isEmpty }
+        guard hasMatchingUnmodifiedAwayColumns(restoredColumns, comparedTo: snapshot.columns) else { return }
+        let pairs = Array(zip(restoredColumns, snapshot.columns))
+        restoreManualPrimarySpanFitAxis(
+            .horizontal, savedCount: snapshot.manualWidthColumnCount, in: workspace, pairs: pairs
+        )
+        restoreManualPrimarySpanFitAxis(
+            .vertical, savedCount: snapshot.manualHeightColumnCount, in: workspace, pairs: pairs
+        )
+    }
+
+    private func restoreManualPrimarySpanFitAxis(
+        _ orientation: Monitor.Orientation,
+        savedCount: Int?,
+        in workspace: NiriWorkspaceState,
+        pairs: [(NiriContainer, NiriLayoutSnapshot.Column)]
+    ) {
+        guard let savedCount else { return }
+        switch orientation {
+        case .horizontal:
+            guard workspace.manualWidthColumnCount == nil || workspace.manualWidthColumnCount == savedCount else {
+                return
+            }
+            workspace.manualWidthColumnCount = savedCount
+            for (column, saved) in pairs {
+                column.fittedWidth = saved.sizing.fittedWidth
+                column.cachedWidth = 0
+            }
+        case .vertical:
+            guard workspace.manualHeightColumnCount == nil || workspace.manualHeightColumnCount == savedCount else {
+                return
+            }
+            workspace.manualHeightColumnCount = savedCount
+            for (column, saved) in pairs {
+                column.fittedHeight = saved.sizing.fittedHeight
+                column.cachedHeight = 0
+            }
+        }
+    }
+
+    private func hasMatchingUnmodifiedAwayColumns(
+        _ restoredColumns: [NiriContainer],
+        comparedTo savedColumns: [NiriLayoutSnapshot.Column]
+    ) -> Bool {
+        guard restoredColumns.count == savedColumns.count else { return false }
+        return zip(restoredColumns, savedColumns).allSatisfy { column, saved in
+            column.windowNodes.map(\.token) == saved.windows
+                && column.displayMode == saved.displayMode
+                && hasUnmodifiedContainerSizing(column, comparedTo: saved.sizing.sizing)
+        }
+    }
+
+    private func hasUnmodifiedContainerSizing(
+        _ column: NiriContainer,
+        comparedTo saved: NiriContainerSizingState
+    ) -> Bool {
+        column.width == saved.width
+            && column.presetWidthIdx == saved.presetWidthIndex
+            && column.isFullWidth == saved.isFullWidth
+            && column.savedWidth == saved.savedWidth
+            && column.height == saved.height
+            && column.isFullHeight == saved.isFullHeight
+            && column.savedHeight == saved.savedHeight
     }
 
     private func awayColumnIndex(

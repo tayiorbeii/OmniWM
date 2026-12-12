@@ -2301,7 +2301,7 @@ final class WindowQuickActionsTests: XCTestCase {
         XCTAssertEqual(fixture.controller.gatherAppWindows(bundleId: WMController.finderBundleID), .notFound)
     }
 
-    func testNiriSummonJoinAndGatherRejectLiveDragPlaceholdersAndHandleEmptyDestination() async throws {
+    func testNiriSummonJoinAndGatherRejectLiveDragPlaceholdersAndHandleEmptyDestination() throws {
         let monitor = NiriGatherFixture.monitor(displayId: 9128)
         let fixture = try NiriGatherFixture(
             prefix: "PlaceholderAndEmptyGather",
@@ -2508,10 +2508,84 @@ final class WindowQuickActionsTests: XCTestCase {
         XCTAssertEqual(controller.workspaceManager.workspace(for: chrome), ws4)
     }
 
-    func testCrossWorkspaceSummonJoinPreservesManualFittedColumnSizingOnSuccessAndRollback() async throws {
-        let monitor = NiriGatherFixture.monitor(displayId: 9130, width: 1_200, height: 800)
+    func testCrossWorkspaceSummonJoinPreservesManualFittedColumnSizingOnSuccessAndRollback() throws {
+        try verifyCrossWorkspaceSummonJoinFittedSizing(orientation: .horizontal, displayId: 9130)
+        try verifyCrossWorkspaceSummonJoinFittedSizing(orientation: .vertical, displayId: 9133)
+        try verifyDestinationUndoRestoresOrPreservesSourceFittedSizing(orientation: .horizontal, displayId: 9134)
+        try verifyDestinationUndoRestoresOrPreservesSourceFittedSizing(orientation: .vertical, displayId: 9135)
+    }
+
+    func testCrossWorkspaceHistoryUndoPreservesEntryOnSuppressedTransferAndRemotePlaceholder() throws {
+        let monitor = NiriGatherFixture.monitor(displayId: 9131)
         let fixture = try NiriGatherFixture(
-            prefix: "FittedColumnSummonJoin",
+            prefix: "SuppressedAndPlaceholderReplay",
+            monitors: [monitor],
+            workspaces: [
+                .init(name: "1", layoutType: .niri),
+                .init(name: "2", layoutType: .niri),
+                .init(name: "3", layoutType: .niri)
+            ]
+        )
+        defer { fixture.controller.layoutRefreshController.resetState() }
+
+        let ws1 = fixture.workspace("1")
+        let ws2 = fixture.workspace("2")
+        let ws3 = fixture.workspace("3")
+        XCTAssertTrue(fixture.manager.setActiveWorkspace(ws3, on: monitor.id))
+        fixture.add([1], to: ws1)
+        fixture.add([2], to: ws2)
+
+        let handle1 = try XCTUnwrap(fixture.manager.handle(for: fixture.token(1)))
+        XCTAssertTrue(fixture.controller.moveCommandPaletteWindowToEmptyWorkspace(handle1, to: ws3))
+        XCTAssertEqual(fixture.manager.workspace(for: fixture.token(1)), ws3)
+        XCTAssertEqual(fixture.engine.layoutHistoryCounts(in: ws3).undo, 1)
+
+        XCTAssertTrue(fixture.manager.setWindowMinimized(true, token: fixture.token(1)))
+        XCTAssertTrue(fixture.manager.isWindowSuppressedByMacOS(fixture.token(1)))
+        XCTAssertFalse(fixture.handler.stepLayoutHistory(.undo, in: ws3))
+        XCTAssertEqual(fixture.manager.workspace(for: fixture.token(1)), ws3)
+        XCTAssertEqual(fixture.engine.layoutHistoryCounts(in: ws3).undo, 1)
+        XCTAssertTrue(fixture.manager.setWindowMinimized(false, token: fixture.token(1)))
+
+        let dropSpace = NiriContainer()
+        dropSpace.isLiveDropSpace = true
+        fixture.manager.withEngineMutationScope(in: ws1) {
+            fixture.engine.root(for: ws1)?.appendChild(dropSpace)
+        }
+        XCTAssertFalse(fixture.handler.stepLayoutHistory(.undo, in: ws3))
+        XCTAssertEqual(fixture.manager.workspace(for: fixture.token(1)), ws3)
+        XCTAssertEqual(fixture.engine.layoutHistoryCounts(in: ws3).undo, 1)
+        XCTAssertTrue(fixture.engine.hasLiveDragPlaceholders(in: ws1))
+        fixture.manager.withEngineMutationScope(in: ws1) {
+            dropSpace.remove()
+        }
+
+        XCTAssertTrue(fixture.handler.stepLayoutHistory(.undo, in: ws3))
+        XCTAssertEqual(fixture.manager.workspace(for: fixture.token(1)), ws1)
+        XCTAssertTrue(fixture.layout(ws3).isEmpty)
+        XCTAssertEqual(fixture.engine.layoutHistoryCounts(in: ws3).redo, 1)
+
+        let homeSpot = NiriContainer()
+        homeSpot.isLiveHomeSpot = true
+        fixture.manager.withEngineMutationScope(in: ws1) {
+            fixture.engine.root(for: ws1)?.appendChild(homeSpot)
+        }
+        XCTAssertFalse(fixture.handler.stepLayoutHistory(.redo, in: ws3))
+        XCTAssertEqual(fixture.manager.workspace(for: fixture.token(1)), ws1)
+        XCTAssertEqual(fixture.engine.layoutHistoryCounts(in: ws3).redo, 1)
+        XCTAssertTrue(fixture.engine.hasLiveDragPlaceholders(in: ws1))
+        fixture.manager.withEngineMutationScope(in: ws1) {
+            homeSpot.remove()
+        }
+
+        XCTAssertTrue(fixture.handler.stepLayoutHistory(.redo, in: ws3))
+        XCTAssertEqual(fixture.manager.workspace(for: fixture.token(1)), ws3)
+    }
+
+    func testCrossWorkspaceUndoPreservesSurvivingSourceActiveTabByIdentity() throws {
+        let monitor = NiriGatherFixture.monitor(displayId: 9132)
+        let fixture = try NiriGatherFixture(
+            prefix: "SurvivingTabIdentity",
             monitors: [monitor],
             workspaces: [
                 .init(name: "1", layoutType: .niri),
@@ -2520,13 +2594,60 @@ final class WindowQuickActionsTests: XCTestCase {
         )
         defer { fixture.controller.layoutRefreshController.resetState() }
 
-        let controller = fixture.controller
-        controller.motionPolicy.animationsEnabled = false
-        controller.settings.niri.visibleContainerCount = 3
-        controller.settings.niri.fitToVisibleContainerCount = true
-        controller.settings.niri.defaultContainerPrimarySpan = nil
-        controller.updateNiriConfig(visibleContainerCount: 3, defaultContainerPrimarySpan: .some(nil))
-        controller.applyNiriStripPolicies()
+        let ws1 = fixture.workspace("1")
+        let ws2 = fixture.workspace("2")
+        XCTAssertTrue(fixture.manager.setActiveWorkspace(ws1, on: monitor.id))
+        fixture.add([1, 2], to: ws1)
+        fixture.add([3, 4, 5], to: ws2)
+        fixture.stack(4, onto: 3, in: ws2)
+        fixture.stack(5, onto: 3, in: ws2)
+        fixture.manager.withEngineMutationScope(in: ws2) {
+            guard let sourceCol = fixture.engine.columns(in: ws2).first else {
+                return XCTFail("Missing source column")
+            }
+            sourceCol.displayMode = .tabbed
+            sourceCol.setActiveTileIdx(2)
+            fixture.engine.updateTabbedColumnVisibility(column: sourceCol)
+        }
+        let initialCol = try XCTUnwrap(fixture.engine.columns(in: ws2).first)
+        XCTAssertEqual(initialCol.activeWindow?.token, fixture.token(5))
+        XCTAssertFalse(try XCTUnwrap(fixture.node(5, in: ws2)).isHiddenInTabbedMode)
+
+        fixture.select(1, in: ws1)
+        _ = fixture.manager.setManagedFocus(fixture.token(1), in: ws1, onMonitor: monitor.id)
+        let handle3 = try XCTUnwrap(fixture.manager.handle(for: fixture.token(3)))
+        XCTAssertEqual(
+            fixture.controller.windowActionHandler.summonAndJoinSideColumnOutcome(
+                handle: handle3, side: .right, anchorToken: fixture.token(1), anchorWorkspaceId: ws1
+            ),
+            .summoned
+        )
+        XCTAssertEqual(fixture.layout(ws2), [[4, 5]])
+        let survivingCol = try XCTUnwrap(fixture.engine.columns(in: ws2).first)
+        XCTAssertEqual(survivingCol.activeTileIdx, 1)
+        XCTAssertEqual(survivingCol.activeWindow?.token, fixture.token(5))
+
+        XCTAssertTrue(fixture.handler.stepLayoutHistory(.undo, in: ws1))
+        XCTAssertEqual(fixture.layout(ws2), [[3, 4, 5]])
+        let restoredCol = try XCTUnwrap(fixture.engine.columns(in: ws2).first)
+        XCTAssertEqual(restoredCol.activeTileIdx, 2)
+        XCTAssertEqual(restoredCol.activeWindow?.token, fixture.token(5))
+        XCTAssertFalse(try XCTUnwrap(fixture.node(5, in: ws2)).isHiddenInTabbedMode)
+        XCTAssertTrue(try XCTUnwrap(fixture.node(3, in: ws2)).isHiddenInTabbedMode)
+        XCTAssertTrue(try XCTUnwrap(fixture.node(4, in: ws2)).isHiddenInTabbedMode)
+    }
+
+    private func verifyCrossWorkspaceSummonJoinFittedSizing(
+        orientation: Monitor.Orientation,
+        displayId: UInt32
+    ) throws {
+        let (fixture, monitor) = try makeFittedSizingFixture(
+            prefix: "FittedColumnSummonJoin-\(orientation)",
+            displayId: displayId,
+            orientation: orientation,
+            visibleCount: 3
+        )
+        defer { fixture.controller.layoutRefreshController.resetState() }
 
         let ws1 = fixture.workspace("1")
         let ws2 = fixture.workspace("2")
@@ -2536,80 +2657,276 @@ final class WindowQuickActionsTests: XCTestCase {
         fixture.select(1, in: ws1)
         _ = fixture.manager.setManagedFocus(fixture.token(1), in: ws1, onMonitor: monitor.id)
 
-        let runLayout: @MainActor (WorkspaceDescriptor.ID) -> Void = { workspaceId in
-            let viewport = fixture.manager.niriViewportState(for: workspaceId)
-            fixture.manager.withEngineMutationScope(in: workspaceId) {
-                _ = fixture.engine.calculateLayout(
-                    state: viewport,
-                    workspaceId: workspaceId,
-                    monitorFrame: monitor.visibleFrame,
-                    gaps: (0, 0),
-                    orientation: .horizontal
-                )
-            }
-        }
+        runFittedLayout(fixture, monitor: monitor, orientation: orientation, in: ws1)
+        runFittedLayout(fixture, monitor: monitor, orientation: orientation, in: ws2)
 
-        runLayout(ws1)
-        runLayout(ws2)
+        try applyManualPrimarySpan(
+            700,
+            columnIndex: 0,
+            fixture: fixture,
+            monitor: monitor,
+            orientation: orientation,
+            in: ws1
+        )
+        try applyManualPrimarySpan(
+            700,
+            columnIndex: 0,
+            fixture: fixture,
+            monitor: monitor,
+            orientation: orientation,
+            in: ws2
+        )
 
-        for workspaceId in [ws1, ws2] {
-            fixture.manager.withEngineMutationScope(in: workspaceId) {
-                let cols = fixture.engine.columns(in: workspaceId)
-                fixture.engine.beginManualPrimarySpanResize(cols[0], in: workspaceId, orientation: .horizontal)
-                cols[0].width = .fixed(700)
-                cols[0].cachedWidth = 700
-            }
-            runLayout(workspaceId)
-        }
-
-        for workspaceId in [ws1, ws2] {
-            let snap = try XCTUnwrap(fixture.engine.layoutSnapshot(in: workspaceId, focused: nil))
-            XCTAssertEqual(snap.manualWidthColumnCount, 2)
-            let cols = fixture.engine.columns(in: workspaceId)
-            XCTAssertEqual(cols[0].width, .fixed(700))
-            XCTAssertNil(cols[0].fittedWidth)
-            XCTAssertNotNil(cols[1].fittedWidth)
-        }
+        let expectedPeerFit = try XCTUnwrap(
+            columnFitSpan(fixture.engine.columns(in: ws1)[1], orientation: orientation)
+        )
+        XCTAssertEqual(expectedPeerFit, 600, accuracy: 0.5)
+        try assertFittedColumns(
+            fixture, workspaceId: ws1, orientation: orientation, count: 2, col0Fixed: 700,
+            peerFits: [1: expectedPeerFit]
+        )
+        try assertFittedColumns(
+            fixture, workspaceId: ws2, orientation: orientation, count: 2, col0Fixed: 700,
+            peerFits: [1: expectedPeerFit]
+        )
 
         let handle3 = try XCTUnwrap(fixture.manager.handle(for: fixture.token(3)))
-        controller.windowActionHandler.joinTargetIntoSideColumnOverride = { _, _ in false }
+        fixture.controller.windowActionHandler.joinTargetIntoSideColumnOverride = { _, _ in false }
         XCTAssertEqual(
-            controller.windowActionHandler.summonAndJoinSideColumnOutcome(
+            fixture.controller.windowActionHandler.summonAndJoinSideColumnOutcome(
                 handle: handle3, side: .right, anchorToken: fixture.token(1), anchorWorkspaceId: ws1
             ),
             .actionFailed
         )
-        controller.windowActionHandler.joinTargetIntoSideColumnOverride = nil
+        fixture.controller.windowActionHandler.joinTargetIntoSideColumnOverride = nil
 
-        runLayout(ws1)
-        runLayout(ws2)
-
+        runFittedLayout(fixture, monitor: monitor, orientation: orientation, in: ws1)
+        runFittedLayout(fixture, monitor: monitor, orientation: orientation, in: ws2)
         XCTAssertEqual(fixture.layout(ws1), [[1], [2]])
         XCTAssertEqual(fixture.layout(ws2), [[4], [3]])
-        for workspaceId in [ws1, ws2] {
-            let snap = try XCTUnwrap(fixture.engine.layoutSnapshot(in: workspaceId, focused: nil))
-            XCTAssertEqual(snap.manualWidthColumnCount, 2)
-            let cols = fixture.engine.columns(in: workspaceId)
-            XCTAssertEqual(cols[0].width, .fixed(700))
-            XCTAssertNil(cols[0].fittedWidth)
-            XCTAssertNotNil(cols[1].fittedWidth)
-        }
+        try assertFittedColumns(
+            fixture, workspaceId: ws1, orientation: orientation, count: 2, col0Fixed: 700,
+            peerFits: [1: expectedPeerFit]
+        )
+        try assertFittedColumns(
+            fixture, workspaceId: ws2, orientation: orientation, count: 2, col0Fixed: 700,
+            peerFits: [1: expectedPeerFit]
+        )
 
         XCTAssertEqual(
-            controller.windowActionHandler.summonAndJoinSideColumnOutcome(
+            fixture.controller.windowActionHandler.summonAndJoinSideColumnOutcome(
                 handle: handle3, side: .right, anchorToken: fixture.token(1), anchorWorkspaceId: ws1
             ),
             .summoned
         )
         XCTAssertEqual(fixture.layout(ws1), [[1], [2, 3]])
-        runLayout(ws1)
+        runFittedLayout(fixture, monitor: monitor, orientation: orientation, in: ws1)
+        try assertFittedColumns(
+            fixture, workspaceId: ws1, orientation: orientation, count: 2, col0Fixed: 700,
+            peerFits: [1: expectedPeerFit]
+        )
+    }
 
-        let postSuccessSnap = try XCTUnwrap(fixture.engine.layoutSnapshot(in: ws1, focused: nil))
-        XCTAssertEqual(postSuccessSnap.manualWidthColumnCount, 2)
-        let postSuccessCols = fixture.engine.columns(in: ws1)
-        XCTAssertEqual(postSuccessCols[0].width, .fixed(700))
-        XCTAssertNil(postSuccessCols[0].fittedWidth)
-        XCTAssertNotNil(postSuccessCols[1].fittedWidth)
+    private func verifyDestinationUndoRestoresOrPreservesSourceFittedSizing(
+        orientation: Monitor.Orientation,
+        displayId: UInt32
+    ) throws {
+        let (fixture, monitor) = try makeFittedSizingFixture(
+            prefix: "FittedSourceUndo-\(orientation)",
+            displayId: displayId,
+            orientation: orientation,
+            visibleCount: 4
+        )
+        defer { fixture.controller.layoutRefreshController.resetState() }
+
+        let ws1 = fixture.workspace("1")
+        let ws2 = fixture.workspace("2")
+        XCTAssertTrue(fixture.manager.setActiveWorkspace(ws1, on: monitor.id))
+        fixture.add([1, 2], to: ws1)
+        fixture.add([4, 5, 3], to: ws2)
+        fixture.select(1, in: ws1)
+        _ = fixture.manager.setManagedFocus(fixture.token(1), in: ws1, onMonitor: monitor.id)
+
+        runFittedLayout(fixture, monitor: monitor, orientation: orientation, in: ws1)
+        runFittedLayout(fixture, monitor: monitor, orientation: orientation, in: ws2)
+        try applyManualPrimarySpan(
+            300,
+            columnIndex: 0,
+            fixture: fixture,
+            monitor: monitor,
+            orientation: orientation,
+            in: ws2
+        )
+
+        let ws2ColsBefore = fixture.engine.columns(in: ws2)
+        let savedPeerFit1 = try XCTUnwrap(columnFitSpan(ws2ColsBefore[1], orientation: orientation))
+        let savedPeerFit2 = try XCTUnwrap(columnFitSpan(ws2ColsBefore[2], orientation: orientation))
+        XCTAssertEqual(savedPeerFit1, 400, accuracy: 0.5)
+        XCTAssertEqual(savedPeerFit2, 400, accuracy: 0.5)
+
+        let handle3 = try XCTUnwrap(fixture.manager.handle(for: fixture.token(3)))
+        XCTAssertEqual(
+            fixture.controller.windowActionHandler.summonAndJoinSideColumnOutcome(
+                handle: handle3, side: .right, anchorToken: fixture.token(1), anchorWorkspaceId: ws1
+            ),
+            .summoned
+        )
+        runFittedLayout(fixture, monitor: monitor, orientation: orientation, in: ws2)
+
+        let clearedSnap = try XCTUnwrap(fixture.engine.layoutSnapshot(in: ws2, focused: nil))
+        XCTAssertNil(axisManualCount(clearedSnap, orientation: orientation))
+        let relayoutPeerFit = try XCTUnwrap(columnFitSpan(fixture.engine.columns(in: ws2)[1], orientation: orientation))
+        XCTAssertEqual(relayoutPeerFit, 600, accuracy: 0.5)
+
+        XCTAssertTrue(fixture.handler.stepLayoutHistory(.undo, in: ws1))
+        runFittedLayout(fixture, monitor: monitor, orientation: orientation, in: ws2)
+        XCTAssertEqual(fixture.layout(ws2), [[4], [5], [3]])
+        try assertFittedColumns(
+            fixture,
+            workspaceId: ws2,
+            orientation: orientation,
+            count: 3,
+            col0Fixed: 300,
+            peerFits: [1: savedPeerFit1, 2: savedPeerFit2]
+        )
+
+        XCTAssertEqual(
+            fixture.controller.windowActionHandler.summonAndJoinSideColumnOutcome(
+                handle: handle3, side: .right, anchorToken: fixture.token(1), anchorWorkspaceId: ws1
+            ),
+            .summoned
+        )
+        runFittedLayout(fixture, monitor: monitor, orientation: orientation, in: ws2)
+        try applyManualPrimarySpan(
+            680,
+            columnIndex: 1,
+            fixture: fixture,
+            monitor: monitor,
+            orientation: orientation,
+            in: ws2
+        )
+
+        XCTAssertTrue(fixture.handler.stepLayoutHistory(.undo, in: ws1))
+        runFittedLayout(fixture, monitor: monitor, orientation: orientation, in: ws2)
+        XCTAssertEqual(fixture.layout(ws2), [[4], [5], [3]])
+        let intentionalCols = fixture.engine.columns(in: ws2)
+        XCTAssertEqual(columnSpec(intentionalCols[1], orientation: orientation), .fixed(680))
+        let intentionalSnap = try XCTUnwrap(fixture.engine.layoutSnapshot(in: ws2, focused: nil))
+        XCTAssertNotEqual(axisManualCount(intentionalSnap, orientation: orientation), 3)
+    }
+
+    private func makeFittedSizingFixture(
+        prefix: String,
+        displayId: UInt32,
+        orientation: Monitor.Orientation,
+        visibleCount: Int
+    ) throws -> (NiriGatherFixture, Monitor) {
+        let width: CGFloat = orientation == .horizontal ? 1_200 : 800
+        let height: CGFloat = orientation == .horizontal ? 800 : 1_200
+        let monitor = NiriGatherFixture.monitor(displayId: displayId, width: width, height: height)
+        let fixture = try NiriGatherFixture(
+            prefix: prefix,
+            monitors: [monitor],
+            workspaces: [
+                .init(name: "1", layoutType: .niri),
+                .init(name: "2", layoutType: .niri)
+            ]
+        )
+        let controller = fixture.controller
+        controller.motionPolicy.animationsEnabled = false
+        controller.settings.monitors.updateOrientationSettings(
+            MonitorOrientationSettings(
+                monitorName: monitor.name,
+                monitorDisplayId: monitor.displayId,
+                orientation: orientation
+            ),
+            for: monitor
+        )
+        controller.syncMonitorsToNiriEngine()
+        controller.settings.niri.visibleContainerCount = visibleCount
+        controller.settings.niri.fitToVisibleContainerCount = true
+        controller.settings.niri.defaultContainerPrimarySpan = nil
+        controller.updateNiriConfig(visibleContainerCount: visibleCount, defaultContainerPrimarySpan: .some(nil))
+        controller.applyNiriStripPolicies()
+        return (fixture, monitor)
+    }
+
+    private func runFittedLayout(
+        _ fixture: NiriGatherFixture,
+        monitor: Monitor,
+        orientation: Monitor.Orientation,
+        in workspaceId: WorkspaceDescriptor.ID
+    ) {
+        let viewport = fixture.manager.niriViewportState(for: workspaceId)
+        fixture.manager.withEngineMutationScope(in: workspaceId) {
+            _ = fixture.engine.calculateLayout(
+                state: viewport,
+                workspaceId: workspaceId,
+                monitorFrame: monitor.visibleFrame,
+                gaps: (0, 0),
+                orientation: orientation
+            )
+        }
+    }
+
+    private func applyManualPrimarySpan(
+        _ span: CGFloat,
+        columnIndex: Int,
+        fixture: NiriGatherFixture,
+        monitor: Monitor,
+        orientation: Monitor.Orientation,
+        in workspaceId: WorkspaceDescriptor.ID
+    ) throws {
+        fixture.manager.withEngineMutationScope(in: workspaceId) {
+            let cols = fixture.engine.columns(in: workspaceId)
+            guard cols.indices.contains(columnIndex) else {
+                return XCTFail("Missing column \(columnIndex)")
+            }
+            let column = cols[columnIndex]
+            fixture.engine.beginManualPrimarySpanResize(column, in: workspaceId, orientation: orientation)
+            if orientation == .horizontal {
+                column.width = .fixed(span)
+                column.cachedWidth = span
+            } else {
+                column.height = .fixed(span)
+                column.cachedHeight = span
+            }
+        }
+        runFittedLayout(fixture, monitor: monitor, orientation: orientation, in: workspaceId)
+    }
+
+    private func assertFittedColumns(
+        _ fixture: NiriGatherFixture,
+        workspaceId: WorkspaceDescriptor.ID,
+        orientation: Monitor.Orientation,
+        count: Int,
+        col0Fixed: CGFloat,
+        peerFits: [Int: CGFloat]
+    ) throws {
+        let snap = try XCTUnwrap(fixture.engine.layoutSnapshot(in: workspaceId, focused: nil))
+        XCTAssertEqual(axisManualCount(snap, orientation: orientation), count)
+        let cols = fixture.engine.columns(in: workspaceId)
+        XCTAssertEqual(columnSpec(cols[0], orientation: orientation), .fixed(col0Fixed))
+        XCTAssertNil(columnFitSpan(cols[0], orientation: orientation))
+        for (index, expectedFit) in peerFits {
+            let actualFit = try XCTUnwrap(columnFitSpan(cols[index], orientation: orientation))
+            XCTAssertEqual(actualFit, expectedFit, accuracy: 0.5)
+        }
+    }
+
+    private func axisManualCount(
+        _ snapshot: NiriLayoutSnapshot,
+        orientation: Monitor.Orientation
+    ) -> Int? {
+        orientation == .horizontal ? snapshot.manualWidthColumnCount : snapshot.manualHeightColumnCount
+    }
+
+    private func columnSpec(_ column: NiriContainer, orientation: Monitor.Orientation) -> ProportionalSize {
+        orientation == .horizontal ? column.width : column.height
+    }
+
+    private func columnFitSpan(_ column: NiriContainer, orientation: Monitor.Orientation) -> CGFloat? {
+        orientation == .horizontal ? column.fittedWidth : column.fittedHeight
     }
 
     private func registerApp(
