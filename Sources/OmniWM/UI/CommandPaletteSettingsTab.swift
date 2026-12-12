@@ -18,7 +18,7 @@ struct CommandPaletteSettingsTab: View {
                 Toggle("Remember Last Mode", isOn: Bindable(settings.commandPalette).rememberLastMode)
                     .settingsField(.commandPaletteRememberLastMode)
                 SettingsCaption(
-                    "Reopen the last selected mode when opening the Command Palette. When off, Open Command Palette always starts on Windows."
+                    "Reopen the last selected mode when opening the Command Palette. When off, Open Command Palette starts on Windows unless Unified Search is enabled or Windows is disabled."
                 )
             }
 

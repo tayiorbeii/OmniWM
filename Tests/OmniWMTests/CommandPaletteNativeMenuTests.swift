@@ -45,7 +45,7 @@ final class CommandPaletteNativeMenuTests: XCTestCase {
         let fixture = CommandPaletteFocusFixture(initialMode: restoredMode)
         defer { fixture.cleanup() }
         let names = disabled.map { "'\($0.rawValue)'" }.joined(separator: ", ")
-        let source = "return { commandPalette = { disabledModes = { \(names) } } }"
+        let source = "return { commandPalette = { disabledModes = { \(names) }, rememberLastMode = true } }"
         let config = try SettingsLuauFixture.decode(Data(source.utf8))
         let settings = fixture.controller.settings.commandPalette
         settings.apply(config.commandPalette)
