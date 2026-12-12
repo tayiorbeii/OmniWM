@@ -4,6 +4,14 @@
 import CoreGraphics
 import Foundation
 
+struct NiriDepartedColumnRestore {
+    let workspaceId: WorkspaceDescriptor.ID
+    let columnId: NodeId
+    let departedTokens: [WindowToken]
+    let beforeColumn: NiriLayoutSnapshot.Column
+    let afterColumn: NiriLayoutSnapshot.Column
+}
+
 extension NiriLayoutEngine {
     func recordLayoutChanges(
         in mainWorkspaceId: WorkspaceDescriptor.ID,
@@ -34,10 +42,10 @@ extension NiriLayoutEngine {
                     arrived.append(token)
                 }
             }
-            let departed = previous.columns.contains { column in
-                column.windows.contains { locations[$0].map { $0 != workspaceId } ?? false }
+            let departedTokens = previous.columns.flatMap(\.windows).filter {
+                locations[$0].map { $0 != workspaceId } ?? false
             }
-            guard !arrived.isEmpty || departed else {
+            guard !arrived.isEmpty || !departedTokens.isEmpty else {
                 if workspaceId == mainWorkspaceId, !after.hasSameLayout(as: previous) {
                     ensureState(for: workspaceId).layoutHistory.record(previous, after: after, timing: timing)
                 }
@@ -47,6 +55,9 @@ extension NiriLayoutEngine {
             entry.away = Dictionary(grouping: arrived) { origins[$0]! }.compactMap { origin, tokens in
                 before[origin].map { NiriLayoutAway(workspaceId: origin, tokens: tokens, snapshot: $0) }
             }
+            entry.departedRestores = departedTokens.isEmpty ? [] : departedColumnRestores(
+                departedTokens: departedTokens, before: before, after: afters, excluding: workspaceId
+            )
             ensureState(for: workspaceId).layoutHistory.record(entry, after: after, timing: timing)
         }
     }
@@ -142,14 +153,13 @@ extension NiriLayoutEngine {
             let hostColumn = stayed.first?.parent as? NiriContainer
             let container = hostColumn ?? NiriContainer()
             let preservedActiveWindow = hostColumn == nil ? nil : container.activeWindow
-            let wanted = column.windows.compactMap { availableWindows[$0] }
-                .filter { moved.contains($0.token) || $0.parent === container }
-            for (position, window) in wanted.enumerated()
-                where window.parent !== container || container.children.firstIndex(where: { $0 === window }) != position
-            {
-                container.insertChild(window, at: position)
-            }
             if hostColumn == nil {
+                for (position, window) in returning.enumerated()
+                    where window.parent !== container
+                    || container.children.firstIndex(where: { $0 === window }) != position
+                {
+                    container.insertChild(window, at: position)
+                }
                 removeEmptiedNonPlaceholderColumns(in: root)
                 root.insertChild(
                     container,
@@ -159,12 +169,65 @@ extension NiriLayoutEngine {
                 container.displayMode = column.displayMode
                 container.setActiveTileIdx(column.activeTile)
             } else {
+                insertReturningAwayWindows(
+                    savedTokens: column.windows,
+                    moved: moved,
+                    into: container,
+                    windows: availableWindows
+                )
                 restoreReturningAwayWindows(returning, in: container, saved: column, active: preservedActiveWindow)
             }
             updateTabbedColumnVisibility(column: container)
         }
         removeEmptiedNonPlaceholderColumns(in: root)
         restoreAwayManualFittedSizing(from: away.snapshot, in: workspace)
+    }
+
+    private func insertReturningAwayWindows(
+        savedTokens: [WindowToken],
+        moved: Set<WindowToken>,
+        into container: NiriContainer,
+        windows availableWindows: [WindowToken: NiriWindow]
+    ) {
+        var placed = Set(container.windowNodes.map(\.token).filter { !moved.contains($0) })
+        for (savedIndex, token) in savedTokens.enumerated()
+            where moved.contains(token)
+        {
+            guard let window = availableWindows[token], window.parent !== container else { continue }
+            let targetIndex = awayWindowIndex(
+                savedIndex, in: container, savedTokens: savedTokens, moved: moved, placed: placed
+            )
+            container.insertChild(window, at: targetIndex)
+            placed.insert(token)
+        }
+    }
+
+    private func awayWindowIndex(
+        _ index: Int,
+        in container: NiriContainer,
+        savedTokens: [WindowToken],
+        moved: Set<WindowToken>,
+        placed: Set<WindowToken>
+    ) -> Int {
+        let current = container.windowNodes
+        func position(of token: WindowToken) -> Int? {
+            current.firstIndex { $0.token == token }
+        }
+        if let previous = savedTokens[..<index].reversed().lazy
+            .filter({ placed.contains($0) })
+            .compactMap(position)
+            .first
+        {
+            return previous + 1
+        }
+        if let next = savedTokens[(index + 1)...].lazy
+            .filter({ !moved.contains($0) })
+            .compactMap(position)
+            .first
+        {
+            return next
+        }
+        return min(index, current.count)
     }
 
     private func restoreReturningAwayWindows(
@@ -287,17 +350,99 @@ extension NiriLayoutEngine {
         return min(index, current.count)
     }
 
+    func departedColumnRestores(
+        departedTokens: [WindowToken],
+        before: [WorkspaceDescriptor.ID: NiriLayoutSnapshot],
+        after: [WorkspaceDescriptor.ID: NiriLayoutSnapshot],
+        excluding sourceWorkspaceId: WorkspaceDescriptor.ID
+    ) -> [NiriDepartedColumnRestore] {
+        var tokensByDestination: [WorkspaceDescriptor.ID: Set<WindowToken>] = [:]
+        for (workspaceId, snapshot) in after where workspaceId != sourceWorkspaceId {
+            let present = Set(snapshot.columns.flatMap(\.windows))
+            let matched = Set(departedTokens.filter(present.contains))
+            if !matched.isEmpty { tokensByDestination[workspaceId] = matched }
+        }
+        var restores: [NiriDepartedColumnRestore] = []
+        for (workspaceId, movedSet) in tokensByDestination {
+            guard let beforeSnap = before[workspaceId], let afterSnap = after[workspaceId] else { continue }
+            for afterCol in afterSnap.columns {
+                let arrivedHere = afterCol.windows.filter(movedSet.contains)
+                let survivors = afterCol.windows.filter { !movedSet.contains($0) }
+                guard !arrivedHere.isEmpty, !survivors.isEmpty,
+                      let beforeCol = beforeSnap.columns.first(where: {
+                          $0.id == afterCol.id && $0.windows == survivors
+                      }),
+                      hasModifiedJoinedColumn(beforeCol, comparedTo: afterCol, survivors: survivors)
+                else { continue }
+                restores.append(NiriDepartedColumnRestore(
+                    workspaceId: workspaceId,
+                    columnId: afterCol.id,
+                    departedTokens: arrivedHere,
+                    beforeColumn: beforeCol,
+                    afterColumn: afterCol
+                ))
+            }
+        }
+        return restores
+    }
+
+    private func hasModifiedJoinedColumn(
+        _ beforeCol: NiriLayoutSnapshot.Column,
+        comparedTo afterCol: NiriLayoutSnapshot.Column,
+        survivors: [WindowToken]
+    ) -> Bool {
+        beforeCol.displayMode != afterCol.displayMode
+            || beforeCol.sizing.sizing != afterCol.sizing.sizing
+            || beforeCol.sizing.fittedWidth != afterCol.sizing.fittedWidth
+            || beforeCol.sizing.fittedHeight != afterCol.sizing.fittedHeight
+            || survivors.contains { beforeCol.sizing.windows[$0] != afterCol.sizing.windows[$0] }
+    }
+
+    func eligibleDepartedColumnRestores(
+        _ restores: [NiriDepartedColumnRestore],
+        movingFrom sourceTokensByWorkspace: [WorkspaceDescriptor.ID: Set<WindowToken>]
+    ) -> [NiriDepartedColumnRestore] {
+        restores.filter { restore in
+            let moving = sourceTokensByWorkspace[restore.workspaceId] ?? []
+            guard !moving.isEmpty,
+                  restore.departedTokens.allSatisfy(moving.contains),
+                  let col = root(for: restore.workspaceId)?.columns.first(where: { $0.id == restore.columnId }),
+                  col.windowNodes.map(\.token) == restore.afterColumn.windows,
+                  col.displayMode == restore.afterColumn.displayMode,
+                  hasUnmodifiedContainerSizing(col, comparedTo: restore.afterColumn.sizing.sizing)
+            else { return false }
+            let departedSet = Set(restore.departedTokens)
+            return col.windowNodes
+                .filter { !departedSet.contains($0.token) }
+                .allSatisfy { NiriWindowSpans($0, in: col) == restore.afterColumn.sizing.windows[$0.token] }
+        }
+    }
+
+    func applyDepartedColumnRestores(_ restores: [NiriDepartedColumnRestore]) {
+        for restore in restores {
+            guard let col = root(for: restore.workspaceId)?.columns.first(where: { $0.id == restore.columnId }),
+                  col.windowNodes.map(\.token) == restore.beforeColumn.windows
+            else { continue }
+            restore.beforeColumn.sizing.restore(to: col, engine: self)
+            col.displayMode = restore.beforeColumn.displayMode
+            col.setActiveTileIdx(restore.beforeColumn.activeTile)
+            updateTabbedColumnVisibility(column: col)
+        }
+    }
+
     func commitTransferredLayoutHistoryStep(
         _ direction: NiriLayoutHistoryDirection,
         in workspaceId: WorkspaceDescriptor.ID,
         inverse: NiriLayoutSnapshot,
-        awayRestores: [NiriLayoutAway]
+        awayRestores: [NiriLayoutAway],
+        departedRestores: [NiriDepartedColumnRestore] = []
     ) -> NiriLayoutHistoryStep? {
         let workspace = ensureState(for: workspaceId)
         guard let entry = workspace.layoutHistory.pop(direction) else { return nil }
         for away in awayRestores {
             restoreAwayColumns(away, in: away.workspaceId)
         }
+        applyDepartedColumnRestores(departedRestores)
         if !entry.columns.isEmpty {
             restoreLayoutSnapshot(entry, in: workspaceId)
         }

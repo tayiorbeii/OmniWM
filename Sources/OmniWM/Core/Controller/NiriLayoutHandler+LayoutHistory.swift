@@ -150,6 +150,10 @@ extension NiriLayoutHandler {
             return false
         }
         let drawn = engine.drawnLayout(in: workspaceId)
+        let bringInByOrigin = Dictionary(grouping: transfers.bringIn, by: \.from).mapValues { Set($0.map(\.token)) }
+        let eligibleDepartedRestores = engine.eligibleDepartedColumnRestores(
+            entry.departedRestores, movingFrom: bringInByOrigin
+        )
         guard executeLayoutHistoryTransfers(transfers, in: workspaceId) else { return false }
         let broughtBack = transfers.bringIn.last?.token
         let followed = followedTransferredWindow(
@@ -163,7 +167,11 @@ extension NiriLayoutHandler {
             frontsRestoredWindow: !keepingFocus && followed == nil
         ) { engine, wsId, _ in
             engine.commitTransferredLayoutHistoryStep(
-                direction, in: wsId, inverse: inverse, awayRestores: transfers.sendAway
+                direction,
+                in: wsId,
+                inverse: inverse,
+                awayRestores: transfers.sendAway,
+                departedRestores: eligibleDepartedRestores
             ).map { step in
                 broughtBack.map { NiriLayoutHistoryStep(focused: $0) } ?? step
             }

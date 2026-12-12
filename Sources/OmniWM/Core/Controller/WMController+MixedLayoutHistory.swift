@@ -42,10 +42,12 @@ extension WMController {
             guard let inverse = mixedHistoryInverse(moves, in: workspaceId),
                   let entry = takeMixedHistory(direction, in: workspaceId)
             else { return [] }
+            let eligibleRestores = eligibleMixedDepartedRestores(for: entry, moves: moves)
             let arrivals = detachMixedHistoryArrivals(moves, into: workspaceId, states: &states)
             let focused = arrivals.lastToken
             broughtBack = focused
             restoreMixedHistoryPeers(entry, moves: moves, states: &states)
+            niriEngine?.applyDepartedColumnRestores(eligibleRestores)
             let step = commitMixedHistory(
                 direction, in: workspaceId, entry: consume entry, inverse: consume inverse,
                 arrivals: consume arrivals
@@ -91,6 +93,26 @@ extension WMController {
             return false
         }
         return true
+    }
+
+    private func eligibleMixedDepartedRestores(
+        for entry: borrowing MixedLayoutHistoryEntry,
+        moves: borrowing [LayoutHistoryWindowMove]
+    ) -> [NiriDepartedColumnRestore] {
+        guard let niriEngine else { return [] }
+        let restores: [NiriDepartedColumnRestore] = switch entry {
+        case let .niri(snapshot): snapshot.departedRestores
+        case let .dwindle(saved): saved.transfer?.niriDepartedRestores ?? []
+        }
+        guard !restores.isEmpty else { return [] }
+        var movingFrom: [WorkspaceDescriptor.ID: Set<WindowToken>] = [:]
+        for index in moves.indices {
+            let move = moves[index]
+            if workspaceManager.activeLayoutKind(for: move.source) == .niri {
+                movingFrom[move.source, default: []].insert(move.token)
+            }
+        }
+        return niriEngine.eligibleDepartedColumnRestores(restores, movingFrom: movingFrom)
     }
 
     private func niriMixedHistoryMoves(

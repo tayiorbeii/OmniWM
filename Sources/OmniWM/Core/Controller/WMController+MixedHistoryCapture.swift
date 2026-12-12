@@ -65,12 +65,34 @@ extension WMController {
             focused: capture.niri.focused,
             foreignTransfer: NiriForeignTransfer(departed: niriDeparted, away: dwindleAway)
         )
+        let niriDepartedRestores = mixedNiriDepartedRestores(
+            dwindleDeparted: dwindleDeparted, capture: capture, niriEngine: niriEngine
+        )
         niriEngine.recordForeignLayoutHistory(entry: consume niri, in: capture.niriWorkspaceId)
         dwindleEngine.recordForeignLayoutHistory(
             entry: DwindleLayoutHistoryEntry(
-                snapshot: capture.dwindle, departed: dwindleDeparted, niriAway: niriAway
+                snapshot: capture.dwindle,
+                departed: dwindleDeparted,
+                niriAway: niriAway,
+                niriDepartedRestores: niriDepartedRestores
             ),
             in: capture.dwindleWorkspaceId
+        )
+    }
+
+    private func mixedNiriDepartedRestores(
+        dwindleDeparted: [WindowToken],
+        capture: borrowing MixedLayoutHistoryCapture,
+        niriEngine: NiriLayoutEngine
+    ) -> [NiriDepartedColumnRestore] {
+        guard !dwindleDeparted.isEmpty,
+              let niriAfter = niriEngine.layoutSnapshot(in: capture.niriWorkspaceId, focused: nil)
+        else { return [] }
+        return niriEngine.departedColumnRestores(
+            departedTokens: dwindleDeparted,
+            before: [capture.niriWorkspaceId: capture.niri],
+            after: [capture.niriWorkspaceId: niriAfter],
+            excluding: capture.dwindleWorkspaceId
         )
     }
 }

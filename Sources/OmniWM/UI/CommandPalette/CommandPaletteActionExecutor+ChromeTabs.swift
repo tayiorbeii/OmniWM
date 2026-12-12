@@ -70,8 +70,8 @@ extension CommandPaletteActionExecutor {
             let existingAssociation = controller.chromeTabRegistry.associatedChromeWindowId(for: focusedToken)
             if existingAssociation == nil || existingAssociation == chromeWindowId {
                 controller.chromeTabRegistry.recordAssociation(token: focusedToken, chromeWindowId: chromeWindowId)
+                return handle
             }
-            return handle
         }
         return nil
     }

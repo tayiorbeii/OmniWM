@@ -77,6 +77,7 @@ struct NiriLayoutSnapshot {
     let manualHeightColumnCount: Int?
     let focused: WindowToken?
     var away: [NiriLayoutAway] = []
+    var departedRestores: [NiriDepartedColumnRestore] = []
     var foreignTransfer: NiriForeignTransfer?
 
     static var empty: NiriLayoutSnapshot {

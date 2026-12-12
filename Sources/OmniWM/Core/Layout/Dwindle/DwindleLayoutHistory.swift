@@ -32,13 +32,16 @@ struct DwindleLayoutTransfer {
 
     let departed: [WindowToken]
     private let peers: Peers
+    let niriDepartedRestores: [NiriDepartedColumnRestore]
 
     init(
         departed: consuming[WindowToken],
         away: consuming[DwindleLayoutAway],
-        niriAway: consuming[NiriLayoutAway]?
+        niriAway: consuming[NiriLayoutAway]?,
+        niriDepartedRestores: [NiriDepartedColumnRestore] = []
     ) {
         self.departed = departed
+        self.niriDepartedRestores = niriDepartedRestores
         if let niriAway = consume niriAway {
             peers = .mixed(away, niriAway)
         } else {
@@ -75,13 +78,19 @@ struct DwindleLayoutHistoryEntry {
         snapshot: consuming DwindleLayoutSnapshot,
         departed: consuming[WindowToken] = [],
         away: consuming[DwindleLayoutAway] = [],
-        niriAway: consuming[NiriLayoutAway]? = nil
+        niriAway: consuming[NiriLayoutAway]? = nil,
+        niriDepartedRestores: [NiriDepartedColumnRestore] = []
     ) {
         self.snapshot = snapshot
-        if departed.isEmpty, away.isEmpty, niriAway == nil {
+        if departed.isEmpty, away.isEmpty, niriAway == nil, niriDepartedRestores.isEmpty {
             transfer = nil
         } else {
-            transfer = DwindleLayoutTransfer(departed: departed, away: away, niriAway: niriAway)
+            transfer = DwindleLayoutTransfer(
+                departed: departed,
+                away: away,
+                niriAway: niriAway,
+                niriDepartedRestores: niriDepartedRestores
+            )
         }
     }
 

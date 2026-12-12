@@ -2774,6 +2774,242 @@ final class WindowQuickActionsTests: XCTestCase {
         XCTAssertEqual(fixture.layout(ws1), [[1], [2], [3]])
     }
 
+    func testSourceInitiatedUndoRestoresDestinationNormalStackAndSizingForNiriAndDwindle() throws {
+        try verifySourceInitiatedUndoRestoresDestination(sourceIsDwindle: false, displayId: 9139)
+        try verifySourceInitiatedUndoRestoresDestination(sourceIsDwindle: true, displayId: 9140)
+    }
+
+    func testAwayRestorationPreservesIndependentSurvivorTabReordering() throws {
+        let monitor = NiriGatherFixture.monitor(displayId: 9141)
+        let fixture = try NiriGatherFixture(
+            prefix: "AwayReorderPreservation",
+            monitors: [monitor],
+            workspaces: [
+                .init(name: "1", layoutType: .niri),
+                .init(name: "2", layoutType: .niri)
+            ]
+        )
+        defer { fixture.controller.layoutRefreshController.resetState() }
+
+        let ws1 = fixture.workspace("1")
+        let ws2 = fixture.workspace("2")
+        XCTAssertTrue(fixture.manager.setActiveWorkspace(ws1, on: monitor.id))
+        fixture.add([1, 2], to: ws1)
+        fixture.add([3, 4, 5], to: ws2)
+        fixture.stack(4, onto: 3, in: ws2)
+        fixture.stack(5, onto: 3, in: ws2)
+        fixture.manager.withEngineMutationScope(in: ws2) {
+            guard let sourceCol = fixture.engine.columns(in: ws2).first else {
+                return XCTFail("Missing source column")
+            }
+            sourceCol.displayMode = .tabbed
+            sourceCol.setActiveTileIdx(2)
+            fixture.engine.updateTabbedColumnVisibility(column: sourceCol)
+        }
+
+        fixture.select(1, in: ws1)
+        _ = fixture.manager.setManagedFocus(fixture.token(1), in: ws1, onMonitor: monitor.id)
+        let handle3 = try XCTUnwrap(fixture.manager.handle(for: fixture.token(3)))
+        XCTAssertEqual(
+            fixture.controller.windowActionHandler.summonAndJoinSideColumnOutcome(
+                handle: handle3, side: .right, anchorToken: fixture.token(1), anchorWorkspaceId: ws1
+            ),
+            .summoned
+        )
+        XCTAssertEqual(fixture.layout(ws2), [[4, 5]])
+
+        fixture.manager.withEngineMutationScope(in: ws2) {
+            guard let col = fixture.engine.columns(in: ws2).first,
+                  let node5 = fixture.node(5, in: ws2)
+            else {
+                return XCTFail("Missing surviving tab column")
+            }
+            col.insertChild(node5, at: 0)
+            col.setActiveTileIdx(0)
+            fixture.engine.updateTabbedColumnVisibility(column: col)
+        }
+        XCTAssertEqual(fixture.layout(ws2), [[5, 4]])
+
+        XCTAssertTrue(fixture.handler.stepLayoutHistory(.undo, in: ws1))
+        XCTAssertEqual(fixture.layout(ws2), [[5, 3, 4]])
+        let restoredCol = try XCTUnwrap(fixture.engine.columns(in: ws2).first)
+        XCTAssertEqual(restoredCol.activeWindow?.token, fixture.token(5))
+        XCTAssertEqual(restoredCol.activeTileIdx, 0)
+        XCTAssertFalse(try XCTUnwrap(fixture.node(5, in: ws2)).isHiddenInTabbedMode)
+        XCTAssertTrue(try XCTUnwrap(fixture.node(3, in: ws2)).isHiddenInTabbedMode)
+        XCTAssertTrue(try XCTUnwrap(fixture.node(4, in: ws2)).isHiddenInTabbedMode)
+    }
+
+    func testOrdinaryChromeTabSelectionRejectsConflictingFocusedChromeWindowAssociation() async throws {
+        let recorder = ChromeTabRecorder()
+        var navigatedTokens: [WindowToken] = []
+        var summonedRightTokens: [WindowToken] = []
+        let fixture = CommandPaletteFocusFixture { environment in
+            environment.shiftSideState = { _ in recorder.shiftSide }
+            environment.fetchChromeTabs = { _, _ in recorder.tabsToReturn }
+            environment.selectChromeTab = { _, tabId in
+                recorder.selectedTabIds.append(tabId)
+                return ChromeTabSelectionResult(chromeWindowId: "502", tabId: tabId)
+            }
+            environment.summonWindowRight = { _, handle, _, _ in
+                summonedRightTokens.append(handle.id)
+            }
+            environment.navigateToWindow = { _, handle in
+                navigatedTokens.append(handle.id)
+            }
+            environment.stopFileSearch = {}
+            environment.stopApplicationSearch = {}
+        }
+        defer { fixture.cleanup() }
+
+        let controller = fixture.controller
+        let ws1 = try XCTUnwrap(controller.workspaceManager.workspaceId(for: "1", createIfMissing: true))
+        let ws2 = try XCTUnwrap(controller.workspaceManager.workspaceId(for: "2", createIfMissing: true))
+        let anchor = WindowToken(pid: 91_421, windowId: 91_421)
+        let chromeA = WindowToken(pid: 91_422, windowId: 91_422)
+        for (token, ws) in [(anchor, ws1), (chromeA, ws2)] {
+            _ = controller.workspaceManager.addWindow(
+                WindowAdmissionTestSupport.axRef(for: token),
+                pid: token.pid,
+                windowId: token.windowId,
+                to: ws
+            )
+        }
+        registerApp(
+            controller,
+            token: chromeA,
+            name: "Google Chrome",
+            bundleId: ChromeAppleScriptBridge.googleChromeBundleId
+        )
+        controller.chromeTabRegistry.recordAssociation(token: chromeA, chromeWindowId: "501")
+        _ = controller.workspaceManager.setManagedFocus(chromeA, in: ws2, onMonitor: nil)
+        XCTAssertEqual(controller.workspaceManager.nativeManagedFocusToken, chromeA)
+
+        recorder.tabsToReturn = [
+            ChromeTabEntry(
+                tabId: "tab-502",
+                chromeWindowId: "502",
+                title: "Moved Unindexed Window Tab",
+                url: "https://example.com/unindexed-502",
+                profileName: nil,
+                windowToken: nil,
+                workspaceName: nil
+            )
+        ]
+
+        _ = try fixture.show(mode: .windows)
+        fixture.palette.searchText = "unindexed-502"
+        await waitUntil { fixture.palette.filteredBrowserTabs.map(\.id) == ["tab-502"] }
+        fixture.palette.selectedItemID = .browserTab("tab-502")
+        fixture.palette.selectCurrent(trigger: .alternate)
+        await waitUntil { recorder.selectedTabIds.count == 1 }
+        for _ in 0 ..< 5 {
+            await Task.yield()
+        }
+
+        _ = try fixture.show(mode: .windows)
+        fixture.palette.searchText = "unindexed-502"
+        await waitUntil { fixture.palette.filteredBrowserTabs.map(\.id) == ["tab-502"] }
+        fixture.palette.selectedItemID = .browserTab("tab-502")
+        fixture.palette.selectCurrent(trigger: .primary)
+        await waitUntil { recorder.selectedTabIds.count == 2 }
+        for _ in 0 ..< 5 {
+            await Task.yield()
+        }
+
+        XCTAssertEqual(recorder.selectedTabIds, ["tab-502", "tab-502"])
+        XCTAssertTrue(summonedRightTokens.isEmpty)
+        XCTAssertTrue(navigatedTokens.isEmpty)
+        XCTAssertEqual(controller.chromeTabRegistry.associatedChromeWindowId(for: chromeA), "501")
+    }
+
+    private func verifySourceInitiatedUndoRestoresDestination(
+        sourceIsDwindle: Bool,
+        displayId: UInt32
+    ) throws {
+        let monitor = NiriGatherFixture.monitor(displayId: displayId)
+        let fixture = try NiriGatherFixture(
+            prefix: sourceIsDwindle ? "DwindleSourceUndoDest" : "NiriSourceUndoDest",
+            monitors: [monitor],
+            workspaces: [
+                .init(name: "1", layoutType: .niri),
+                .init(name: "2", layoutType: sourceIsDwindle ? .dwindle : .niri)
+            ]
+        )
+        defer { fixture.controller.layoutRefreshController.resetState() }
+
+        let wsDest = fixture.workspace("1")
+        let wsSource = fixture.workspace("2")
+        XCTAssertTrue(fixture.manager.setActiveWorkspace(wsDest, on: monitor.id))
+        fixture.add([1, 2, 3], to: wsDest)
+        fixture.stack(3, onto: 2, in: wsDest)
+        fixture.add(sourceIsDwindle ? [4, 5] : [4], to: wsSource)
+        fixture.manager.withEngineMutationScope(in: wsDest) {
+            let cols = fixture.engine.columns(in: wsDest)
+            guard cols.count == 2,
+                  let node2 = fixture.node(2, in: wsDest),
+                  let node3 = fixture.node(3, in: wsDest)
+            else {
+                return XCTFail("Missing destination columns")
+            }
+            cols[1].displayMode = .normal
+            cols[1].width = .fixed(520)
+            node2.height = .auto(weight: 0.7)
+            node3.height = .auto(weight: 0.3)
+        }
+
+        let performUndo: @MainActor () -> Bool = {
+            sourceIsDwindle
+                ? fixture.controller.dwindleLayoutHandler.stepLayoutHistory(.undo, in: wsSource)
+                : fixture.handler.stepLayoutHistory(.undo, in: wsSource)
+        }
+
+        fixture.select(1, in: wsDest)
+        _ = fixture.manager.setManagedFocus(fixture.token(1), in: wsDest, onMonitor: monitor.id)
+        let handle4 = try XCTUnwrap(fixture.manager.handle(for: fixture.token(4)))
+        XCTAssertEqual(
+            fixture.controller.windowActionHandler.summonAndJoinSideColumnOutcome(
+                handle: handle4, side: .right, anchorToken: fixture.token(1), anchorWorkspaceId: wsDest
+            ),
+            .summoned
+        )
+        XCTAssertEqual(fixture.layout(wsDest), [[1], [2, 3, 4]])
+        XCTAssertEqual(fixture.engine.columns(in: wsDest)[1].displayMode, .tabbed)
+        XCTAssertTrue(try XCTUnwrap(fixture.node(2, in: wsDest)).isHiddenInTabbedMode)
+        XCTAssertTrue(try XCTUnwrap(fixture.node(3, in: wsDest)).isHiddenInTabbedMode)
+
+        XCTAssertTrue(performUndo())
+        XCTAssertEqual(fixture.manager.workspace(for: fixture.token(4)), wsSource)
+        XCTAssertEqual(fixture.layout(wsDest), [[1], [2, 3]])
+        let restoredCol = try XCTUnwrap(fixture.engine.columns(in: wsDest).last)
+        XCTAssertEqual(restoredCol.displayMode, .normal)
+        XCTAssertEqual(restoredCol.width, .fixed(520))
+        let restored2 = try XCTUnwrap(fixture.node(2, in: wsDest))
+        let restored3 = try XCTUnwrap(fixture.node(3, in: wsDest))
+        XCTAssertFalse(restored2.isHiddenInTabbedMode)
+        XCTAssertFalse(restored3.isHiddenInTabbedMode)
+        XCTAssertEqual(restored2.height, .auto(weight: 0.7))
+        XCTAssertEqual(restored3.height, .auto(weight: 0.3))
+
+        fixture.select(1, in: wsDest)
+        _ = fixture.manager.setManagedFocus(fixture.token(1), in: wsDest, onMonitor: monitor.id)
+        XCTAssertEqual(
+            fixture.controller.windowActionHandler.summonAndJoinSideColumnOutcome(
+                handle: handle4, side: .right, anchorToken: fixture.token(1), anchorWorkspaceId: wsDest
+            ),
+            .summoned
+        )
+        fixture.manager.withEngineMutationScope(in: wsDest) {
+            fixture.engine.columns(in: wsDest)[1].width = .fixed(640)
+        }
+        XCTAssertTrue(performUndo())
+        XCTAssertEqual(fixture.manager.workspace(for: fixture.token(4)), wsSource)
+        XCTAssertEqual(fixture.layout(wsDest), [[1], [2, 3]])
+        let editedCol = try XCTUnwrap(fixture.engine.columns(in: wsDest).last)
+        XCTAssertEqual(editedCol.width, .fixed(640))
+        XCTAssertEqual(editedCol.displayMode, .tabbed)
+    }
+
     private func verifyCrossWorkspaceSummonJoinFittedSizing(
         orientation: Monitor.Orientation,
         displayId: UInt32
