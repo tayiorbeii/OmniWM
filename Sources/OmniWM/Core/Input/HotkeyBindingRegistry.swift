@@ -51,6 +51,9 @@ enum HotkeyBindingRegistry {
             bindingsByID[$0.id] != nil || ActionCatalog.shellToggleSpec(for: $0.id) != nil
                 || ActionCatalog.openAppBundleID(for: $0.id) != nil
                 || ActionCatalog.shellAppSpec(for: $0.id) != nil
+                || ActionCatalog.launcherEntryID(for: $0.id) != nil
+                || ActionCatalog.scriptCommandName(for: $0.id) != nil
+                || ActionCatalog.layoutRecipeKey(forActionID: $0.id) != nil
         }
         let groups = Dictionary(grouping: workspaceBindings) { rowGroup(of: $0.id) }
         let insertions = groups.map { group, rows in
@@ -75,6 +78,30 @@ enum HotkeyBindingRegistry {
             bindings,
             specs: bundleIDs.compactMap(ActionCatalog.openAppSpec(bundleID:)),
             isMember: { ActionCatalog.openAppBundleID(for: $0) != nil }
+        )
+    }
+
+    static func reconcilingLauncherEntryBindings(_ bindings: [HotkeyBinding], entryIDs: [UUID]) -> [HotkeyBinding] {
+        reconcilingDynamicBindings(
+            bindings,
+            specs: entryIDs.map(ActionCatalog.launcherEntrySpec(id:)),
+            isMember: { ActionCatalog.launcherEntryID(for: $0) != nil }
+        )
+    }
+
+    static func reconcilingScriptCommandBindings(_ bindings: [HotkeyBinding], names: [String]) -> [HotkeyBinding] {
+        reconcilingDynamicBindings(
+            bindings,
+            specs: names.compactMap(ActionCatalog.scriptCommandSpec(name:)),
+            isMember: { ActionCatalog.scriptCommandName(for: $0) != nil }
+        )
+    }
+
+    static func reconcilingLayoutRecipeBindings(_ bindings: [HotkeyBinding], names: [String]) -> [HotkeyBinding] {
+        reconcilingDynamicBindings(
+            bindings,
+            specs: names.compactMap(ActionCatalog.layoutRecipeSpec(name:)),
+            isMember: { ActionCatalog.layoutRecipeKey(forActionID: $0) != nil }
         )
     }
 

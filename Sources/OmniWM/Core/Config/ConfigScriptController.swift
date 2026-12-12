@@ -74,6 +74,7 @@ final class ConfigScriptController {
         let hyperMask: UInt32
         let overviewEnabled: Bool
         let quakeEnabled: Bool
+        let enabledDynamicIDs: Set<String>
 
         @MainActor
         init(base: [HotkeyBinding], settings: SettingsStore) {
@@ -81,6 +82,7 @@ final class ConfigScriptController {
             hyperMask = settings.hyperKeyModifiers.carbonMask
             overviewEnabled = settings.overview.enabled
             quakeEnabled = settings.quakeTerminal.enabled
+            enabledDynamicIDs = settings.enabledAssignedDynamicHotkeyIDs(in: self.base)
         }
     }
 
@@ -152,6 +154,7 @@ final class ConfigScriptController {
         }
         if !acceptedCommands.isEmpty {
             acceptedCommands.removeAll()
+            settings.reconcileDynamicHotkeys()
             onCommandsChanged?()
         }
     }
@@ -384,20 +387,29 @@ extension ConfigScriptController {
         acceptedRules = rules
         wmController?.initialPlacementPolicies = ConfigPlacementPolicies(evaluation?.placements ?? [])
         let commandsChanged = commands != acceptedCommands
-        if commandsChanged { acceptedCommands = commands }
+        if commandsChanged {
+            acceptedCommands = commands
+        }
         let rulesChanged = settings.setScriptAppRules(rules.map(\.rule))
         let previous = shortcutResolution
-        let resolved = resolve(validated, inputs: inputs)
+        let resolvedInputs = commandsChanged ? ShortcutInputs(base: settings.hotkeyBindings, settings: settings) :
+            inputs
+        let resolved = resolve(validated, inputs: resolvedInputs)
         if let evaluation, evaluation.readsMonitorFrames, let controller = wmController {
             callbackQueue?.prepareMonitorFrames(for: controller)
         }
         if rulesChanged { onRulesChanged?() }
-        if previous.scriptBindings != resolved.scriptBindings || previous.namedModes != resolved.namedModes
+        if previous.bindings != resolved.bindings
+            || previous.scriptBindings != resolved.scriptBindings
+            || previous.namedModes != resolved.namedModes
             || previous.overrides != resolved.overrides
         {
             didChangeBindings(resolved)
         }
-        if commandsChanged { onCommandsChanged?() }
+        if commandsChanged {
+            settings.reconcileDynamicHotkeys()
+            onCommandsChanged?()
+        }
         publishDiagnostics(overrides: resolved.overrides)
         installEvents(evaluation?.events ?? [])
     }
@@ -477,7 +489,6 @@ extension ConfigScriptController {
                 recipeStore.recipes.compactMap { recipeRuntime.accepted[$0.name]?.observer }
             )
         }
-        if commandsChanged { acceptedCommands = publication.commands }
         if acceptedBindings != publication.bindings { acceptedBindings = publication.bindings }
         if acceptedRules != publication.rules { acceptedRules = publication.rules }
         if maskedBindingChords != publication.userMasked { maskedBindingChords = publication.userMasked }
@@ -485,7 +496,11 @@ extension ConfigScriptController {
         let rulesChanged = settings.setScriptAppRules(publication.rules.map(\.rule))
         if rulesChanged { onRulesChanged?() }
         if notifyBindings, previous != resolved { didChangeBindings(resolved) }
-        if commandsChanged { onCommandsChanged?() }
+        if commandsChanged {
+            acceptedCommands = publication.commands
+            settings.reconcileDynamicHotkeys()
+            onCommandsChanged?()
+        }
         publishDiagnostics(overrides: resolved.overrides)
     }
 }

@@ -138,14 +138,25 @@ enum HotkeySettingsDisplayModel {
     static func search(
         _ query: String,
         bindings: [HotkeyBinding],
-        presentationShortcuts: PresentationShortcuts? = nil
+        focusedActionID: String? = nil,
+        presentationShortcuts: PresentationShortcuts? = nil,
+        titleResolver: ((HotkeyBinding) -> String)? = nil,
+        extraSearchTerms: ((HotkeyBinding) -> [String])? = nil
     ) -> [Group] {
         let normalizedQuery = ActionCatalog.normalizedSearchTerm(query)
+        let activeFocusID = normalizedQuery.isEmpty ? focusedActionID : nil
         var bindingsByCategory: [HotkeyCategory: [HotkeyBinding]] = [:]
         for binding in bindings {
+            if let activeFocusID, binding.id != activeFocusID { continue }
             guard ActionCatalog.visibility(for: binding.id).map({ ![.unassignable, .niriSettings].contains($0) })
                 ?? true,
-                matchesSearch(normalizedQuery, binding: binding, presentationShortcuts: presentationShortcuts)
+                matchesSearch(
+                    normalizedQuery,
+                    binding: binding,
+                    presentationShortcuts: presentationShortcuts,
+                    titleResolver: titleResolver,
+                    extraSearchTerms: extraSearchTerms
+                )
             else { continue }
             bindingsByCategory[binding.category, default: []].append(binding)
         }
@@ -176,9 +187,21 @@ enum HotkeySettingsDisplayModel {
     private static func matchesSearch(
         _ normalizedQuery: String,
         binding: HotkeyBinding,
-        presentationShortcuts: PresentationShortcuts?
+        presentationShortcuts: PresentationShortcuts?,
+        titleResolver: ((HotkeyBinding) -> String)? = nil,
+        extraSearchTerms: ((HotkeyBinding) -> [String])? = nil
     ) -> Bool {
         guard !normalizedQuery.isEmpty else { return true }
+        if let title = titleResolver?(binding),
+           ActionCatalog.normalizedSearchTerm(title).contains(normalizedQuery)
+        {
+            return true
+        }
+        if let extra = extraSearchTerms?(binding),
+           extra.contains(where: { ActionCatalog.normalizedSearchTerm($0).contains(normalizedQuery) })
+        {
+            return true
+        }
         if let terms = ActionCatalog.normalizedSearchTerms(for: binding.id) {
             if terms.contains(where: { $0.contains(normalizedQuery) }) { return true }
         } else if ActionCatalog.normalizedSearchTerm(binding.command.displayName).contains(normalizedQuery)

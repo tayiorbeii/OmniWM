@@ -6,6 +6,7 @@ import SwiftUI
 
 struct CommandPaletteSettingsTab: View {
     @Bindable var settings: SettingsStore
+    @Bindable var navigation: SettingsNavigationModel
 
     var body: some View {
         Form {
@@ -20,21 +21,47 @@ struct CommandPaletteSettingsTab: View {
                 SettingsCaption(
                     "Reopen the last selected mode when opening the Command Palette. When off, Open Command Palette starts on Windows unless Unified Search is enabled or Windows is disabled."
                 )
+                LabeledContent("Open Command Palette") {
+                    HStack(spacing: 8) {
+                        if let shortcut = assignedShortcutLabel(for: "openCommandPalette") {
+                            Text(shortcut)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Button("Configure Shortcut…") {
+                            navigation.request(SettingsRoute(section: .hotkeys, itemID: "openCommandPalette"))
+                        }
+                    }
+                }
             }
 
             Section("Available Modes") {
                 ForEach(CommandPaletteMode.allCases, id: \.self) { mode in
-                    Toggle(mode.localizedDisplayName, isOn: Binding(
-                        get: { !settings.commandPalette.disabledModes.contains(mode) },
-                        set: { enabled in
-                            if enabled {
-                                settings.commandPalette.disabledModes.removeAll { $0 == mode }
-                            } else if !settings.commandPalette.disabledModes.contains(mode) {
-                                settings.commandPalette.disabledModes.append(mode)
+                    HStack {
+                        Toggle(mode.localizedDisplayName, isOn: Binding(
+                            get: { !settings.commandPalette.disabledModes.contains(mode) },
+                            set: { enabled in
+                                if enabled {
+                                    settings.commandPalette.disabledModes.removeAll { $0 == mode }
+                                } else if !settings.commandPalette.disabledModes.contains(mode) {
+                                    settings.commandPalette.disabledModes.append(mode)
+                                }
                             }
+                        ))
+                        .settingsField(.commandPaletteDisabledModes, row: mode.rawValue)
+                        Spacer()
+                        if let shortcut = assignedShortcutLabel(for: "openCommandPalette." + mode.rawValue) {
+                            Text(shortcut)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
-                    ))
-                    .settingsField(.commandPaletteDisabledModes, row: mode.rawValue)
+                        Button("Configure Shortcut…") {
+                            navigation.request(SettingsRoute(
+                                section: .hotkeys,
+                                itemID: "openCommandPalette." + mode.rawValue
+                            ))
+                        }
+                    }
                 }
             }
 
@@ -72,6 +99,13 @@ struct CommandPaletteSettingsTab: View {
     private var orderedModes: [CommandPaletteMode] {
         let searched = settings.commandPalette.searchedModes
         return searched + CommandPaletteMode.unifiedSearchModes.filter { !searched.contains($0) }
+    }
+
+    private func assignedShortcutLabel(for actionID: String) -> String? {
+        guard let binding = settings.hotkeyBindings.first(where: { $0.id == actionID }),
+              !binding.binding.isUnassigned
+        else { return nil }
+        return HotkeySettingsDisplayModel.displayString(for: binding.binding)
     }
 
     private func modeRow(_ mode: CommandPaletteMode) -> some View {

@@ -222,16 +222,18 @@ enum CommandPaletteSearch {
         return specs.filter {
             !$0.command.isPresentationLocal && wmController.settings.isCommandFeatureEnabled($0.command)
         }.map { spec in
-            let trigger = spec.visibility == .unassignable ? nil : triggersByID[spec.id]
+            let showsConfiguredShortcut = spec.visibility != .unassignable
+                || spec.id.hasPrefix(ActionCatalog.scriptCommandPrefix)
+            let trigger = showsConfiguredShortcut ? triggersByID[spec.id] : nil
             let hasShortcut = trigger?.isUnassigned == false
-            let shortcut = if spec.visibility == .unassignable {
+            let shortcut = if !showsConfiguredShortcut {
                 noShortcut
             } else if let trigger, hasShortcut {
                 trigger.displayString
             } else {
                 unassignedShortcut
             }
-            let canonicalShortcut = if spec.visibility == .unassignable {
+            let canonicalShortcut = if !showsConfiguredShortcut {
                 "No shortcut"
             } else if hasShortcut {
                 trigger?.humanReadableString ?? shortcut

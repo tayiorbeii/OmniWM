@@ -891,7 +891,7 @@ export type ConfigCommands = {
     read moveWindowUpOrToWorkspaceUp: () -> ConfigAction,
     read narrowPinnedLane: () -> ConfigAction,
     read openCommandPalette: (() -> ConfigAction)
-        & ((palette_mode: "windows" | "menu" | "clipboard" | "commands" | "applications" | "files") -> ConfigAction),
+        & ((palette_mode: "windows" | "menu" | "clipboard" | "commands" | "applications" | "files" | "groups" | "recipes") -> ConfigAction),
     read openMenuAnywhere: () -> ConfigAction,
     read openSettings: () -> ConfigAction,
     read pinColumn: () -> ConfigAction,
