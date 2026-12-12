@@ -144,15 +144,14 @@ extension NiriLayoutHandler {
         guard let entry = engine.peekLayoutHistory(direction, in: workspaceId) else { return false }
         let transfers = engine.layoutHistoryTransfers(entry, in: workspaceId)
         let focused = focusedToken(in: workspaceId)
-        guard let inverse = prepareTransferredLayoutHistoryInverse(
+        guard var inverse = prepareTransferredLayoutHistoryInverse(
             for: transfers, in: workspaceId, focused: focused, engine: engine, controller: controller
         ) else {
             return false
         }
         let drawn = engine.drawnLayout(in: workspaceId)
-        let bringInByOrigin = Dictionary(grouping: transfers.bringIn, by: \.from).mapValues { Set($0.map(\.token)) }
-        let eligibleDepartedRestores = engine.eligibleDepartedColumnRestores(
-            entry.departedRestores, movingFrom: bringInByOrigin
+        let columnRestores = engine.prepareTransferredColumnRestores(
+            entry: entry, transfers: transfers, inverse: &inverse
         )
         guard executeLayoutHistoryTransfers(transfers, in: workspaceId) else { return false }
         let broughtBack = transfers.bringIn.last?.token
@@ -171,7 +170,7 @@ extension NiriLayoutHandler {
                 in: wsId,
                 inverse: inverse,
                 awayRestores: transfers.sendAway,
-                departedRestores: eligibleDepartedRestores
+                columnRestores: columnRestores
             ).map { step in
                 broughtBack.map { NiriLayoutHistoryStep(focused: $0) } ?? step
             }

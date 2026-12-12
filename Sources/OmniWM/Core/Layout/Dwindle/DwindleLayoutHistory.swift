@@ -97,6 +97,25 @@ struct DwindleLayoutHistoryEntry {
     var hasTransfers: Bool {
         transfer != nil
     }
+
+    func attachingNiriRestores(
+        _ columnRestores: NiriStepColumnRestores,
+        using engine: NiriLayoutEngine?
+    ) -> DwindleLayoutHistoryEntry {
+        guard !columnRestores.departed.isEmpty || !columnRestores.rejoin.isEmpty else { return self }
+        let updatedAway = engine.map {
+            $0.attachingColumnRestores(columnRestores.departed, to: transfer?.niriAway ?? [])
+        } ?? transfer?.niriAway
+        let existingDeparted = transfer?.niriDepartedRestores ?? []
+        let departedRestores = columnRestores.rejoin.isEmpty ? existingDeparted : columnRestores.rejoin
+        return DwindleLayoutHistoryEntry(
+            snapshot: snapshot,
+            departed: transfer?.departed ?? [],
+            away: transfer?.away ?? [],
+            niriAway: updatedAway.flatMap { $0.isEmpty ? nil : $0 },
+            niriDepartedRestores: departedRestores
+        )
+    }
 }
 
 struct DwindleLayoutHistoryStack: ~Copyable {

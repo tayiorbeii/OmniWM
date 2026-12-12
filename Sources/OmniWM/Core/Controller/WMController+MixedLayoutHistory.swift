@@ -42,14 +42,15 @@ extension WMController {
             guard let inverse = mixedHistoryInverse(moves, in: workspaceId),
                   let entry = takeMixedHistory(direction, in: workspaceId)
             else { return [] }
-            let eligibleRestores = eligibleMixedDepartedRestores(for: entry, moves: moves)
+            let columnRestores = eligibleMixedColumnRestores(for: entry, moves: moves)
+            let finalInverse = withMixedInverseColumnRestores(consume inverse, columnRestores: columnRestores)
             let arrivals = detachMixedHistoryArrivals(moves, into: workspaceId, states: &states)
             let focused = arrivals.lastToken
             broughtBack = focused
             restoreMixedHistoryPeers(entry, moves: moves, states: &states)
-            niriEngine?.applyDepartedColumnRestores(eligibleRestores)
+            niriEngine?.applyStepColumnRestores(columnRestores)
             let step = commitMixedHistory(
-                direction, in: workspaceId, entry: consume entry, inverse: consume inverse,
+                direction, in: workspaceId, entry: consume entry, inverse: consume finalInverse,
                 arrivals: consume arrivals
             )
             result = MixedLayoutHistoryResult(changed: step != nil, focused: focused ?? step?.focused, followed: false)
@@ -95,24 +96,68 @@ extension WMController {
         return true
     }
 
-    private func eligibleMixedDepartedRestores(
+    private func eligibleMixedColumnRestores(
         for entry: borrowing MixedLayoutHistoryEntry,
         moves: borrowing [LayoutHistoryWindowMove]
-    ) -> [NiriDepartedColumnRestore] {
-        guard let niriEngine else { return [] }
-        let restores: [NiriDepartedColumnRestore] = switch entry {
-        case let .niri(snapshot): snapshot.departedRestores
-        case let .dwindle(saved): saved.transfer?.niriDepartedRestores ?? []
+    ) -> NiriStepColumnRestores {
+        guard let niriEngine else { return NiriStepColumnRestores() }
+        let departedSource: [NiriDepartedColumnRestore]
+        let awaySource: [NiriLayoutAway]
+        switch entry {
+        case let .niri(snapshot):
+            departedSource = snapshot.departedRestores
+            awaySource = snapshot.away
+        case let .dwindle(saved):
+            departedSource = saved.transfer?.niriDepartedRestores ?? []
+            awaySource = saved.transfer?.niriAway ?? []
         }
-        guard !restores.isEmpty else { return [] }
-        var movingFrom: [WorkspaceDescriptor.ID: Set<WindowToken>] = [:]
+        let departed = departedSource.isEmpty
+            ? []
+            : niriEngine.eligibleDepartedColumnRestores(
+                departedSource,
+                movingFrom: niriTokensByWorkspace(from: moves, selectingTarget: false)
+            )
+        let rejoin = awaySource.isEmpty
+            ? []
+            : niriEngine.eligibleAwayColumnRestores(
+                awaySource,
+                sendingTokensByWorkspace: niriTokensByWorkspace(from: moves, selectingTarget: true)
+            )
+        return NiriStepColumnRestores(departed: departed, rejoin: rejoin)
+    }
+
+    private func niriTokensByWorkspace(
+        from moves: borrowing [LayoutHistoryWindowMove],
+        selectingTarget: Bool
+    ) -> [WorkspaceDescriptor.ID: Set<WindowToken>] {
+        var result: [WorkspaceDescriptor.ID: Set<WindowToken>] = [:]
         for index in moves.indices {
             let move = moves[index]
-            if workspaceManager.activeLayoutKind(for: move.source) == .niri {
-                movingFrom[move.source, default: []].insert(move.token)
+            let workspace = selectingTarget ? move.target : move.source
+            if workspaceManager.activeLayoutKind(for: workspace) == .niri {
+                result[workspace, default: []].insert(move.token)
             }
         }
-        return niriEngine.eligibleDepartedColumnRestores(restores, movingFrom: movingFrom)
+        return result
+    }
+
+    private func withMixedInverseColumnRestores(
+        _ entry: consuming MixedLayoutHistoryEntry,
+        columnRestores: NiriStepColumnRestores
+    ) -> MixedLayoutHistoryEntry {
+        guard !columnRestores.departed.isEmpty || !columnRestores.rejoin.isEmpty else { return entry }
+        switch consume entry {
+        case var .niri(snapshot):
+            if let niriEngine, !columnRestores.departed.isEmpty {
+                snapshot.away = niriEngine.attachingColumnRestores(columnRestores.departed, to: snapshot.away)
+            }
+            if !columnRestores.rejoin.isEmpty {
+                snapshot.departedRestores = columnRestores.rejoin
+            }
+            return .niri(snapshot)
+        case let .dwindle(saved):
+            return .dwindle(saved.attachingNiriRestores(columnRestores, using: niriEngine))
+        }
     }
 
     private func niriMixedHistoryMoves(
