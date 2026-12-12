@@ -15,9 +15,10 @@ final class WorkspaceSettings {
 
     var configurations = WorkspaceSettings.defaults.workspaceConfigurations {
         didSet {
-            hasAccordionWorkspaces = Self.containsAccordion(_configurations)
+            let change = Self.analyzeConfigurationChange(from: oldValue, to: _configurations)
+            hasAccordionWorkspaces = change.hasAccordion
             scriptFullscreenObserver?.workspaceLayoutsChanged(previous: oldValue, defaultLayout: defaultLayoutType)
-            onChange?(Self.configuredNamesChanged(from: oldValue, to: _configurations))
+            onChange?(change.namesChanged)
         }
     }
 
@@ -92,13 +93,19 @@ final class WorkspaceSettings {
         configurations.map(\.name)
     }
 
-    private static func configuredNamesChanged(
+    private static func analyzeConfigurationChange(
         from previous: borrowing [WorkspaceConfiguration],
         to current: borrowing [WorkspaceConfiguration]
-    ) -> Bool {
+    ) -> (namesChanged: Bool, hasAccordion: Bool) {
         let left = previous.span
         let right = current.span
-        return left.count != right.count || left.indices.contains { left[$0].name != right[$0].name }
+        var namesChanged = left.count != right.count
+        var hasAccordion = false
+        for index in right.indices {
+            if right[index].accordion { hasAccordion = true }
+            if !namesChanged, left[index].name != right[index].name { namesChanged = true }
+        }
+        return (namesChanged, hasAccordion)
     }
 
     nonisolated static func insert<Row>(_ row: Row, into rows: inout [Row], name: (Row) -> String) {
@@ -137,11 +144,6 @@ final class WorkspaceSettings {
             return span[index].accordion
         }
         return false
-    }
-
-    private static func containsAccordion(_ configurations: borrowing [WorkspaceConfiguration]) -> Bool {
-        let span = configurations.span
-        return span.indices.contains { span[$0].accordion }
     }
 
     func displayName(for workspaceName: String) -> String {

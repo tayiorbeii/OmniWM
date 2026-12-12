@@ -87,6 +87,7 @@ extension NiriLayoutEngine {
               let suspended = workspace.suspendedPinnedCanvas
         else { return }
         workspace.suspendedPinnedCanvas = nil
+        hasSuspendedPinnedCanvases = states.values.contains { $0.suspendedPinnedCanvas != nil }
         let root = workspace.root
         guard let index = root.columns.firstIndex(where: { $0.id == suspended.primaryColumnId }),
               !root.columns[index].windowNodes.isEmpty
@@ -208,6 +209,7 @@ extension NiriLayoutEngine {
         let workspace = ensureState(for: workspaceId)
         if workspace.suspendedPinnedCanvas == nil {
             workspace.suspendedPinnedCanvas = intent
+            hasSuspendedPinnedCanvases = true
         }
     }
 

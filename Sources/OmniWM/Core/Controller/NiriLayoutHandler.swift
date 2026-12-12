@@ -54,6 +54,7 @@ enum StructuralMutationOutcome: Equatable {
     var isOverflowCheckScheduled = false
     var unshownOverflowMessage: UnshownOverflowMessage?
     var preservedOverviewViewports: Set<WorkspaceDescriptor.ID> = []
+    var hasPendingPinnedTiledHandoffs = false
 
     struct NiriLayoutPass {
         let motion: MotionSnapshot

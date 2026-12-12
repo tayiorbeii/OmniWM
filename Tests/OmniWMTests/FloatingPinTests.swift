@@ -276,7 +276,7 @@ final class FloatingPinTests: XCTestCase {
         XCTAssertTrue(fixture.recorder.raisedPids.isEmpty)
         let drained = expectation(description: "main queue drained")
         DispatchQueue.main.async { drained.fulfill() }
-        await fulfillment(of: [drained], timeout: 2)
+        await fulfillment(of: [drained], timeout: failureBound)
 
         XCTAssertEqual(fixture.recorder.raisedPids, [floatPid])
     }
@@ -363,6 +363,38 @@ final class FloatingPinTests: XCTestCase {
     func testActionWithoutAFocusedWindowIsNotFound() throws {
         let fixture = try makeFixture()
         XCTAssertEqual(fixture.controller.toggleFocusedWindowPinned(), .notFound)
+    }
+
+    func testRemovingWorkspaceClearsPinnedAndSuspendedCanvasFlags() throws {
+        let fixture = try makeFixture()
+        let first = addWindow(pid: tilePid, to: fixture.workspace1, fixture)
+        _ = addWindow(pid: tilePid, to: fixture.workspace1, fixture)
+        let second = addWindow(pid: tilePid, to: fixture.workspace2, fixture)
+        _ = addWindow(pid: tilePid, to: fixture.workspace3, fixture)
+
+        let firstNode = try XCTUnwrap(fixture.engine.findNode(for: first, in: fixture.workspace1))
+        let firstColumn = try XCTUnwrap(fixture.engine.column(of: firstNode))
+        let secondNode = try XCTUnwrap(fixture.engine.findNode(for: second, in: fixture.workspace2))
+        let secondColumn = try XCTUnwrap(fixture.engine.column(of: secondNode))
+
+        fixture.manager.withEngineMutationScope {
+            let state1 = fixture.engine.ensureState(for: fixture.workspace1)
+            state1.pinnedCanvas = NiriPinnedCanvasIntent(primaryColumnId: firstColumn.id)
+            fixture.engine.hasPinnedCanvases = true
+
+            let state2 = fixture.engine.ensureState(for: fixture.workspace2)
+            state2.suspendedPinnedCanvas = NiriPinnedCanvasIntent(primaryColumnId: secondColumn.id)
+            fixture.engine.hasSuspendedPinnedCanvases = true
+
+            fixture.engine.removeWorkspaceState(fixture.workspace1)
+            XCTAssertFalse(fixture.engine.hasPinnedCanvases)
+            XCTAssertTrue(fixture.engine.hasSuspendedPinnedCanvases)
+
+            fixture.engine.removeWorkspaceState(fixture.workspace2)
+            XCTAssertFalse(fixture.engine.hasPinnedCanvases)
+            XCTAssertFalse(fixture.engine.hasSuspendedPinnedCanvases)
+            XCTAssertNotNil(fixture.engine.states[fixture.workspace3])
+        }
     }
 
     private func makeFixture() throws -> Fixture {

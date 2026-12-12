@@ -155,8 +155,16 @@ extension NiriLayoutEngine {
         for niriMonitor in monitors.values {
             niriMonitor.workspaceRoots.removeValue(forKey: workspaceId)
         }
-        if states.removeValue(forKey: workspaceId)?.fullSpanViewportRestore != nil {
-            fullSpanViewportRestoreCount -= 1
+        if let removed = states.removeValue(forKey: workspaceId) {
+            if removed.fullSpanViewportRestore != nil {
+                fullSpanViewportRestoreCount -= 1
+            }
+            if removed.pinnedCanvas != nil {
+                hasPinnedCanvases = states.values.contains { $0.pinnedCanvas != nil }
+            }
+            if removed.suspendedPinnedCanvas != nil {
+                hasSuspendedPinnedCanvases = states.values.contains { $0.suspendedPinnedCanvas != nil }
+            }
         }
         excludedTokensByWorkspace.removeValue(forKey: workspaceId)
         widthPresetRecheckWorkspaces.remove(workspaceId)
