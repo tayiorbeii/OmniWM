@@ -584,7 +584,9 @@ final class OmniScriptLauncherTests: XCTestCase {
         XCTAssertEqual(palette.selectedMode, .scripts)
         XCTAssertTrue(palette.isExpanded)
 
-        // Cached / synchronous tiers render immediately; async catalog scan finishes non-blockingly.
+        // Non-blocking presentation: non-disk tiers appear immediately while async discovery runs.
+        XCTAssertTrue(controller.omniScriptCatalog.isLoading)
+        XCTAssertFalse(palette.scriptBrowser.items.contains { $0.source == .omniScript })
         XCTAssertTrue(palette.scriptBrowser.items.contains { $0.source == .featuredAction })
         try await waitUntil {
             !controller.omniScriptCatalog.isLoading

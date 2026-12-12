@@ -97,6 +97,8 @@ enum OmniScriptRunner {
                 displayName: script.title
             )
             return .executed
+        } catch is CancellationError {
+            return .failed("Script execution was cancelled.")
         } catch let error as ConfigScriptError {
             return reportFailure(
                 script: script,

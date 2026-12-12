@@ -18,8 +18,9 @@ extension OmniScriptRunner {
             )
         }
         for dispatch in commands {
-            guard !Task.isCancelled else { return }
+            try Task.checkCancellation()
             try await applySingleDispatch(dispatch, target: target, controller: controller)
+            try Task.checkCancellation()
         }
     }
 
@@ -30,8 +31,7 @@ extension OmniScriptRunner {
     ) async throws {
         switch dispatch.operation {
         case let .native(.runProgram(arguments)):
-            let outcome = try await controller.startConfigScriptProgram(arguments, target: target)
-            try requireExecuted(outcome, dispatch: dispatch)
+            try await applyProgramLaunch(arguments, dispatch: dispatch, target: target, controller: controller)
         case let .dwindleReplace(replace):
             try applyDwindleReplace(replace, dispatch: dispatch, target: target, controller: controller)
         case let .batch(request):
@@ -72,6 +72,23 @@ extension OmniScriptRunner {
             let outcome = controller.performConfigScriptDispatch(dispatch.operation, target: target)
             try requireExecuted(outcome, dispatch: dispatch)
         }
+    }
+
+    private static func applyProgramLaunch(
+        _ arguments: [String],
+        dispatch: borrowing ConfigScriptDispatch,
+        target: ConfigScriptTarget,
+        controller: WMController
+    ) async throws {
+        let outcome: ExternalCommandResult
+        do {
+            outcome = try await controller.startConfigScriptProgram(arguments, target: target)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            throw ConfigScriptError(line: dispatch.line, message: error.localizedDescription, source: dispatch.source)
+        }
+        try requireExecuted(outcome, dispatch: dispatch)
     }
 
     private static func applyDwindleReplace(

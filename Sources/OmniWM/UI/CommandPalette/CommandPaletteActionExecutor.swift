@@ -86,7 +86,7 @@ final class CommandPaletteActionExecutor {
 
     enum FocusedAction {
         case command(WMController, HotkeyCommand)
-        case runOmniScript(WMController, OmniScriptDefinition, String)
+        case runOmniScript(WMController, String, String)
         case paste(WMController)
 
         var isPaste: Bool {
@@ -394,7 +394,7 @@ extension CommandPaletteActionExecutor {
         guard let pendingAction else { return }
         guard pid == pendingAction.target.processIdentifier else {
             cancelPendingCommand()
-            if case .command = pendingAction.action { reportCommandFailure(.focusInterrupted) }
+            if !pendingAction.action.isPaste { reportCommandFailure(.focusInterrupted) }
             return
         }
         completePendingAction(generation: pendingAction.generation)
@@ -436,8 +436,11 @@ extension CommandPaletteActionExecutor {
         switch pendingAction.action {
         case let .command(controller, command):
             reportCommandResult(environment.performCommand(controller, command), for: command)
-        case let .runOmniScript(controller, script, query):
-            _ = OmniScriptRunner.run(script, controller: controller, query: query)
+        case let .runOmniScript(controller, scriptID, query):
+            reportCommandResult(
+                controller.commandHandler.performOmniScript(scriptID, query: query),
+                for: .runOmniScript(scriptID)
+            )
         case let .paste(controller):
             guard !environment.isLockScreenActive(controller),
                   environment.isAccessibilityTrusted(),
@@ -457,7 +460,8 @@ extension CommandPaletteActionExecutor {
              (.notFound, .monitorFocus),
              (.workspaceStateConflict, .workspace(.moveToSlot)):
             return
-        case (.notFound, .configFunction):
+        case (.notFound, .configFunction),
+             (.notFound, .runOmniScript):
             reportCommandFailure(.scriptCommandUnavailable)
         case (.notFound, .renameWorkspace):
             reportCommandFailure(.renameNeedsConfiguredWorkspace)

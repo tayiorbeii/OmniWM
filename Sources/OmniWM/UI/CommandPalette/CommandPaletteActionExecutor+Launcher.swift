@@ -70,15 +70,22 @@ extension CommandPaletteActionExecutor {
         query: String,
         target: CommandPaletteFocusTarget?
     ) {
+        if script.kind == .executable {
+            _ = OmniScriptRunner.run(script, controller: controller, query: query)
+            return
+        }
         guard let target,
               target.app.processIdentifier != environment.ownProcessIdentifier()
         else {
             cancelPendingCommand()
-            _ = OmniScriptRunner.run(script, controller: controller, query: query)
+            reportCommandResult(
+                controller.commandHandler.performOmniScript(script.id, query: query),
+                for: .runOmniScript(script.id)
+            )
             return
         }
         beginFocusedAction(
-            .runOmniScript(controller, script, query),
+            .runOmniScript(controller, script.id, query),
             target: target,
             expectedWindowID: target.focusedWindowID,
             restoreFocus: { self.environment.restoreCommandFocus?(target) ?? self.focusSession.focus(target: target) }

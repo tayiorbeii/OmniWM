@@ -22,15 +22,27 @@ extension CommandHandler {
         return controller.enqueueConfigFunction(command.function)
     }
 
-    func runOmniScript(_ scriptID: String, controller: WMController) -> ExternalCommandResult {
-        let catalog = controller.omniScriptCatalog
-        if !catalog.hasLoadedOnce {
-            catalog.refreshNow(extraFolders: controller.settings.launcher.scriptFolders)
+    func performOmniScript(_ scriptID: String, query: String, source: Source = .shortcut) -> ExternalCommandResult {
+        guard let controller else { return .notFound }
+        if let refusal = Self.commandEligibilityRefusal(
+            for: .runOmniScript(scriptID),
+            source: source,
+            controller: controller
+        ) {
+            return refusal
         }
+        return runOmniScript(scriptID, controller: controller, query: query)
+    }
+
+    func runOmniScript(_ scriptID: String, controller: WMController, query: String = "") -> ExternalCommandResult {
+        let catalog = controller.omniScriptCatalog
         guard let script = catalog.script(withID: scriptID) else {
+            if !catalog.hasLoadedOnce {
+                catalog.refresh(extraFolders: controller.settings.launcher.scriptFolders)
+            }
             return .notFound
         }
-        _ = OmniScriptRunner.run(script, controller: controller)
+        _ = OmniScriptRunner.run(script, controller: controller, query: query)
         return .executed
     }
 

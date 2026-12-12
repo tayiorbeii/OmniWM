@@ -254,7 +254,7 @@ struct HotkeySettingsView: View {
         .onChange(of: navigation.route, initial: true) { _, route in
             guard route.section == .hotkeys, let id = route.itemID else { return }
             if !controller.omniScriptCatalog.hasLoadedOnce {
-                controller.omniScriptCatalog.refreshNow(extraFolders: settings.launcher.scriptFolders)
+                controller.omniScriptCatalog.refresh(extraFolders: settings.launcher.scriptFolders)
             }
             settings.reconcileDynamicHotkeys()
             focusedActionID = id
@@ -267,7 +267,7 @@ struct HotkeySettingsView: View {
         }
         .onAppear {
             if !controller.omniScriptCatalog.hasLoadedOnce {
-                controller.omniScriptCatalog.refreshNow(extraFolders: settings.launcher.scriptFolders)
+                controller.omniScriptCatalog.refresh(extraFolders: settings.launcher.scriptFolders)
             }
             settings.reconcileDynamicHotkeys()
             inputMonitoringStatus = HotkeyInputMonitoringStatus(
