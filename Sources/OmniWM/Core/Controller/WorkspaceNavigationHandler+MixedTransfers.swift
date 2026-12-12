@@ -122,7 +122,12 @@ extension WorkspaceNavigationHandler {
         let dwindleId = workspaces.dwindleWorkspaceId
         if let window = niri.findNode(for: token, in: niriId) {
             manager.captureDetachedNiriPlacement(for: token, in: niriId)
-            _ = niri.detachWindowForTransfer(window, from: niriId, sourceState: &state)
+            _ = niri.detachWindowForTransfer(
+                window,
+                from: niriId,
+                sourceState: &state,
+                isExcluded: { manager.isWindowSuppressedByMacOS($0) }
+            )
             dwindle.updateWindowConstraints(for: token, constraints: window.constraints)
             let activeFrame = dwindle.selectedNode(in: dwindleId)?.cachedFrame
                 ?? dwindle.root(for: dwindleId)?.descendToFirstLeaf().cachedFrame

@@ -18,7 +18,8 @@ extension NiriLayoutEngine {
     func detachColumnForTransfer(
         _ column: NiriContainer,
         from workspaceId: WorkspaceDescriptor.ID,
-        sourceState: inout ViewportState
+        sourceState: inout ViewportState,
+        isExcluded: (WindowToken) -> Bool = { _ in false }
     ) -> NiriTransferredColumn? {
         assertSanctionedMutation()
         guard let workspace = states[workspaceId] else { return nil }
@@ -39,14 +40,19 @@ extension NiriLayoutEngine {
         for window in windows { workspace.unindex(window) }
         if index < sourceState.activeColumnIndex { sourceState.activeColumnIndex -= 1 }
         clearManualSpanOverridesOnSingleWindowEntry(in: workspaceId, wasSingleWindow: wasSingleWindow)
-        sourceState.selectedNodeId = retained ?? fallback
+        sourceState.selectedNodeId = validateVisibleSelection(
+            retained ?? fallback,
+            in: workspaceId,
+            isExcluded: isExcluded
+        )
         return NiriTransferredColumn(windows: windows, activeIndex: activeIndex, sizing: sizing)
     }
 
     func detachWindowForTransfer(
         _ window: NiriWindow,
         from sourceWorkspaceId: WorkspaceDescriptor.ID,
-        sourceState: inout ViewportState
+        sourceState: inout ViewportState,
+        isExcluded: (WindowToken) -> Bool = { _ in false }
     ) -> NiriContainerSizingState? {
         assertSanctionedMutation()
         guard let sourceWorkspaceState = states[sourceWorkspaceId],
@@ -82,7 +88,11 @@ extension NiriLayoutEngine {
         }
         clearManualSpanOverridesOnSingleWindowEntry(in: sourceWorkspaceId, wasSingleWindow: wasSingleWindow)
 
-        sourceState.selectedNodeId = fallbackSelection
+        sourceState.selectedNodeId = validateVisibleSelection(
+            fallbackSelection,
+            in: sourceWorkspaceId,
+            isExcluded: isExcluded
+        )
         return sizing
     }
 

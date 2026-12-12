@@ -285,7 +285,7 @@ extension NiriLayoutHandler {
         _ = manager.rememberFocusFallback(desired, in: workspaceId)
     }
 
-    private func normalizeTransientHiddenStateForFocusResolution(
+    func normalizeTransientHiddenStateForFocusResolution(
         _ token: WindowToken?,
         in workspaceId: WorkspaceDescriptor.ID,
         manager: WorkspaceManager

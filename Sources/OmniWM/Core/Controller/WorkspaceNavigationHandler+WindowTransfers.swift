@@ -258,6 +258,13 @@ extension WorkspaceNavigationHandler {
                 return
             }
             if sourceFocus.movedWasTiledFallback {
+                if controller.workspaceManager.activeLayoutKind(for: sourceWorkspaceId) == .niri {
+                    controller.niriLayoutHandler.normalizeTransientHiddenStateForFocusResolution(
+                        transferResult.newSourceFocusToken,
+                        in: sourceWorkspaceId,
+                        manager: controller.workspaceManager
+                    )
+                }
                 let replacement = controller.workspaceManager.eligibleFocusCandidate(
                     transferResult.newSourceFocusToken,
                     in: sourceWorkspaceId,
@@ -357,7 +364,8 @@ extension WorkspaceNavigationHandler {
                     to: targetWsId,
                     placement: transfer.placement,
                     sourceState: &sourceState,
-                    targetState: &targetState
+                    targetState: &targetState,
+                    isExcluded: { controller.workspaceManager.isWindowSuppressedByMacOS($0) }
                 ) else { return nil }
                 return (moveResult, [token])
             }
@@ -406,11 +414,11 @@ extension WorkspaceNavigationHandler {
                     }
                 }
 
-                if let selectedId = sourceState.selectedNodeId,
-                   engine.findNode(by: selectedId, in: sourceWsId) == nil
-                {
-                    sourceState.selectedNodeId = engine.validateSelection(selectedId, in: sourceWsId)
-                }
+                sourceState.selectedNodeId = engine.validateVisibleSelection(
+                    sourceState.selectedNodeId,
+                    in: sourceWsId,
+                    isExcluded: { controller.workspaceManager.isWindowSuppressedByMacOS($0) }
+                )
 
                 if let selectedId = sourceState.selectedNodeId,
                    let selectedNode = engine.findNode(by: selectedId, in: sourceWsId) as? NiriWindow
