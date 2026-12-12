@@ -403,7 +403,7 @@ extension NiriLayoutEngine {
         for (column, _, container) in placed {
             column.sizing.restore(to: container, engine: self)
             container.displayMode = column.displayMode
-            container.setActiveTileIdx(column.activeTile)
+            container.setActiveTileIdx(resolvedRestoredActiveTileIdx(for: column, in: container))
             updateTabbedColumnVisibility(column: container)
         }
         let workspace = ensureState(for: workspaceId)

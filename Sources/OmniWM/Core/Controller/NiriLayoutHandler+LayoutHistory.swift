@@ -175,18 +175,13 @@ extension NiriLayoutHandler {
                 broughtBack.map { NiriLayoutHistoryStep(focused: $0) } ?? step
             }
         }
-        for other in Set(transfers.sendAway.map(\.workspaceId) + transfers.bringIn.map(\.from)) {
-            controller.workspaceManager.withNiriViewportState(for: other) { state in
-                state.selectedNodeId = engine.validateVisibleSelection(state.selectedNodeId, in: other)
-            }
-            requestLayoutCommandRelayout(in: other)
-        }
-        if stepped, let followed, let found = engine.findNode(for: followed.token, in: followed.workspaceId) {
-            let window = engine.visibleRestoredWindow(for: found, in: followed.workspaceId)
-            controller.workspaceManager
-                .withNiriViewportState(for: followed.workspaceId) { $0.selectedNodeId = window.id }
-            frontRestoredWindow(window, in: followed.workspaceId, controller: controller)
-        }
+        finishTransferredHistoryStep(
+            stepped: stepped,
+            transfers: transfers,
+            followed: followed,
+            engine: engine,
+            controller: controller
+        )
         return stepped
     }
 
@@ -380,11 +375,13 @@ extension NiriLayoutHandler {
                 orientation: orientation
             )
             let kept = keepingFocus ? focused.flatMap { engine.findNode(for: $0, in: wsId) == nil ? nil : $0 } : nil
-            if let token = kept ?? step.focused ?? focused, let found = engine.findNode(for: token, in: wsId) {
-                let window = engine.visibleRestoredWindow(for: found, in: wsId)
-                if window.token != focused { fronted = window }
-                selectRestoredWindow(window, engine: engine, context: context, state: &state)
-            }
+            fronted = applyRestoredHistorySelection(
+                token: kept ?? step.focused ?? focused,
+                focused: focused,
+                engine: engine,
+                context: context,
+                state: &state
+            )
             let anchor = state.selectedNodeId.flatMap { engine.findNode(by: $0, in: wsId) as? NiriWindow }
                 ?? engine.root(for: wsId)?.allWindows.first
             if let anchor {
@@ -412,7 +409,7 @@ extension NiriLayoutHandler {
         return stepped
     }
 
-    private func selectRestoredWindow(
+    func selectRestoredWindow(
         _ window: NiriWindow,
         engine: NiriLayoutEngine,
         context: NiriInteractionContext,

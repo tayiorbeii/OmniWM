@@ -3553,6 +3553,217 @@ final class WindowQuickActionsTests: XCTestCase {
         )
     }
 
+    func testSourceInitiatedRedoWithMinimizedActiveTabSelectsProjectedVisibleTabAndHandlesFullyMinimizedColumn()
+        async throws
+    {
+        try await verifySourceInitiatedRedoWithMinimizedActiveTab(sourceIsDwindle: false, displayBase: 9116)
+        try await verifySourceInitiatedRedoWithMinimizedActiveTab(sourceIsDwindle: true, displayBase: 9118)
+    }
+
+    private func verifySourceInitiatedRedoWithMinimizedActiveTab(
+        sourceIsDwindle: Bool,
+        displayBase: UInt32
+    ) async throws {
+        let monitorA = NiriGatherFixture.monitor(displayId: displayBase, x: 0, width: 1_200, height: 800)
+        let monitorB = NiriGatherFixture.monitor(displayId: displayBase + 1, x: 1_200, width: 1_200, height: 800)
+        let fixture = try NiriGatherFixture(
+            prefix: sourceIsDwindle ? "DwindleMinimizedRedoTab" : "NiriMinimizedRedoTab",
+            monitors: [monitorA, monitorB],
+            workspaces: [
+                .init(name: "1", layoutType: .niri, monitor: monitorA),
+                .init(name: "2", layoutType: sourceIsDwindle ? .dwindle : .niri, monitor: monitorB)
+            ]
+        )
+        defer { fixture.controller.layoutRefreshController.resetState() }
+
+        let wsDest = fixture.workspace("1")
+        let wsSource = fixture.workspace("2")
+        XCTAssertTrue(fixture.manager.setActiveWorkspace(wsDest, on: monitorA.id))
+        XCTAssertTrue(fixture.manager.setActiveWorkspace(wsSource, on: monitorB.id))
+        fixture.add([1, 2, 3], to: wsDest)
+        fixture.stack(3, onto: 2, in: wsDest)
+        fixture.add(sourceIsDwindle ? [4, 5] : [4], to: wsSource)
+
+        fixture.manager.withEngineMutationScope(in: wsDest) {
+            let cols = fixture.engine.columns(in: wsDest)
+            guard cols.count == 2 else { return XCTFail("Missing destination columns") }
+            cols[1].displayMode = .tabbed
+            cols[1].setActiveTileIdx(0)
+            fixture.engine.updateTabbedColumnVisibility(column: cols[1])
+        }
+
+        let performUndo: @MainActor () -> Bool = {
+            sourceIsDwindle
+                ? fixture.controller.dwindleLayoutHandler.stepLayoutHistory(.undo, in: wsSource)
+                : fixture.handler.stepLayoutHistory(.undo, in: wsSource)
+        }
+        let performRedo: @MainActor () -> Bool = {
+            sourceIsDwindle
+                ? fixture.controller.dwindleLayoutHandler.stepLayoutHistory(.redo, in: wsSource)
+                : fixture.handler.stepLayoutHistory(.redo, in: wsSource)
+        }
+
+        fixture.select(1, in: wsDest)
+        _ = fixture.manager.setManagedFocus(fixture.token(1), in: wsDest, onMonitor: monitorA.id)
+        let handle4 = try XCTUnwrap(fixture.manager.handle(for: fixture.token(4)))
+        XCTAssertEqual(
+            fixture.controller.windowActionHandler.summonAndJoinSideColumnOutcome(
+                handle: handle4, side: .right, anchorToken: fixture.token(1), anchorWorkspaceId: wsDest
+            ),
+            .summoned
+        )
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
+
+        XCTAssertTrue(performUndo())
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
+
+        fixture.manager.withEngineMutationScope(in: wsDest) {
+            let col = fixture.engine.columns(in: wsDest)[1]
+            col.setActiveTileIdx(1)
+            fixture.engine.updateTabbedColumnVisibility(column: col)
+        }
+        XCTAssertTrue(fixture.manager.setWindowMinimized(true, token: fixture.token(3)))
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
+        let projectedBeforeRedo = fixture.manager.withEngineMutationScope(in: wsDest) {
+            fixture.engine.projectedActiveWindow(
+                in: fixture.engine.columns(in: wsDest)[1],
+                workspaceId: wsDest
+            )?.token
+        }
+        XCTAssertEqual(projectedBeforeRedo, fixture.token(2))
+
+        fixture.select(1, in: wsDest)
+        _ = fixture.manager.setManagedFocus(fixture.token(1), in: wsDest, onMonitor: monitorA.id)
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
+        fixture.focusRecorder.operations.removeAll()
+
+        XCTAssertTrue(performRedo())
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
+
+        XCTAssertEqual(fixture.layout(wsDest), [[1], [2, 3, 4]])
+        XCTAssertEqual(fixture.manager.niriViewportState(for: wsDest).selectedNodeId, fixture.node(2, in: wsDest)?.id)
+        XCTAssertEqual(fixture.manager.lastFocusedToken(in: wsDest), fixture.token(2))
+        XCTAssertEqual(fixture.handler.selectedWindowHandleInActiveWorkspace()?.token, fixture.token(2))
+        XCTAssertTrue(fixture.focusRecorder.operations.contains { $0.contains("\(fixture.token(2).windowId)") })
+        XCTAssertFalse(fixture.focusRecorder.operations.contains { $0.contains("\(fixture.token(3).windowId)") })
+        XCTAssertFalse(fixture.focusRecorder.operations.contains { $0.contains("\(fixture.token(4).windowId)") })
+
+        XCTAssertTrue(fixture.manager.setWindowMinimized(true, token: fixture.token(2)))
+        XCTAssertTrue(fixture.manager.setWindowMinimized(true, token: fixture.token(4)))
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
+        let col1Node4 = try XCTUnwrap(fixture.node(4, in: wsDest))
+        let col1WindowCount = fixture.manager.withEngineMutationScope(in: wsDest) {
+            let col1 = fixture.engine.columns(in: wsDest)[1]
+            let isExcluded: (WindowToken) -> Bool = { fixture.manager.isWindowSuppressedByMacOS($0) }
+            XCTAssertNil(fixture.engine.visibleRestoredWindow(for: col1Node4, in: wsDest, isExcluded: isExcluded))
+            let fallbackId = fixture.engine.validateVisibleSelection(
+                col1Node4.id,
+                in: wsDest,
+                isExcluded: isExcluded
+            )
+            XCTAssertEqual(fallbackId, fixture.node(1, in: wsDest)?.id)
+            return col1.windowNodes.count
+        }
+        XCTAssertEqual(col1WindowCount, 3)
+
+        XCTAssertTrue(fixture.manager.setWindowMinimized(false, token: fixture.token(4)))
+        _ = fixture.manager.setManagedFocus(fixture.token(1), in: wsDest, onMonitor: monitorA.id)
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
+        let col1Node2 = try XCTUnwrap(fixture.node(2, in: wsDest))
+        fixture.manager.withEngineMutationScope(in: wsDest) {
+            fixture.manager.withNiriViewportState(for: wsDest) { $0.selectedNodeId = col1Node2.id }
+        }
+        fixture.focusRecorder.operations.removeAll()
+
+        XCTAssertTrue(performUndo())
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
+        XCTAssertEqual(fixture.manager.niriViewportState(for: wsDest).selectedNodeId, fixture.node(1, in: wsDest)?.id)
+        XCTAssertFalse(fixture.focusRecorder.operations.contains { $0.contains("\(fixture.token(2).windowId)") })
+        XCTAssertFalse(fixture.focusRecorder.operations.contains { $0.contains("\(fixture.token(3).windowId)") })
+    }
+
+    func testPartialGatherUndoRestoresSavedActiveTabByIdentityAfterEarlierTabCloses() throws {
+        let monitor = NiriGatherFixture.monitor(displayId: 9120)
+        let fixture = try NiriGatherFixture(
+            prefix: "PartialGatherActiveTabIdentity",
+            monitors: [monitor],
+            workspaces: [
+                .init(name: "1", layoutType: .niri),
+                .init(name: "2", layoutType: .niri),
+                .init(name: "3", layoutType: .niri)
+            ]
+        )
+        defer { fixture.controller.layoutRefreshController.resetState() }
+
+        let wsDest = fixture.workspace("1")
+        let wsSource = fixture.workspace("2")
+        let wsFallbackSource = fixture.workspace("3")
+        XCTAssertTrue(fixture.manager.setActiveWorkspace(wsDest, on: monitor.id))
+        fixture.add([10], to: wsDest)
+        fixture.add([1, 2, 3], to: wsSource)
+        fixture.stack(2, onto: 1, in: wsSource)
+        fixture.stack(3, onto: 1, in: wsSource)
+        fixture.add([11, 12, 13], to: wsFallbackSource)
+        fixture.stack(12, onto: 11, in: wsFallbackSource)
+        fixture.stack(13, onto: 11, in: wsFallbackSource)
+
+        registerApp(fixture.controller, token: fixture.token(10), name: "Terminal", bundleId: "com.apple.Terminal")
+        for id in [1, 2, 3, 11, 12, 13] {
+            registerApp(
+                fixture.controller,
+                token: fixture.token(id),
+                name: "Finder",
+                bundleId: WMController.finderBundleID
+            )
+        }
+
+        fixture.manager.withEngineMutationScope {
+            guard let col = fixture.engine.columns(in: wsSource).first,
+                  let fallbackCol = fixture.engine.columns(in: wsFallbackSource).first
+            else {
+                return XCTFail("Missing tabbed source columns")
+            }
+            col.displayMode = .tabbed
+            col.setActiveTileIdx(1)
+            fixture.engine.updateTabbedColumnVisibility(column: col)
+            fallbackCol.displayMode = .tabbed
+            fallbackCol.setActiveTileIdx(1)
+            fixture.engine.updateTabbedColumnVisibility(column: fallbackCol)
+        }
+
+        fixture.select(10, in: wsDest)
+        _ = fixture.manager.setManagedFocus(fixture.token(10), in: wsDest, onMonitor: monitor.id)
+        XCTAssertEqual(
+            fixture.controller.commandHandler.performCommand(.windowQuickAction(.gatherFinderWindows)),
+            .executed
+        )
+
+        fixture.manager.withEngineMutationScope(in: wsDest) {
+            fixture.engine.removeWindow(token: fixture.token(1), in: wsDest)
+            fixture.engine.removeWindow(token: fixture.token(12), in: wsDest)
+        }
+        _ = fixture.manager.removeWindow(pid: fixture.token(1).pid, windowId: fixture.token(1).windowId)
+        _ = fixture.manager.removeWindow(pid: fixture.token(12).pid, windowId: fixture.token(12).windowId)
+
+        XCTAssertTrue(fixture.handler.stepLayoutHistory(.undo, in: wsDest))
+
+        XCTAssertEqual(fixture.layout(wsSource), [[2, 3]])
+        let restoredCol = try XCTUnwrap(fixture.engine.columns(in: wsSource).first)
+        XCTAssertEqual(restoredCol.displayMode, .tabbed)
+        XCTAssertEqual(restoredCol.activeTileIdx, 0)
+        XCTAssertEqual(restoredCol.activeWindow?.token, fixture.token(2))
+        XCTAssertFalse(try XCTUnwrap(fixture.node(2, in: wsSource)).isHiddenInTabbedMode)
+        XCTAssertTrue(try XCTUnwrap(fixture.node(3, in: wsSource)).isHiddenInTabbedMode)
+
+        XCTAssertEqual(fixture.layout(wsFallbackSource), [[11, 13]])
+        let fallbackCol = try XCTUnwrap(fixture.engine.columns(in: wsFallbackSource).first)
+        XCTAssertEqual(fallbackCol.displayMode, .tabbed)
+        XCTAssertEqual(fallbackCol.activeTileIdx, 1)
+        XCTAssertEqual(fallbackCol.activeWindow?.token, fixture.token(13))
+        XCTAssertFalse(try XCTUnwrap(fixture.node(13, in: wsFallbackSource)).isHiddenInTabbedMode)
+        XCTAssertTrue(try XCTUnwrap(fixture.node(11, in: wsFallbackSource)).isHiddenInTabbedMode)
+    }
+
     private func verifyCrossWorkspaceSummonJoinFittedSizing(
         orientation: Monitor.Orientation,
         displayId: UInt32

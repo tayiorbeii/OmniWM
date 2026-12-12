@@ -125,22 +125,66 @@ extension NiriLayoutEngine {
 
     func visibleRestoredWindow(
         for window: NiriWindow,
-        in workspaceId: WorkspaceDescriptor.ID
-    ) -> NiriWindow {
-        guard let column = findColumn(containing: window, in: workspaceId),
-              column.displayMode == .tabbed,
-              let activeWindow = column.activeWindow
-        else { return window }
-        return activeWindow
+        in workspaceId: WorkspaceDescriptor.ID,
+        isExcluded: (WindowToken) -> Bool = { _ in false }
+    ) -> NiriWindow? {
+        guard let column = findColumn(containing: window, in: workspaceId) else {
+            return (isExcludedFromProjection(window.token, in: workspaceId) || isExcluded(window.token))
+                ? nil : window
+        }
+        if column.displayMode == .tabbed {
+            let windows = projectedWindows(in: column, workspaceId: workspaceId)
+                .filter { !isExcluded($0.token) }
+            guard !windows.isEmpty, let durableIndex = columnIndex(of: column, in: workspaceId) else {
+                return nil
+            }
+            return projectedActiveWindow(
+                in: NiriProjectedColumn(column: column, windows: windows, durableIndex: durableIndex)
+            )
+        }
+        return (isExcludedFromProjection(window.token, in: workspaceId) || isExcluded(window.token))
+            ? nil : window
     }
 
     func validateVisibleSelection(
         _ selectedNodeId: NodeId?,
-        in workspaceId: WorkspaceDescriptor.ID
+        in workspaceId: WorkspaceDescriptor.ID,
+        isExcluded: (WindowToken) -> Bool = { _ in false }
     ) -> NodeId? {
-        guard let validId = validateSelection(selectedNodeId, in: workspaceId) else { return nil }
-        guard let window = findNode(by: validId, in: workspaceId) as? NiriWindow else { return validId }
-        return visibleRestoredWindow(for: window, in: workspaceId).id
+        if let selectedNodeId,
+           let window = findNode(by: selectedNodeId, in: workspaceId) as? NiriWindow,
+           let visible = visibleRestoredWindow(for: window, in: workspaceId, isExcluded: isExcluded)
+        {
+            return visible.id
+        }
+        for projected in projectedColumns(in: workspaceId) {
+            let eligible = projected.windows.filter { !isExcluded($0.token) }
+            guard !eligible.isEmpty else { continue }
+            let filtered = NiriProjectedColumn(
+                column: projected.column,
+                windows: eligible,
+                durableIndex: projected.durableIndex
+            )
+            if let fallback = projectedActiveWindow(in: filtered) ?? eligible.first {
+                return fallback.id
+            }
+        }
+        return nil
+    }
+
+    func resolvedRestoredActiveTileIdx(
+        for savedColumn: NiriLayoutSnapshot.Column,
+        in container: NiriContainer
+    ) -> Int {
+        let nodes = container.windowNodes
+        guard !nodes.isEmpty else { return 0 }
+        if savedColumn.windows.indices.contains(savedColumn.activeTile) {
+            let savedActiveToken = savedColumn.windows[savedColumn.activeTile]
+            if let matchingIndex = nodes.firstIndex(where: { $0.token == savedActiveToken }) {
+                return matchingIndex
+            }
+        }
+        return savedColumn.activeTile.clamped(to: 0 ... nodes.count - 1)
     }
 
     func tabbedActiveTokens(in snapshot: NiriLayoutSnapshot) -> [NodeId: WindowToken] {

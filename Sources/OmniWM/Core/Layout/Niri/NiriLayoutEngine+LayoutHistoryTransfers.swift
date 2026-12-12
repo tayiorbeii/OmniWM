@@ -219,7 +219,7 @@ extension NiriLayoutEngine {
         )
         savedColumn.sizing.restore(to: container, engine: self)
         container.displayMode = savedColumn.displayMode
-        container.setActiveTileIdx(savedColumn.activeTile)
+        container.setActiveTileIdx(resolvedRestoredActiveTileIdx(for: savedColumn, in: container))
     }
 
     private func insertReturningAwayWindows(

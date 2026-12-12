@@ -30,4 +30,65 @@ extension NiriLayoutHandler {
         }
         return nil
     }
+
+    func finishTransferredHistoryStep(
+        stepped: Bool,
+        transfers: NiriLayoutTransfers,
+        followed: (token: WindowToken, workspaceId: WorkspaceDescriptor.ID)?,
+        engine: NiriLayoutEngine,
+        controller: WMController
+    ) {
+        let isExcluded: (WindowToken) -> Bool = { controller.workspaceManager.isWindowSuppressedByMacOS($0) }
+        for other in Set(transfers.sendAway.map(\.workspaceId) + transfers.bringIn.map(\.from)) {
+            controller.workspaceManager.withNiriViewportState(for: other) { state in
+                state.selectedNodeId = engine.validateVisibleSelection(
+                    state.selectedNodeId,
+                    in: other,
+                    isExcluded: isExcluded
+                )
+            }
+            requestLayoutCommandRelayout(in: other)
+        }
+        if stepped,
+           let followed,
+           let found = engine.findNode(for: followed.token, in: followed.workspaceId),
+           let window = engine.visibleRestoredWindow(
+               for: found,
+               in: followed.workspaceId,
+               isExcluded: isExcluded
+           )
+        {
+            controller.workspaceManager
+                .withNiriViewportState(for: followed.workspaceId) { $0.selectedNodeId = window.id }
+            frontRestoredWindow(window, in: followed.workspaceId, controller: controller)
+        }
+    }
+
+    func applyRestoredHistorySelection(
+        token: WindowToken?,
+        focused: WindowToken?,
+        engine: NiriLayoutEngine,
+        context: NiriInteractionContext,
+        state: inout ViewportState
+    ) -> NiriWindow? {
+        guard let controller else { return nil }
+        let isExcluded: (WindowToken) -> Bool = { controller.workspaceManager.isWindowSuppressedByMacOS($0) }
+        if let token,
+           let found = engine.findNode(for: token, in: context.workspaceId),
+           let window = engine.visibleRestoredWindow(
+               for: found,
+               in: context.workspaceId,
+               isExcluded: isExcluded
+           )
+        {
+            selectRestoredWindow(window, engine: engine, context: context, state: &state)
+            return window.token != focused ? window : nil
+        }
+        state.selectedNodeId = engine.validateVisibleSelection(
+            state.selectedNodeId,
+            in: context.workspaceId,
+            isExcluded: isExcluded
+        )
+        return nil
+    }
 }

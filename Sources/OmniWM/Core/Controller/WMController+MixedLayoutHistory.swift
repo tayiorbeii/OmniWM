@@ -57,7 +57,8 @@ extension WMController {
                 let currentSelection = states[niriId]?.selectedNodeId
                 states[niriId]?.selectedNodeId = niriEngine?.validateVisibleSelection(
                     currentSelection,
-                    in: niriId
+                    in: niriId,
+                    isExcluded: { workspaceManager.isWindowSuppressedByMacOS($0) }
                 )
             }
             result = MixedLayoutHistoryResult(changed: step != nil, focused: focused ?? step?.focused, followed: false)
@@ -311,11 +312,18 @@ extension WMController {
         else { return false }
         if workspaceManager.activeLayoutKind(for: followed.target) == .dwindle {
             _ = dwindleLayoutHandler.activateWindow(followed.token, in: followed.target, focusAfterLayout: true)
-        } else if let niriEngine, let found = niriEngine.findNode(for: followed.token, in: followed.target) {
-            let window = niriEngine.visibleRestoredWindow(for: found, in: followed.target)
-            workspaceManager.withNiriViewportState(for: followed.target) { $0.selectedNodeId = window.id }
-            niriLayoutHandler.frontRestoredWindow(window, in: followed.target, controller: self)
+            return true
         }
+        guard let niriEngine,
+              let found = niriEngine.findNode(for: followed.token, in: followed.target),
+              let window = niriEngine.visibleRestoredWindow(
+                  for: found,
+                  in: followed.target,
+                  isExcluded: { workspaceManager.isWindowSuppressedByMacOS($0) }
+              )
+        else { return false }
+        workspaceManager.withNiriViewportState(for: followed.target) { $0.selectedNodeId = window.id }
+        niriLayoutHandler.frontRestoredWindow(window, in: followed.target, controller: self)
         return true
     }
 }
