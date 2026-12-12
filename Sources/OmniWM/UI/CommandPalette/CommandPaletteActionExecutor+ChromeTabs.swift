@@ -22,15 +22,11 @@ extension CommandPaletteActionExecutor {
                 let selection = try await environment.selectChromeTab(controller, request.tab.id)
                 guard let handle = Self.resolveChromeWindowHandle(
                     for: selection.chromeWindowId,
-                    fallbackToken: request.tab.windowToken,
-                    in: controller
+                    request: request
                 ) else {
                     if request.trigger.joinsSideColumn {
                         environment.presentCommandFailure(
-                            CommandPaletteController.summonJoinFeedback(
-                                for: .staleTarget,
-                                side: request.trigger.summonSide
-                            )
+                            CommandPaletteController.asyncSummonJoinFailureFeedback(for: .staleTarget)
                         )
                     }
                     return
@@ -48,25 +44,33 @@ extension CommandPaletteActionExecutor {
 
     private static func resolveChromeWindowHandle(
         for chromeWindowId: String,
-        fallbackToken: WindowToken?,
-        in controller: WMController
+        request: CommandPaletteChromeTabActionRequest
     ) -> WindowHandle? {
+        let controller = request.controller
         if let associatedToken = controller.chromeTabRegistry.associatedWindowToken(for: chromeWindowId),
            let handle = controller.workspaceManager.handle(for: associatedToken)
         {
             return handle
         }
-        if let fallbackToken,
+        if let fallbackToken = request.tab.windowToken,
+           chromeWindowId == request.tab.chromeWindowId,
            let handle = controller.workspaceManager.handle(for: fallbackToken)
         {
-            controller.chromeTabRegistry.recordAssociation(token: fallbackToken, chromeWindowId: chromeWindowId)
-            return handle
+            let existingAssociation = controller.chromeTabRegistry.associatedChromeWindowId(for: fallbackToken)
+            if existingAssociation == nil || existingAssociation == chromeWindowId {
+                controller.chromeTabRegistry.recordAssociation(token: fallbackToken, chromeWindowId: chromeWindowId)
+                return handle
+            }
         }
+        guard !request.trigger.joinsSideColumn else { return nil }
         if let focusedToken = controller.workspaceManager.nativeManagedFocusToken,
            controller.appInfoCache.bundleId(for: focusedToken.pid) == ChromeAppleScriptBridge.googleChromeBundleId,
            let handle = controller.workspaceManager.handle(for: focusedToken)
         {
-            controller.chromeTabRegistry.recordAssociation(token: focusedToken, chromeWindowId: chromeWindowId)
+            let existingAssociation = controller.chromeTabRegistry.associatedChromeWindowId(for: focusedToken)
+            if existingAssociation == nil || existingAssociation == chromeWindowId {
+                controller.chromeTabRegistry.recordAssociation(token: focusedToken, chromeWindowId: chromeWindowId)
+            }
             return handle
         }
         return nil
@@ -117,19 +121,34 @@ extension CommandPaletteActionExecutor {
         environment: CommandPaletteEnvironment
     ) {
         let controller = request.controller
+        guard controller.isSummonJoinTargetEligible(handle.id, expectedHandle: handle) else {
+            let outcome: WindowSummonRightOutcome = controller.workspaceManager.isAppHidden(pid: handle.id.pid)
+                ? .hiddenTarget
+                : .actionFailed
+            environment.presentCommandFailure(
+                CommandPaletteController.asyncSummonJoinFailureFeedback(for: outcome)
+            )
+            return
+        }
         if let workspaceId = request.emptyWorkspaceId {
+            guard controller.workspaceManager.activeLayoutKind(for: workspaceId) == .niri else {
+                environment.presentCommandFailure(
+                    CommandPaletteController.asyncSummonJoinFailureFeedback(for: .unsupportedLayout)
+                )
+                return
+            }
             if !environment.moveWindowToWorkspace(controller, handle, workspaceId) {
                 environment.presentCommandFailure(
-                    CommandPaletteController.summonJoinFeedback(for: .moveFailed, side: side)
+                    CommandPaletteController.asyncSummonJoinFailureFeedback(for: .moveFailed)
                 )
             }
             return
         }
         guard let summonAnchor = request.summonAnchor,
-              controller.workspaceManager.entry(for: summonAnchor.token) != nil
+              controller.isSummonJoinAnchorEligible(summonAnchor.token, in: summonAnchor.workspaceId)
         else {
             environment.presentCommandFailure(
-                CommandPaletteController.summonJoinFeedback(for: .noAnchor, side: side)
+                CommandPaletteController.asyncSummonJoinFailureFeedback(for: .noAnchor)
             )
             return
         }
@@ -138,7 +157,7 @@ extension CommandPaletteActionExecutor {
             : environment.summonJoinWindowRightOutcome(controller, handle, summonAnchor)
         if outcome != .summoned && outcome != .movedToWorkspace {
             environment.presentCommandFailure(
-                CommandPaletteController.summonJoinFeedback(for: outcome, side: side)
+                CommandPaletteController.asyncSummonJoinFailureFeedback(for: outcome)
             )
         }
     }

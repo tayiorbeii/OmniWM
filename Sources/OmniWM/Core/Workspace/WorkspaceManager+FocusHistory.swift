@@ -38,6 +38,15 @@ extension WorkspaceManager {
         return true
     }
 
+    func forgetRememberedFocus(in workspaceId: WorkspaceDescriptor.ID) {
+        recordReconcileEvent(
+            .focusForgotten(
+                workspaceIds: [workspaceId],
+                source: .workspaceManager
+            )
+        )
+    }
+
     @discardableResult
     func commitWorkspaceSelection(
         nodeId: NodeId?,

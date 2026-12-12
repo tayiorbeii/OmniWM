@@ -27,6 +27,9 @@ enum CommandPaletteKeyboardLanguage {
     }
 }
 
+typealias CommandPaletteSummonOutcomeHandler = @MainActor (WMController, WindowHandle, CommandPaletteSummonAnchor?)
+    -> WindowSummonRightOutcome
+
 @MainActor
 struct CommandPaletteEnvironment {
     var confirmLauncherEntryRemoval: (
@@ -241,54 +244,21 @@ struct CommandPaletteEnvironment {
         return true
     }
 
-    var summonWindowRightOutcome: @MainActor (WMController, WindowHandle, CommandPaletteSummonAnchor?)
-        -> WindowSummonRightOutcome = {
-            controller,
-            handle,
-            anchor in
-            guard let anchor else { return .noAnchor }
-            return controller.windowActionHandler.summonWindowRightOutcome(
-                handle: handle,
-                anchorToken: anchor.token,
-                anchorWorkspaceId: anchor.workspaceId
-            )
-        }
+    var summonWindowRightOutcome: CommandPaletteSummonOutcomeHandler = {
+        Self.defaultSummonOutcome(.right, $0, $1, $2)
+    }
 
-    var summonWindowLeftOutcome: @MainActor (WMController, WindowHandle, CommandPaletteSummonAnchor?)
-        -> WindowSummonRightOutcome = {
-            controller,
-            handle,
-            anchor in
-            guard let anchor else { return .noAnchor }
-            return controller.windowActionHandler.summonWindowOutcome(
-                handle: handle,
-                side: .left,
-                anchorToken: anchor.token,
-                anchorWorkspaceId: anchor.workspaceId
-            )
-        }
+    var summonWindowLeftOutcome: CommandPaletteSummonOutcomeHandler = {
+        Self.defaultSummonOutcome(.left, $0, $1, $2)
+    }
 
-    var summonJoinWindowRightOutcome: @MainActor (WMController, WindowHandle, CommandPaletteSummonAnchor?)
-        -> WindowSummonRightOutcome = { controller, handle, anchor in
-            guard let anchor else { return .noAnchor }
-            return controller.windowActionHandler.summonAndJoinSideColumnOutcome(
-                handle: handle,
-                side: .right,
-                anchorToken: anchor.token,
-                anchorWorkspaceId: anchor.workspaceId
-            )
-        }
+    var summonJoinWindowRightOutcome: CommandPaletteSummonOutcomeHandler = {
+        Self.defaultSummonJoinOutcome(.right, $0, $1, $2)
+    }
 
-    var summonJoinWindowLeftOutcome: @MainActor (WMController, WindowHandle, CommandPaletteSummonAnchor?)
-        -> WindowSummonRightOutcome = { controller, handle, anchor in
-            guard let anchor else { return .noAnchor }
-            return controller.windowActionHandler.summonAndJoinSideColumnOutcome(
-                handle: handle,
-                side: .left,
-                anchorToken: anchor.token,
-                anchorWorkspaceId: anchor.workspaceId
-            )
-        }
+    var summonJoinWindowLeftOutcome: CommandPaletteSummonOutcomeHandler = {
+        Self.defaultSummonJoinOutcome(.left, $0, $1, $2)
+    }
 
     var scheduleMenuAction: (@escaping () -> Void) -> Void = { action in
         let box = CommandPaletteActionBox(action)
@@ -479,5 +449,39 @@ extension CommandPaletteEnvironment {
         let service = ApplicationCatalogService.shared
         service.onCatalogChanged = nil
         service.cancelRanking()
+    }
+}
+
+extension CommandPaletteEnvironment {
+    @MainActor
+    private static func defaultSummonOutcome(
+        _ side: WindowSummonSide,
+        _ controller: WMController,
+        _ handle: WindowHandle,
+        _ anchor: CommandPaletteSummonAnchor?
+    ) -> WindowSummonRightOutcome {
+        guard let anchor else { return .noAnchor }
+        return controller.windowActionHandler.summonWindowOutcome(
+            handle: handle,
+            side: side,
+            anchorToken: anchor.token,
+            anchorWorkspaceId: anchor.workspaceId
+        )
+    }
+
+    @MainActor
+    private static func defaultSummonJoinOutcome(
+        _ side: WindowSummonSide,
+        _ controller: WMController,
+        _ handle: WindowHandle,
+        _ anchor: CommandPaletteSummonAnchor?
+    ) -> WindowSummonRightOutcome {
+        guard let anchor else { return .noAnchor }
+        return controller.windowActionHandler.summonAndJoinSideColumnOutcome(
+            handle: handle,
+            side: side,
+            anchorToken: anchor.token,
+            anchorWorkspaceId: anchor.workspaceId
+        )
     }
 }

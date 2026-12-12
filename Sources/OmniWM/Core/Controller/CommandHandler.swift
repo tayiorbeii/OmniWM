@@ -132,37 +132,10 @@ final class CommandHandler {
         case let .dwindle(action): return handler.perform(action, controller: controller)
         case .paletteShortcut,
              .overviewShortcut: return .notFound
-        case .openCommandPalette: controller.openCommandPalette()
-        case let .openCommandPaletteMode(mode): controller.openCommandPalette(mode: CommandPaletteMode(ipc: mode))
-        case let .windowSwitcher(direction, scope):
-            let reverse = direction == .previous
-            return controller.windowSwitcherController.advanceFromAutomation(reverse: reverse, scope: scope)
-        case .raiseAllFloatingWindows: return controller.raiseAllFloatingWindows()
-        case .toggleFloatingFocus: return controller.toggleFloatingFocus()
-        case .rescueOffscreenWindows: return controller.rescueOffscreenWindows() > 0 ? .executed : .noChange
-        case let .windowState(command): return controller.performWindowStateCommand(command)
-        case let .windowQuickAction(action): return handler.quickAction(action, controller: controller)
-        case let .scratchpad(action): return handler.perform(action, controller: controller)
-        case .openMenuAnywhere: controller.openMenuAnywhere()
-        case .openSettings: controller.openSettings()
-        case .openCommunity: controller.openCommunityWindow()
-        case .openWelcome: handler.openWelcome?()
-        case let .windowMark(action):
-            return handler.performWindowMarkAction(action, for: controller.workspaceManager.nativeManagedFocusToken)
-        case .renameWorkspace: return controller.renameActiveWorkspace(on: source.originatingMonitor)
-        case let .presentation(action): return handler.perform(action, controller: controller)
-        case let .media(action): handler.perform(action, controller: controller)
-        case let .keyboardMode(command): return controller.performKeyboardModeCommand(command)
-        case let .shellToggle(name): return controller.workspaceBarManager.toggleShell(name) ? .executed : .notFound
-        case let .shellAppOpen(appID): return controller.shellAppWindowManager.open(appID) ? .executed : .notFound
-        case let .shellAppNewWindow(appID):
-            return controller.shellAppWindowManager.newWindow(appID) ? .executed : .notFound
         case let .openApp(bundleID): return handler.openApp(bundleID, controller: controller)
-        case let .runLauncherEntry(entryID): return handler.runLauncherEntry(entryID, controller: controller)
-        case let .runScriptCommand(name): return handler.runScriptCommand(name, controller: controller)
-        case let .applyLayoutRecipe(name): return handler.applyLayoutRecipe(name, controller: controller)
         case let .runProgram(argv): handler.runProgram(argv)
-        case let .showNotice(text): handler.scriptNotice.showTransient(text, at: controller.currentMouseLocation())
+        default:
+            return Self.dispatchExtendedCommand(command, source: source, controller: controller, handler: handler)
         }
         return .executed
     }

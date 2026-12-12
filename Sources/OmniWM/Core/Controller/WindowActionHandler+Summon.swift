@@ -119,22 +119,11 @@ extension WindowActionHandler {
 
         if request.sourceWorkspaceId == request.targetWorkspaceId {
             guard controller.niriLayoutHandler.insertWindowInNewColumn(
-                handle: handle,
-                insertIndex: focusedColumnIndex + sideOffset,
-                in: request.targetWorkspaceId
+                handle: handle, insertIndex: focusedColumnIndex + sideOffset, in: request.targetWorkspaceId
             ) else {
                 return false
             }
-            guard let focusOrigin = request.focusOrigin else {
-                requestSummonRelayout(in: request.targetWorkspaceId, scrollsNiri: true)
-                return true
-            }
-            commitSummonedWindowFocus(
-                request.token,
-                in: request.targetWorkspaceId,
-                origin: focusOrigin,
-                scrollsNiri: true
-            )
+            finishNiriSummon(request, rememberedFocusToken: nil)
             return true
         }
 
@@ -143,26 +132,33 @@ extension WindowActionHandler {
                   membership: engine.projectionMembership(in: request.targetWorkspaceId)
               ),
               controller.workspaceNavigationHandler.moveWindow(
-                  handle: handle,
-                  toWorkspaceId: request.targetWorkspaceId,
-                  placement: .position(focusedSlot.index + sideOffset)
+                  handle: handle, toWorkspaceId: request.targetWorkspaceId,
+                  placement: .position(focusedSlot.index + sideOffset),
+                  focusUpdate: request.focusOrigin == nil ? .sourceOnly : .all
               ).didMutate
         else {
             return false
         }
 
+        finishNiriSummon(request, rememberedFocusToken: sourceLayoutType == .dwindle ? request.focusedToken : nil)
+        return true
+    }
+
+    private func finishNiriSummon(
+        _ request: SummonPlacementRequest,
+        rememberedFocusToken: WindowToken?
+    ) {
         guard let focusOrigin = request.focusOrigin else {
             requestSummonRelayout(in: request.targetWorkspaceId, scrollsNiri: true)
-            return true
+            return
         }
         commitSummonedWindowFocus(
             request.token,
             in: request.targetWorkspaceId,
             origin: focusOrigin,
-            rememberedFocusToken: sourceLayoutType == .dwindle ? request.focusedToken : nil,
+            rememberedFocusToken: rememberedFocusToken,
             scrollsNiri: true
         )
-        return true
     }
 
     @discardableResult

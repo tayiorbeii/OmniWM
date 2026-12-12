@@ -137,25 +137,7 @@ extension CommandPaletteController {
             return nil
         }
         if trigger.joinsSideColumn {
-            guard allowsBrowserTabAlternateAction(item) else { return nil }
-            let emptyWorkspaceId = isCurrentWorkspaceEmpty ? focusSession.workspaceId : nil
-            let summonAnchor = emptyWorkspaceId == nil ? focusSession.summonAnchor : nil
-            if emptyWorkspaceId == nil {
-                guard let anchor = summonAnchor,
-                      wmController.workspaceManager.entry(for: anchor.token) != nil
-                else {
-                    return nil
-                }
-            }
-            return .selectChromeTab(
-                CommandPaletteChromeTabActionRequest(
-                    controller: wmController,
-                    tab: item,
-                    trigger: trigger,
-                    summonAnchor: summonAnchor,
-                    emptyWorkspaceId: emptyWorkspaceId
-                )
-            )
+            return resolvedBrowserTabSummonJoinAction(item: item, trigger: trigger, wmController: wmController)
         }
         let effectiveTrigger: CommandPaletteSelectionTrigger = if trigger.summonSide != nil {
             allowsBrowserTabAlternateAction(item) ? trigger : .primary
@@ -173,6 +155,42 @@ extension CommandPaletteController {
                 controller: wmController,
                 tab: item,
                 trigger: effectiveTrigger,
+                summonAnchor: summonAnchor,
+                emptyWorkspaceId: emptyWorkspaceId
+            )
+        )
+    }
+
+    private func resolvedBrowserTabSummonJoinAction(
+        item: CommandPaletteBrowserTabItem,
+        trigger: CommandPaletteSelectionTrigger,
+        wmController: WMController
+    ) -> CommandPaletteActionExecutor.Action? {
+        guard allowsBrowserTabAlternateAction(item),
+              let linkedToken = item.windowToken,
+              wmController.isSummonJoinTargetEligible(linkedToken)
+        else {
+            return nil
+        }
+        let emptyWorkspaceId = isCurrentWorkspaceEmpty ? focusSession.workspaceId : nil
+        let summonAnchor = emptyWorkspaceId == nil ? focusSession.summonAnchor : nil
+        if let emptyWorkspaceId {
+            guard wmController.workspaceManager.activeLayoutKind(for: emptyWorkspaceId) == .niri else {
+                return nil
+            }
+        } else {
+            guard let anchor = summonAnchor,
+                  wmController.isSummonJoinAnchorEligible(anchor.token, in: anchor.workspaceId),
+                  wmController.workspaceManager.activeLayoutKind(for: anchor.workspaceId) == .niri
+            else {
+                return nil
+            }
+        }
+        return .selectChromeTab(
+            CommandPaletteChromeTabActionRequest(
+                controller: wmController,
+                tab: item,
+                trigger: trigger,
                 summonAnchor: summonAnchor,
                 emptyWorkspaceId: emptyWorkspaceId
             )

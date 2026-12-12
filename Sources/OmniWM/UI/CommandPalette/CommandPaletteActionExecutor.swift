@@ -150,9 +150,8 @@ final class CommandPaletteActionExecutor {
         case let .summonJoinWindowLeft(wmController, handle, anchor):
             return environment.summonJoinWindowLeftOutcome(wmController, handle, anchor)
         case let .moveWindowToWorkspace(wmController, handle, workspaceId):
-            return environment.moveWindowToWorkspace(wmController, handle, workspaceId)
-                ? .movedToWorkspace
-                : .moveFailed
+            return environment
+                .moveWindowToWorkspace(wmController, handle, workspaceId) ? .movedToWorkspace : .moveFailed
         case let .navigateWindow(wmController, handle):
             environment.navigateToWindow(wmController, handle)
         case let .selectChromeTab(request):
@@ -163,13 +162,9 @@ final class CommandPaletteActionExecutor {
             environment.summonWindowLeft(wmController, handle, summonAnchor.token, summonAnchor.workspaceId)
         case let .pressMenu(target, element):
             _ = focusSession.focus(target: target)
-            environment.scheduleMenuAction { [environment] in
-                environment.performMenuAction(element)
-            }
+            environment.scheduleMenuAction { [environment] in environment.performMenuAction(element) }
         case let .copyClipboard(wmController, id):
-            Task { @MainActor [environment] in
-                _ = await environment.copyClipboardItem(wmController, id)
-            }
+            Task { @MainActor [environment] in _ = await environment.copyClipboardItem(wmController, id) }
         case let .pasteClipboard(wmController, id, target, withoutFormatting):
             pasteClipboard(wmController, id: id, target: target, withoutFormatting: withoutFormatting)
         case let .command(wmController, command, target):
@@ -479,8 +474,7 @@ extension CommandPaletteActionExecutor {
             reportCommandFailure(.scriptCommandUnavailable)
         case (.notFound, .renameWorkspace):
             reportCommandFailure(.renameNeedsConfiguredWorkspace)
-        default:
-            reportCommandFailure(.execution(result))
+        default: reportCommandFailure(.execution(result))
         }
     }
 

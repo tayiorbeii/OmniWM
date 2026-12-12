@@ -7,6 +7,12 @@ import OmniWMAutomation
 import OmniWMIPC
 
 extension WorkspaceNavigationHandler {
+    enum WindowTransferFocusUpdate {
+        case all
+        case sourceOnly
+        case none
+    }
+
     struct WindowTransferResult {
         let succeeded: Bool
         let newSourceFocusToken: WindowToken?
@@ -164,7 +170,8 @@ extension WorkspaceNavigationHandler {
     func moveWindow(
         handle: WindowHandle,
         toWorkspaceId targetWsId: WorkspaceDescriptor.ID,
-        placement: NiriColumnPlacement? = nil
+        placement: NiriColumnPlacement? = nil,
+        focusUpdate: WindowTransferFocusUpdate = .all
     ) -> StructuralMutationOutcome {
         guard let controller,
               controller.workspaceManager.descriptor(for: targetWsId) != nil,
@@ -198,10 +205,12 @@ extension WorkspaceNavigationHandler {
         applySessionPatch(
             workspaceId: targetWsId,
             viewportState: targetViewportState,
-            rememberedFocusToken: token
+            rememberedFocusToken: focusUpdate == .all ? token : nil
         )
 
-        recoverSourceFocus(after: transferResult, from: currentWorkspaceId)
+        if focusUpdate != .none {
+            recoverSourceFocus(after: transferResult, from: currentWorkspaceId)
+        }
 
         return .changed(
             StructuralMutation(

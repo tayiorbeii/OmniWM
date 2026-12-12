@@ -158,59 +158,121 @@ extension CommandPaletteController {
         }
     }
 
+    static func asyncSummonJoinFailureFeedback(for outcome: WindowSummonRightOutcome) -> String {
+        switch outcome {
+        case .summoned,
+             .movedToWorkspace:
+            ""
+        case .moveFailed:
+            "Could not move this Chrome window into the empty workspace."
+        case .noAnchor:
+            "Could not summon and join this Chrome tab: no active anchor window in the current workspace."
+        case .selfSummon:
+            "This Chrome window is already the active anchor window."
+        case .hiddenTarget:
+            "Could not summon and join this Chrome tab because Chrome is hidden."
+        case .staleTarget:
+            "Could not summon and join this Chrome tab because its window could not be verified."
+        case .unsupportedLayout:
+            "Summon and join is only supported in Niri workspaces."
+        case .actionFailed:
+            "Could not summon and join this Chrome tab into the side column."
+        }
+    }
+
     func windowSelectionFeedback(
         for trigger: CommandPaletteSelectionTrigger,
         selectedItemID: CommandPaletteSelectionID?
     ) -> String {
-        let token: WindowToken
+        switch resolvedFeedbackToken(for: selectedItemID) {
+        case let .failure(error):
+            return error.message
+        case let .success(token):
+            guard let wmController,
+                  let entry = wmController.workspaceManager.entry(for: token),
+                  entry.layoutReason == .standard,
+                  wmController.workspaceManager.handle(for: token) != nil
+            else {
+                return "This window or mark is no longer available. Search again for a current result."
+            }
+            if trigger == .primary || trigger == .reveal {
+                return "This window is no longer in the current results. Search again before focusing it."
+            }
+            if trigger.joinsSideColumn {
+                return summonJoinUnavailableFeedback(for: token, entry: entry, wmController: wmController)
+            }
+            if wmController.workspaceManager.isAppHidden(pid: token.pid) {
+                return "This app is hidden. Press Enter to unhide and focus it; Shift-Enter cannot summon it."
+            }
+            guard let anchor = focusSession.summonAnchor,
+                  wmController.workspaceManager.entry(for: anchor.token) != nil
+            else {
+                return "Summon right is unavailable. Focus a managed window in the active workspace first."
+            }
+            return "This window cannot be summoned right now. Press Enter to focus it instead."
+        }
+    }
+
+    private func resolvedFeedbackToken(
+        for selectedItemID: CommandPaletteSelectionID?
+    ) -> Result<WindowToken, PaletteFeedbackError> {
         switch selectedItemID {
         case let .window(selectedToken):
-            token = selectedToken
+            return .success(selectedToken)
         case let .browserTab(tabId):
             guard let item = browserTabs.first(where: { $0.id == tabId }) else {
-                return "This Chrome tab is no longer available. Search again for a current result."
+                return .failure(PaletteFeedbackError(
+                    message: "This Chrome tab is no longer available. Search again for a current result."
+                ))
             }
             guard let linkedToken = item.windowToken else {
-                return "This Chrome tab is not linked to a managed window. Index Chrome windows or press Enter to focus it."
+                return .failure(PaletteFeedbackError(
+                    message: "This Chrome tab is not linked to a managed window. Index Chrome windows or press Enter to focus it."
+                ))
             }
-            token = linkedToken
+            return .success(linkedToken)
         default:
-            return "Select a current window result first."
+            return .failure(PaletteFeedbackError(message: "Select a current window result first."))
         }
+    }
 
-        guard let wmController,
-              let entry = wmController.workspaceManager.entry(for: token),
-              entry.layoutReason == .standard,
-              wmController.workspaceManager.handle(for: token) != nil
-        else {
-            return "This window or mark is no longer available. Search again for a current result."
+    private func summonJoinUnavailableFeedback(
+        for token: WindowToken,
+        entry: WindowState,
+        wmController: WMController
+    ) -> String {
+        if !wmController.isSummonJoinTargetEligible(token) {
+            if wmController.workspaceManager.isAppHidden(pid: token.pid) {
+                return "This app is hidden. Press Enter to unhide and focus it; Option-Shift-Enter cannot summon and join it."
+            }
+            if entry.hiddenState?.isScratchpad == true
+                || wmController.workspaceManager.scratchpadIndex(for: token) != nil
+            {
+                return "Scratchpad windows cannot be summoned and joined. Press Enter to focus this window instead."
+            }
+            if entry.mode != .tiling {
+                return "Only tiled windows can be summoned and joined. Press Enter to focus this window instead."
+            }
+            return "Fullscreen or suppressed windows cannot be summoned and joined. Press Enter to focus this window instead."
         }
-
-        switch trigger {
-        case .primary,
-             .reveal:
-            return "This window is no longer in the current results. Search again before focusing it."
-        case .alternate,
-             .alternateLeft,
-             .summonJoinRight,
-             .summonJoinLeft:
-            break
-        }
-
-        if wmController.workspaceManager.isAppHidden(pid: token.pid) {
-            return trigger.joinsSideColumn
-                ? "This app is hidden. Press Enter to unhide and focus it; Option-Shift-Enter cannot summon and join it."
-                : "This app is hidden. Press Enter to unhide and focus it; Shift-Enter cannot summon it."
+        if isCurrentWorkspaceEmpty,
+           let workspaceId = focusSession.workspaceId,
+           wmController.workspaceManager.activeLayoutKind(for: workspaceId) != .niri
+        {
+            return "Summon and join is only supported in Niri workspaces. Press Enter to focus this window instead."
         }
         guard let anchor = focusSession.summonAnchor,
-              wmController.workspaceManager.entry(for: anchor.token) != nil
+              wmController.isSummonJoinAnchorEligible(anchor.token, in: anchor.workspaceId)
         else {
-            return trigger.joinsSideColumn
-                ? "Summon and join is unavailable. Focus a managed window in the active workspace first."
-                : "Summon right is unavailable. Focus a managed window in the active workspace first."
+            return "Summon and join is unavailable. Focus a managed window in the active workspace first."
         }
-        return trigger.joinsSideColumn
-            ? "This window cannot be summoned and joined right now. Press Enter to focus it instead."
-            : "This window cannot be summoned right now. Press Enter to focus it instead."
+        if wmController.workspaceManager.activeLayoutKind(for: anchor.workspaceId) != .niri {
+            return "Summon and join is only supported in Niri workspaces. Press Enter to focus this window instead."
+        }
+        return "This window cannot be summoned and joined right now. Press Enter to focus it instead."
     }
+}
+
+private struct PaletteFeedbackError: Error {
+    let message: String
 }

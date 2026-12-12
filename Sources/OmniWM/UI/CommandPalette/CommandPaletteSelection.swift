@@ -236,6 +236,9 @@ extension CommandPaletteController {
         trigger: CommandPaletteSelectionTrigger,
         wmController: WMController
     ) -> CommandPaletteActionExecutor.Action? {
+        if trigger.joinsSideColumn {
+            return summonJoinWindowSelectionAction(item: item, trigger: trigger, wmController: wmController)
+        }
         guard allowsWindowAlternateAction(item) else { return nil }
         if isCurrentWorkspaceEmpty, let workspaceId = focusSession.workspaceId {
             return .moveWindowToWorkspace(wmController, item.handle, workspaceId)
@@ -244,11 +247,6 @@ extension CommandPaletteController {
         let summonAnchor = focusSession.summonAnchor
         let validAnchor = summonAnchor.flatMap { anchor in
             wmController.workspaceManager.entry(for: anchor.token) != nil ? anchor : nil
-        }
-        if trigger.joinsSideColumn {
-            return side == .left
-                ? .summonJoinWindowLeft(wmController, item.handle, validAnchor)
-                : .summonJoinWindowRight(wmController, item.handle, validAnchor)
         }
         if !item.markNames.isEmpty || summonAnchor == nil || validAnchor == nil {
             return side == .left
@@ -259,6 +257,25 @@ extension CommandPaletteController {
         return side == .left
             ? .summonWindowLeft(wmController, item.handle, validAnchor)
             : .summonWindowRight(wmController, item.handle, validAnchor)
+    }
+
+    private func summonJoinWindowSelectionAction(
+        item: CommandPaletteWindowItem,
+        trigger: CommandPaletteSelectionTrigger,
+        wmController: WMController
+    ) -> CommandPaletteActionExecutor.Action? {
+        guard wmController.isSummonJoinTargetEligible(item.id, expectedHandle: item.handle) else { return nil }
+        if isCurrentWorkspaceEmpty, let workspaceId = focusSession.workspaceId {
+            guard wmController.workspaceManager.activeLayoutKind(for: workspaceId) == .niri else { return nil }
+            return .moveWindowToWorkspace(wmController, item.handle, workspaceId)
+        }
+        let side = trigger.summonSide ?? .right
+        let validAnchor = focusSession.summonAnchor.flatMap { anchor in
+            wmController.isSummonJoinAnchorEligible(anchor.token, in: anchor.workspaceId) ? anchor : nil
+        }
+        return side == .left
+            ? .summonJoinWindowLeft(wmController, item.handle, validAnchor)
+            : .summonJoinWindowRight(wmController, item.handle, validAnchor)
     }
 
     private func menuSelectionAction(_ id: UUID) -> CommandPaletteActionExecutor.Action? {

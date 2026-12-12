@@ -208,10 +208,7 @@ extension CommandHandler {
     ) -> ExternalCommandResult {
         guard let workspace = controller.activeWorkspace(),
               let anchorToken = controller.workspaceManager.selectedManagedToken,
-              let anchorEntry = controller.workspaceManager.entry(for: anchorToken),
-              anchorEntry.workspaceId == workspace.id,
-              controller.workspaceManager.handle(for: anchorToken) != nil,
-              !controller.workspaceManager.isAppHidden(pid: anchorEntry.pid)
+              controller.isSummonJoinAnchorEligible(anchorToken, in: workspace.id)
         else {
             return .notFound
         }
@@ -246,5 +243,47 @@ extension CommandHandler {
              .actionFailed:
             return .windowActionFailed
         }
+    }
+
+    static func dispatchExtendedCommand(
+        _ command: HotkeyCommand,
+        source: Source,
+        controller: WMController,
+        handler: CommandHandler
+    ) -> ExternalCommandResult {
+        switch command {
+        case .openCommandPalette: controller.openCommandPalette()
+        case let .openCommandPaletteMode(mode): controller.openCommandPalette(mode: CommandPaletteMode(ipc: mode))
+        case let .windowSwitcher(direction, scope):
+            return controller.windowSwitcherController.advanceFromAutomation(
+                reverse: direction == .previous, scope: scope
+            )
+        case .raiseAllFloatingWindows: return controller.raiseAllFloatingWindows()
+        case .toggleFloatingFocus: return controller.toggleFloatingFocus()
+        case .rescueOffscreenWindows: return controller.rescueOffscreenWindows() > 0 ? .executed : .noChange
+        case let .windowState(command): return controller.performWindowStateCommand(command)
+        case let .windowQuickAction(action): return handler.quickAction(action, controller: controller)
+        case let .scratchpad(action): return handler.perform(action, controller: controller)
+        case .openMenuAnywhere: controller.openMenuAnywhere()
+        case .openSettings: controller.openSettings()
+        case .openCommunity: controller.openCommunityWindow()
+        case .openWelcome: handler.openWelcome?()
+        case let .windowMark(action):
+            return handler.performWindowMarkAction(action, for: controller.workspaceManager.nativeManagedFocusToken)
+        case .renameWorkspace: return controller.renameActiveWorkspace(on: source.originatingMonitor)
+        case let .presentation(action): return handler.perform(action, controller: controller)
+        case let .media(action): handler.perform(action, controller: controller)
+        case let .keyboardMode(command): return controller.performKeyboardModeCommand(command)
+        case let .shellToggle(name): return controller.workspaceBarManager.toggleShell(name) ? .executed : .notFound
+        case let .shellAppOpen(appID): return controller.shellAppWindowManager.open(appID) ? .executed : .notFound
+        case let .shellAppNewWindow(appID):
+            return controller.shellAppWindowManager.newWindow(appID) ? .executed : .notFound
+        case let .runLauncherEntry(entryID): return handler.runLauncherEntry(entryID, controller: controller)
+        case let .runScriptCommand(name): return handler.runScriptCommand(name, controller: controller)
+        case let .applyLayoutRecipe(name): return handler.applyLayoutRecipe(name, controller: controller)
+        case let .showNotice(text): handler.scriptNotice.showTransient(text, at: controller.currentMouseLocation())
+        default: return .notFound
+        }
+        return .executed
     }
 }

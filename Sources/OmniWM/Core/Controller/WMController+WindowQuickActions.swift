@@ -142,13 +142,7 @@ extension WMController {
         let anchorWorkspaceId = workspaceManager.entry(for: anchorToken)?.workspaceId
         return orderedAllEntries(prioritizing: anchorWorkspaceId).compactMap { entry in
             guard entry.token != anchorToken,
-                  entry.layoutReason == .standard,
-                  entry.mode == .tiling,
-                  entry.hiddenState?.isScratchpad != true,
-                  workspaceManager.scratchpadIndex(for: entry.token) == nil,
-                  !workspaceManager.isWindowSuppressedByMacOS(entry.token),
-                  !workspaceManager.isAppHidden(pid: entry.pid),
-                  workspaceManager.handle(for: entry.token) != nil
+                  isSummonJoinTargetEligible(entry.token)
             else {
                 return nil
             }
@@ -166,6 +160,57 @@ extension WMController {
                 appName: appName,
                 workspaceName: workspaceName
             )
+        }
+    }
+
+    func isSummonJoinTargetEligible(
+        _ token: WindowToken,
+        expectedHandle: WindowHandle? = nil
+    ) -> Bool {
+        guard let entry = workspaceManager.entry(for: token),
+              let liveHandle = workspaceManager.handle(for: token),
+              expectedHandle == nil || liveHandle === expectedHandle,
+              entry.mode == .tiling
+        else {
+            return false
+        }
+        return isSummonJoinEntryEligible(entry, in: entry.workspaceId)
+    }
+
+    func isSummonJoinAnchorEligible(
+        _ anchorToken: WindowToken,
+        in workspaceId: WorkspaceDescriptor.ID
+    ) -> Bool {
+        guard let entry = workspaceManager.entry(for: anchorToken),
+              entry.workspaceId == workspaceId,
+              workspaceManager.handle(for: anchorToken) != nil
+        else {
+            return false
+        }
+        return isSummonJoinEntryEligible(entry, in: workspaceId)
+    }
+
+    private func isSummonJoinEntryEligible(
+        _ entry: WindowState,
+        in workspaceId: WorkspaceDescriptor.ID
+    ) -> Bool {
+        let token = entry.token
+        guard entry.layoutReason == .standard,
+              workspaceManager.nativeFullscreenRecord(for: token) == nil,
+              entry.hiddenState?.isScratchpad != true,
+              workspaceManager.scratchpadIndex(for: token) == nil,
+              !workspaceManager.isWindowSuppressedByMacOS(token),
+              !entry.observedState.isMinimized,
+              !entry.observedState.isNativeWithdrawn,
+              !workspaceManager.isAppHidden(pid: entry.pid)
+        else {
+            return false
+        }
+        switch workspaceManager.activeLayoutKind(for: workspaceId) {
+        case .niri:
+            return niriEngine?.findNode(for: token, in: workspaceId)?.isFullscreen != true
+        case .dwindle:
+            return dwindleEngine?.isWindowFullscreen(token, in: workspaceId) != true
         }
     }
 
