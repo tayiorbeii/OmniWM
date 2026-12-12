@@ -344,6 +344,7 @@ extension NiriLayoutHandler {
         guard let mutation = navigation.moveWindow(
             handle: handle,
             toWorkspaceId: workspaceId,
+            focusUpdate: .none,
             recordsLayoutHistory: false,
             reconcilesTargetViewport: false
         ).mutation else { return false }

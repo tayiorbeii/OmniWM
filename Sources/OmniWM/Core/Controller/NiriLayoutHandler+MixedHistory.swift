@@ -115,6 +115,18 @@ extension NiriLayoutHandler {
         }
     }
 
+    private struct ReconciledRememberedFocus: Equatable {
+        let primary: WindowToken?
+        let tiled: WindowToken?
+        let floating: WindowToken?
+
+        func clearsAnyField(to desired: ReconciledRememberedFocus) -> Bool {
+            (primary != nil && desired.primary == nil)
+                || (tiled != nil && desired.tiled == nil)
+                || (floating != nil && desired.floating == nil)
+        }
+    }
+
     func reconcileRememberedFocusAfterHistoryReplay(
         in workspaceId: WorkspaceDescriptor.ID,
         engine: NiriLayoutEngine,
@@ -128,48 +140,58 @@ extension NiriLayoutHandler {
             engine: engine,
             manager: manager
         )
-        reconcilePrimaryRememberedFocus(
+        let desired = resolvedRememberedFocus(
             in: workspaceId,
             fallbackTiled: fallbackTiled,
             engine: engine,
             manager: manager
         )
-
-        let currentTiled = manager.focusSessionSnapshot.lastTiledFocusedByWorkspace[workspaceId]
-        let resolvedTiled = resolvedTiledRememberedFocus(
-            in: workspaceId,
-            fallbackTiled: fallbackTiled,
-            engine: engine,
-            manager: manager
-        )
-        guard resolvedTiled != currentTiled else { return }
-
-        if let resolvedTiled {
-            _ = manager.rememberFocusFallback(resolvedTiled, in: workspaceId)
-        } else {
-            clearStaleTiledRememberedFocus(in: workspaceId, manager: manager)
-        }
+        normalizeTransientHiddenStateForFocusResolution(desired.primary, in: workspaceId, manager: manager)
+        normalizeTransientHiddenStateForFocusResolution(desired.tiled, in: workspaceId, manager: manager)
+        applyReconciledRememberedFocus(desired, in: workspaceId, manager: manager)
     }
 
-    private func reconcilePrimaryRememberedFocus(
+    private func resolvedRememberedFocus(
         in workspaceId: WorkspaceDescriptor.ID,
         fallbackTiled: WindowToken?,
         engine: NiriLayoutEngine,
         manager: WorkspaceManager
-    ) {
+    ) -> ReconciledRememberedFocus {
+        let desiredTiled = resolvedTiledRememberedFocus(
+            in: workspaceId,
+            fallbackTiled: fallbackTiled,
+            engine: engine,
+            manager: manager
+        )
+        let desiredFloating = resolvedFloatingRememberedFocus(in: workspaceId, manager: manager)
+        let desiredPrimary = resolvedPrimaryRememberedFocus(
+            in: workspaceId,
+            fallbackTiled: desiredTiled,
+            engine: engine,
+            manager: manager
+        )
+        return ReconciledRememberedFocus(
+            primary: desiredPrimary,
+            tiled: desiredTiled,
+            floating: desiredFloating
+        )
+    }
+
+    private func resolvedPrimaryRememberedFocus(
+        in workspaceId: WorkspaceDescriptor.ID,
+        fallbackTiled: WindowToken?,
+        engine: NiriLayoutEngine,
+        manager: WorkspaceManager
+    ) -> WindowToken? {
         guard let currentPrimary = manager.focusSessionSnapshot.lastFocusedByWorkspace[workspaceId] else {
-            return
+            return nil
         }
         if manager.eligibleFocusCandidate(currentPrimary, in: workspaceId, mode: .floating) != nil
             || isValidRememberedTiledToken(currentPrimary, in: workspaceId, engine: engine, manager: manager)
         {
-            return
+            return currentPrimary
         }
-        if let replacement = fallbackTiled ?? manager.preferredFloatingFocusToken(in: workspaceId) {
-            _ = manager.rememberFocus(replacement, in: workspaceId)
-        } else {
-            manager.forgetRememberedFocus(in: workspaceId)
-        }
+        return fallbackTiled ?? manager.preferredFloatingFocusToken(in: workspaceId)
     }
 
     private func resolvedTiledRememberedFocus(
@@ -184,6 +206,89 @@ extension NiriLayoutHandler {
             return currentTiled
         }
         return fallbackTiled
+    }
+
+    private func resolvedFloatingRememberedFocus(
+        in workspaceId: WorkspaceDescriptor.ID,
+        manager: WorkspaceManager
+    ) -> WindowToken? {
+        guard let currentFloating = manager.focusSessionSnapshot.lastFloatingFocusedByWorkspace[workspaceId] else {
+            return nil
+        }
+        if manager.eligibleFocusCandidate(currentFloating, in: workspaceId, mode: .floating) != nil {
+            return currentFloating
+        }
+        return manager.preferredFloatingFocusToken(in: workspaceId)
+    }
+
+    private func applyReconciledRememberedFocus(
+        _ desired: ReconciledRememberedFocus,
+        in workspaceId: WorkspaceDescriptor.ID,
+        manager: WorkspaceManager
+    ) {
+        let snapshot = manager.focusSessionSnapshot
+        let current = ReconciledRememberedFocus(
+            primary: snapshot.lastFocusedByWorkspace[workspaceId],
+            tiled: snapshot.lastTiledFocusedByWorkspace[workspaceId],
+            floating: snapshot.lastFloatingFocusedByWorkspace[workspaceId]
+        )
+        guard desired != current else { return }
+
+        if current.clearsAnyField(to: desired) {
+            manager.forgetRememberedFocus(in: workspaceId)
+        }
+        if let primary = desired.primary,
+           manager.focusSessionSnapshot.lastFocusedByWorkspace[workspaceId] != primary
+        {
+            _ = manager.rememberFocus(primary, in: workspaceId)
+        }
+        syncRememberedFocusFallback(
+            desired.tiled,
+            current: manager.focusSessionSnapshot.lastTiledFocusedByWorkspace[workspaceId],
+            in: workspaceId,
+            manager: manager
+        )
+        syncRememberedFocusFallback(
+            desired.floating,
+            current: manager.focusSessionSnapshot.lastFloatingFocusedByWorkspace[workspaceId],
+            in: workspaceId,
+            manager: manager
+        )
+    }
+
+    private func syncRememberedFocusFallback(
+        _ desired: WindowToken?,
+        current: WindowToken?,
+        in workspaceId: WorkspaceDescriptor.ID,
+        manager: WorkspaceManager
+    ) {
+        guard let desired, current != desired else { return }
+        _ = manager.rememberFocusFallback(desired, in: workspaceId)
+    }
+
+    private func normalizeTransientHiddenStateForFocusResolution(
+        _ token: WindowToken?,
+        in workspaceId: WorkspaceDescriptor.ID,
+        manager: WorkspaceManager
+    ) {
+        guard !isShownOnADisplay(workspaceId),
+              let token,
+              let entry = manager.entry(for: token),
+              entry.workspaceId == workspaceId,
+              entry.mode == .tiling,
+              let hiddenState = entry.hiddenState,
+              hiddenState.offscreenSide != nil
+        else {
+            return
+        }
+        manager.setHiddenState(
+            HiddenState(
+                proportionalPosition: hiddenState.proportionalPosition,
+                referenceMonitorId: hiddenState.referenceMonitorId,
+                reason: .workspaceInactive
+            ),
+            for: token
+        )
     }
 
     private func selectedVisibleTiledToken(
@@ -235,22 +340,5 @@ extension NiriLayoutHandler {
             && entry.mode == .tiling
             && !manager.isWindowSuppressedByMacOS(token)
             && entry.hiddenState?.isScratchpad != true
-    }
-
-    private func clearStaleTiledRememberedFocus(
-        in workspaceId: WorkspaceDescriptor.ID,
-        manager: WorkspaceManager
-    ) {
-        let preservedPrimary = manager.focusSessionSnapshot.lastFocusedByWorkspace[workspaceId]
-            .flatMap { manager.eligibleFocusCandidate($0, in: workspaceId, mode: .floating) }
-        let preservedFloating = manager.focusSessionSnapshot.lastFloatingFocusedByWorkspace[workspaceId]
-            .flatMap { manager.eligibleFocusCandidate($0, in: workspaceId, mode: .floating) }
-        manager.forgetRememberedFocus(in: workspaceId)
-        if let preservedFloating, preservedFloating != preservedPrimary {
-            _ = manager.rememberFocusFallback(preservedFloating, in: workspaceId)
-        }
-        if let preservedPrimary {
-            _ = manager.rememberFocus(preservedPrimary, in: workspaceId)
-        }
     }
 }
