@@ -91,14 +91,14 @@ MARK_COST_FIELDS = ("R", "L", "obj", "heap", "bR", "bL")
 MARK_COSTS = {
     "mark/set-changed": ((4, 6, 3, 5, 5, 10), (37, 43, 2, 2, 21, 24)),
     "mark/set-unchanged": ((4, 6, 3, 5, 5, 10), (35, 42, 1, 1, 19, 24)),
-    "mark/summon-refused": ((4, 6, 3, 6, 5, 10), (121, 158, 21, 25, 56, 108)),
+    "mark/summon-refused": ((4, 6, 3, 6, 5, 10), (121, 158, 21, 27, 56, 108)),
 }
 ROUTES.update(MARK_COSTS)
 WORKSPACE_ACTION_COST_FIELDS = MARK_COST_FIELDS
 WORKSPACE_ACTION_COSTS = {
     "workspace/focus-noop": ((3, 5, 2, 4, 5, 12), (11, 18, 0, 0, 7, 13)),
     "workspace/rename-unchanged": ((3, 5, 2, 4, 7, 18), (9, 16, 0, 0, 9, 16)),
-    "workspace/rename-changed": ((3, 5, 2, 4, 7, 18), (28, 40, 1, 3, 37, 47)),
+    "workspace/rename-changed": ((3, 5, 2, 4, 7, 18), (27, 37, 1, 3, 36, 46)),
     "workspace/move-refused": ((3, 5, 2, 5, 5, 13), (126, 176, 22, 27, 83, 129)),
     "workspace/scroll-accepted": ((3, 5, 2, 4, 5, 13), (105, 115, 6, 8, 76, 67)),
     "workspace/scroll-clamped": ((3, 5, 2, 4, 5, 13), (105, 115, 6, 8, 76, 67)),
