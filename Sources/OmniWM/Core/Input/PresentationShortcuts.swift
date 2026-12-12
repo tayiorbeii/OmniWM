@@ -24,8 +24,10 @@ struct PresentationShortcuts: Equatable {
                  (.palette(.files), .paletteShortcut(.quickLook)),
                  (.palette(.windows), .paletteShortcut(.setMark)),
                  (.palette(.windows), .paletteShortcut(.removeMark)),
+                 (.palette(.windows), .paletteShortcut(.summonJoin)),
                  (.unified, .paletteShortcut(.setMark)),
-                 (.unified, .paletteShortcut(.removeMark)):
+                 (.unified, .paletteShortcut(.removeMark)),
+                 (.unified, .paletteShortcut(.summonJoin)):
                 true
             case (.palette, .paletteShortcut(let action)),
                  (.unified, .paletteShortcut(let action)):
@@ -282,7 +284,9 @@ extension PresentationShortcuts {
         switch row.command {
         case .paletteShortcut(.reveal):
             keyCodes += [UInt16(kVK_Return), UInt16(kVK_ANSI_KeypadEnter)]
-        case .paletteShortcut(.alternate): keyCodes = [fallback, UInt16(kVK_ANSI_KeypadEnter)]
+        case .paletteShortcut(.alternate),
+             .paletteShortcut(.summonJoin):
+            keyCodes = [fallback, UInt16(kVK_ANSI_KeypadEnter)]
         case let .paletteShortcut(.mode(mode)):
             let digit = CommandPaletteMode.allCases.firstIndex(of: mode) ?? 0
             keyCodes = digitKeyCodes(digit, fallback: fallback, layout: layout)

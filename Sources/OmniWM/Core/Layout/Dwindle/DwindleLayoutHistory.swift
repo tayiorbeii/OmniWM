@@ -32,13 +32,16 @@ struct DwindleLayoutTransfer {
 
     let departed: [WindowToken]
     private let peers: Peers
+    let niriDepartedRestores: [NiriDepartedColumnRestore]
 
     init(
         departed: consuming[WindowToken],
         away: consuming[DwindleLayoutAway],
-        niriAway: consuming[NiriLayoutAway]?
+        niriAway: consuming[NiriLayoutAway]?,
+        niriDepartedRestores: [NiriDepartedColumnRestore] = []
     ) {
         self.departed = departed
+        self.niriDepartedRestores = niriDepartedRestores
         if let niriAway = consume niriAway {
             peers = .mixed(away, niriAway)
         } else {
@@ -75,18 +78,48 @@ struct DwindleLayoutHistoryEntry {
         snapshot: consuming DwindleLayoutSnapshot,
         departed: consuming[WindowToken] = [],
         away: consuming[DwindleLayoutAway] = [],
-        niriAway: consuming[NiriLayoutAway]? = nil
+        niriAway: consuming[NiriLayoutAway]? = nil,
+        niriDepartedRestores: [NiriDepartedColumnRestore] = []
     ) {
         self.snapshot = snapshot
-        if departed.isEmpty, away.isEmpty, niriAway == nil {
+        if departed.isEmpty, away.isEmpty, niriAway == nil, niriDepartedRestores.isEmpty {
             transfer = nil
         } else {
-            transfer = DwindleLayoutTransfer(departed: departed, away: away, niriAway: niriAway)
+            transfer = DwindleLayoutTransfer(
+                departed: departed,
+                away: away,
+                niriAway: niriAway,
+                niriDepartedRestores: niriDepartedRestores
+            )
         }
     }
 
     var hasTransfers: Bool {
         transfer != nil
+    }
+
+    func attachingNiriRestores(
+        _ columnRestores: NiriStepColumnRestores,
+        using engine: NiriLayoutEngine?
+    ) -> DwindleLayoutHistoryEntry {
+        guard !columnRestores.departed.isEmpty || !columnRestores.rejoin.isEmpty || transfer?.niriAway != nil else {
+            return self
+        }
+        let attachedAway = engine.map {
+            $0.attachingColumnRestores(columnRestores.departed, to: transfer?.niriAway ?? [])
+        } ?? transfer?.niriAway
+        let updatedAway = engine.map {
+            $0.attachingPostDepartureActiveTokens(to: attachedAway ?? [])
+        } ?? attachedAway
+        let existingDeparted = transfer?.niriDepartedRestores ?? []
+        let departedRestores = columnRestores.rejoin.isEmpty ? existingDeparted : columnRestores.rejoin
+        return DwindleLayoutHistoryEntry(
+            snapshot: snapshot,
+            departed: transfer?.departed ?? [],
+            away: transfer?.away ?? [],
+            niriAway: updatedAway.flatMap { $0.isEmpty ? nil : $0 },
+            niriDepartedRestores: departedRestores
+        )
     }
 }
 

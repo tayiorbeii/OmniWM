@@ -100,7 +100,8 @@ extension NiriLayoutEngine {
         into targetColumn: NiriContainer,
         enteringFrom direction: Direction,
         context: NiriInteractionContext,
-        state: inout ViewportState
+        state: inout ViewportState,
+        reconcilesBeforeMutation: Bool = true
     ) -> Bool {
         assertSanctionedMutation()
         guard let source = consumptionSource(window, target: targetColumn, context: context) else { return false }
@@ -108,7 +109,9 @@ extension NiriLayoutEngine {
 
         let targetInsertionPolicy: TargetColumnInsertionPolicy = direction == .down ? .append : .visualBottom
 
-        let snapshot = prepareColumnMutation(context: context)
+        let snapshot = prepareColumnMutation(
+            context: context, reconcilesPrimarySpanFit: reconcilesBeforeMutation
+        )
         let cols = columns(in: context.workspaceId)
         let selectionAnchor = columnSelectionAnchor(
             state: state,

@@ -64,25 +64,51 @@ extension CommandPaletteController {
         case .reveal:
             selectCurrent(trigger: .reveal)
         case .alternate:
-            guard let trigger = resolvedAlternateTrigger(for: event) else { return true }
+            guard let trigger = resolvedSideTrigger(
+                for: event,
+                left: .alternateLeft,
+                right: .alternate,
+                fallback: .alternate
+            ) else { return true }
             selectCurrent(trigger: trigger)
+        case .summonJoin:
+            return handleSummonJoinSelection(for: event)
         }
         return true
     }
 
-    private func resolvedAlternateTrigger(for event: NSEvent) -> CommandPaletteSelectionTrigger? {
+    private func handleSummonJoinSelection(for event: NSEvent) -> Bool {
+        let supportsWindowOrTab = switch selectedItemID {
+        case .window?,
+             .browserTab?: true
+        default: false
+        }
+        guard supportsWindowOrTab else { return false }
+        guard let trigger = resolvedSideTrigger(
+            for: event,
+            left: .summonJoinLeft,
+            right: .summonJoinRight,
+            fallback: .summonJoinRight
+        ) else { return true }
+        selectCurrent(trigger: trigger)
+        return true
+    }
+
+    private func resolvedSideTrigger(
+        for event: NSEvent,
+        left: CommandPaletteSelectionTrigger,
+        right: CommandPaletteSelectionTrigger,
+        fallback: CommandPaletteSelectionTrigger
+    ) -> CommandPaletteSelectionTrigger? {
         guard event.modifierFlags.contains(.shift), selectedItemSupportsSideAwareSummon else {
-            return .alternate
+            return fallback
         }
         let shift = environment.shiftSideState(event)
         if shift.left, shift.right {
             actionFeedbackText = "Release Shift and press just Left Shift or Right Shift, then Enter."
             return nil
         }
-        if shift.left {
-            return .alternateLeft
-        }
-        return .alternate
+        return shift.left ? left : right
     }
 
     private var selectedItemSupportsSideAwareSummon: Bool {

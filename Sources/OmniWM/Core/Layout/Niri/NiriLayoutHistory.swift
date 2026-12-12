@@ -77,6 +77,7 @@ struct NiriLayoutSnapshot {
     let manualHeightColumnCount: Int?
     let focused: WindowToken?
     var away: [NiriLayoutAway] = []
+    var departedRestores: [NiriDepartedColumnRestore] = []
     var foreignTransfer: NiriForeignTransfer?
 
     static var empty: NiriLayoutSnapshot {
@@ -95,6 +96,8 @@ struct NiriLayoutAway {
     let workspaceId: WorkspaceDescriptor.ID
     let tokens: [WindowToken]
     let snapshot: NiriLayoutSnapshot
+    var columnRestores: [NiriDepartedColumnRestore] = []
+    var postDepartureActiveTokens: [NodeId: WindowToken] = [:]
 }
 
 struct NiriForeignTransfer {
@@ -275,6 +278,15 @@ extension NiriLayoutEngine {
         }
     }
 
+    func layoutHistoryCounts(in workspaceId: WorkspaceDescriptor.ID) -> (undo: Int, redo: Int) {
+        guard let history = states[workspaceId]?.layoutHistory else { return (0, 0) }
+        return (history.undoSnapshots.count, history.redoSnapshots.count)
+    }
+
+    func hasLiveDragPlaceholders(in workspaceId: WorkspaceDescriptor.ID) -> Bool {
+        root(for: workspaceId)?.columns.contains { $0.isLiveDropSpace || $0.isLiveHomeSpot } ?? false
+    }
+
     func recordLayoutChange(
         in workspaceId: WorkspaceDescriptor.ID,
         since before: NiriLayoutSnapshot?,
@@ -306,8 +318,8 @@ extension NiriLayoutEngine {
         while let entry = history.last(direction) {
             guard entry.foreignTransfer == nil else { return nil }
             guard layoutHistoryTransfers(entry, in: workspaceId).isEmpty else { return nil }
-            _ = history.pop(direction)
             guard let current = layoutSnapshot(in: workspaceId, focused: focused) else { return nil }
+            _ = history.pop(direction)
             guard restoreLayoutSnapshot(entry, in: workspaceId),
                   let restored = layoutSnapshot(in: workspaceId, focused: nil),
                   !restored.hasSameLayout(as: current)
@@ -379,17 +391,19 @@ extension NiriLayoutEngine {
             let at = previous.flatMap { previous in order.firstIndex { $0 === previous } }.map { $0 + 1 } ?? 0
             order.insert(column, at: at)
         }
-        for (index, column) in order.enumerated() {
-            root.insertChild(column, at: index)
+        for index in order.indices {
+            root.insertChild(order[index], at: index)
         }
-        for column in root.columns where column.windowNodes.isEmpty {
+        for column in root.columns
+            where column.windowNodes.isEmpty && !column.isLiveDropSpace && !column.isLiveHomeSpot
+        {
             column.remove()
         }
 
         for (column, _, container) in placed {
             column.sizing.restore(to: container, engine: self)
             container.displayMode = column.displayMode
-            container.setActiveTileIdx(column.activeTile)
+            container.setActiveTileIdx(resolvedRestoredActiveTileIdx(for: column, in: container))
             updateTabbedColumnVisibility(column: container)
         }
         let workspace = ensureState(for: workspaceId)

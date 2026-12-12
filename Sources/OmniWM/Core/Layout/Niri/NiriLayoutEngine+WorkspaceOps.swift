@@ -40,7 +40,8 @@ extension NiriLayoutEngine {
         to targetWorkspaceId: WorkspaceDescriptor.ID,
         placement: NiriColumnPlacement? = nil,
         sourceState: inout ViewportState,
-        targetState: inout ViewportState
+        targetState: inout ViewportState,
+        isExcluded: (WindowToken) -> Bool = { _ in false }
     ) -> WorkspaceMoveResult? {
         assertSanctionedMutation()
         guard sourceWorkspaceId != targetWorkspaceId,
@@ -56,7 +57,12 @@ extension NiriLayoutEngine {
         }
         precondition(targetWorkspaceState.nodesByToken[window.token] == nil)
 
-        guard let sizing = detachWindowForTransfer(window, from: sourceWorkspaceId, sourceState: &sourceState) else {
+        guard let sizing = detachWindowForTransfer(
+            window,
+            from: sourceWorkspaceId,
+            sourceState: &sourceState,
+            isExcluded: isExcluded
+        ) else {
             return nil
         }
 

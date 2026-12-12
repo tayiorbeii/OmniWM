@@ -4,6 +4,13 @@
 import AppKit
 import Foundation
 
+struct SummonWindowOptions: Sendable {
+    var focusOrigin: ManagedFocusOrigin = .keyboardOrProgrammatic
+    var commitsFocus: Bool = true
+    var recordsLayoutHistory: Bool = true
+    var reconcilesTargetViewport: Bool = true
+}
+
 enum WindowSummonSide: Equatable, Sendable {
     case left
     case right
@@ -61,6 +68,23 @@ extension WindowActionHandler {
         focusOrigin: ManagedFocusOrigin = .keyboardOrProgrammatic,
         commitsFocus: Bool = true
     ) -> Bool {
+        summonWindow(
+            handle: handle,
+            side: side,
+            anchorToken: anchorToken,
+            anchorWorkspaceId: anchorWorkspaceId,
+            options: SummonWindowOptions(focusOrigin: focusOrigin, commitsFocus: commitsFocus)
+        )
+    }
+
+    @discardableResult
+    func summonWindow(
+        handle: WindowHandle,
+        side: WindowSummonSide,
+        anchorToken: WindowToken,
+        anchorWorkspaceId: WorkspaceDescriptor.ID,
+        options: SummonWindowOptions
+    ) -> Bool {
         guard let controller,
               let anchorEntry = controller.workspaceManager.entry(for: anchorToken),
               anchorEntry.workspaceId == anchorWorkspaceId,
@@ -82,7 +106,9 @@ extension WindowActionHandler {
             sourceWorkspaceId: targetEntry.workspaceId,
             targetWorkspaceId: targetWorkspaceId,
             focusedToken: anchorToken,
-            focusOrigin: commitsFocus ? focusOrigin : nil
+            focusOrigin: options.commitsFocus ? options.focusOrigin : nil,
+            recordsLayoutHistory: options.recordsLayoutHistory,
+            reconcilesTargetViewport: options.reconcilesTargetViewport
         )
         switch layoutType(for: targetWorkspaceId) {
         case .dwindle:
@@ -100,6 +126,8 @@ extension WindowActionHandler {
         let targetWorkspaceId: WorkspaceDescriptor.ID
         let focusedToken: WindowToken
         let focusOrigin: ManagedFocusOrigin?
+        let recordsLayoutHistory: Bool
+        let reconcilesTargetViewport: Bool
     }
 
     @discardableResult
@@ -119,22 +147,11 @@ extension WindowActionHandler {
 
         if request.sourceWorkspaceId == request.targetWorkspaceId {
             guard controller.niriLayoutHandler.insertWindowInNewColumn(
-                handle: handle,
-                insertIndex: focusedColumnIndex + sideOffset,
-                in: request.targetWorkspaceId
+                handle: handle, insertIndex: focusedColumnIndex + sideOffset, in: request.targetWorkspaceId
             ) else {
                 return false
             }
-            guard let focusOrigin = request.focusOrigin else {
-                requestSummonRelayout(in: request.targetWorkspaceId, scrollsNiri: true)
-                return true
-            }
-            commitSummonedWindowFocus(
-                request.token,
-                in: request.targetWorkspaceId,
-                origin: focusOrigin,
-                scrollsNiri: true
-            )
+            finishNiriSummon(request, rememberedFocusToken: nil)
             return true
         }
 
@@ -143,26 +160,35 @@ extension WindowActionHandler {
                   membership: engine.projectionMembership(in: request.targetWorkspaceId)
               ),
               controller.workspaceNavigationHandler.moveWindow(
-                  handle: handle,
-                  toWorkspaceId: request.targetWorkspaceId,
-                  placement: .position(focusedSlot.index + sideOffset)
+                  handle: handle, toWorkspaceId: request.targetWorkspaceId,
+                  placement: .position(focusedSlot.index + sideOffset),
+                  focusUpdate: request.focusOrigin == nil ? .sourceOnly : .all,
+                  recordsLayoutHistory: request.recordsLayoutHistory,
+                  reconcilesTargetViewport: request.reconcilesTargetViewport
               ).didMutate
         else {
             return false
         }
 
+        finishNiriSummon(request, rememberedFocusToken: sourceLayoutType == .dwindle ? request.focusedToken : nil)
+        return true
+    }
+
+    private func finishNiriSummon(
+        _ request: SummonPlacementRequest,
+        rememberedFocusToken: WindowToken?
+    ) {
         guard let focusOrigin = request.focusOrigin else {
             requestSummonRelayout(in: request.targetWorkspaceId, scrollsNiri: true)
-            return true
+            return
         }
         commitSummonedWindowFocus(
             request.token,
             in: request.targetWorkspaceId,
             origin: focusOrigin,
-            rememberedFocusToken: sourceLayoutType == .dwindle ? request.focusedToken : nil,
+            rememberedFocusToken: rememberedFocusToken,
             scrollsNiri: true
         )
-        return true
     }
 
     @discardableResult

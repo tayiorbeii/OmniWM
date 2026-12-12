@@ -31,6 +31,7 @@ extension ActionCatalog {
              .runScriptCommand,
              .applyLayoutRecipe,
              .windowMark,
+             .windowQuickAction,
              .openWelcome,
              .openCommunity,
              .renameWorkspace,

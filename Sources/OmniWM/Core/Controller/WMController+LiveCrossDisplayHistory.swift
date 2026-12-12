@@ -82,7 +82,12 @@ extension WMController {
             guard !tokens.isEmpty else { continue }
             switch snapshots[index].value {
             case let .niri(snapshot, _):
-                niriAway.append(NiriLayoutAway(workspaceId: peerId, tokens: tokens, snapshot: snapshot))
+                niriAway.append(NiriLayoutAway(
+                    workspaceId: peerId,
+                    tokens: tokens,
+                    snapshot: snapshot,
+                    postDepartureActiveTokens: niriEngine?.tabbedActiveTokens(in: peerId) ?? [:]
+                ))
             case let .dwindle(snapshot):
                 dwindleAway.append(DwindleLayoutAway(workspaceId: peerId, tokens: tokens, snapshot: snapshot))
             }

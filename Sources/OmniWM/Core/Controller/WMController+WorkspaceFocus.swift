@@ -30,25 +30,23 @@ extension WMController {
 
         switch workspaceManager.activeLayoutKind(for: workspaceId) {
         case .niri:
-            if let engine = niriEngine {
-                let preferredTokenNode: NiriWindow? = preferredToken.flatMap { token in
-                    guard !isManagedWindowSuppressedByMacOS(token) else { return nil }
-                    return engine.findNode(for: token, in: workspaceId)
-                }
-                let preferredNode = preferredNodeId
-                    .flatMap { engine.findNode(by: $0, in: workspaceId) as? NiriWindow }
-                    .flatMap { node in
-                        isManagedWindowSuppressedByMacOS(node.token) ? nil : node
-                    }
-                if let node = preferredTokenNode ?? preferredNode {
-                    _ = workspaceManager.commitWorkspaceSelection(
-                        nodeId: node.id,
-                        focusedToken: node.token,
-                        in: workspaceId,
-                        onMonitor: monitorId
-                    )
-                    return
-                }
+            if let node = preferredVisibleNiriRecoveryNode(
+                in: workspaceId,
+                preferredNodeId: preferredNodeId,
+                preferredToken: preferredToken
+            ) {
+                niriLayoutHandler.normalizeTransientHiddenStateForFocusResolution(
+                    node.token,
+                    in: workspaceId,
+                    manager: workspaceManager
+                )
+                _ = workspaceManager.commitWorkspaceSelection(
+                    nodeId: node.id,
+                    focusedToken: node.token,
+                    in: workspaceId,
+                    onMonitor: monitorId
+                )
+                return
             }
         case .dwindle:
             if let token = dwindleEngine?.selectedNode(in: workspaceId)?.windowToken,
@@ -72,6 +70,28 @@ extension WMController {
         }
 
         _ = workspaceManager.resolveAndSetWorkspaceFocusToken(in: workspaceId, onMonitor: monitorId)
+    }
+
+    private func preferredVisibleNiriRecoveryNode(
+        in workspaceId: WorkspaceDescriptor.ID,
+        preferredNodeId: NodeId?,
+        preferredToken: WindowToken?
+    ) -> NiriWindow? {
+        guard let engine = niriEngine else { return nil }
+        let isExcluded: (WindowToken) -> Bool = { self.isManagedWindowSuppressedByMacOS($0) }
+        if let preferredToken,
+           !isExcluded(preferredToken),
+           let found = engine.findNode(for: preferredToken, in: workspaceId),
+           let visible = engine.visibleRestoredWindow(for: found, in: workspaceId, isExcluded: isExcluded)
+        {
+            return visible
+        }
+        return preferredNodeId
+            .flatMap { engine.findNode(by: $0, in: workspaceId) as? NiriWindow }
+            .flatMap { node in
+                guard !isExcluded(node.token) else { return nil }
+                return engine.visibleRestoredWindow(for: node, in: workspaceId, isExcluded: isExcluded)
+            }
     }
 
     @discardableResult

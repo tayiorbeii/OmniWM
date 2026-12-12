@@ -72,18 +72,17 @@ extension WMController {
         excluding excludedTokens: Set<WindowToken>
     ) -> WindowToken? {
         let explicitCandidates = [
+            workspaceManager.preferredVisibleTiledFocusToken(in: workspaceId),
             workspaceManager.lastFocusedToken(in: workspaceId),
-            workspaceManager.preferredFocusToken(in: workspaceId),
             workspaceManager.lastFloatingFocusedToken(in: workspaceId),
             workspaceManager.selectedManagedToken
         ]
 
         for candidate in explicitCandidates {
             guard let candidate,
-                  !excludedTokens.contains(candidate),
                   let entry = workspaceManager.entry(for: candidate),
                   entry.workspaceId == workspaceId,
-                  isManagedWindowDisplayable(entry.token)
+                  isVisibleScratchpadRecoveryCandidate(candidate, in: workspaceId, excluding: excludedTokens)
             else {
                 continue
             }
@@ -91,7 +90,7 @@ extension WMController {
         }
 
         if let tiledEntry = workspaceManager.tiledEntries(in: workspaceId).first(where: {
-            !excludedTokens.contains($0.token) && isManagedWindowDisplayable($0.token)
+            isVisibleScratchpadRecoveryCandidate($0.token, in: workspaceId, excluding: excludedTokens)
         }) {
             return tiledEntry.token
         }
@@ -99,6 +98,35 @@ extension WMController {
         return workspaceManager.floatingEntries(in: workspaceId).first(where: {
             !excludedTokens.contains($0.token) && isManagedWindowDisplayable($0.token)
         })?.token
+    }
+
+    private func isVisibleScratchpadRecoveryCandidate(
+        _ token: WindowToken,
+        in workspaceId: WorkspaceDescriptor.ID,
+        excluding excludedTokens: Set<WindowToken>
+    ) -> Bool {
+        guard !excludedTokens.contains(token),
+              isManagedWindowDisplayable(token)
+        else {
+            return false
+        }
+        guard workspaceManager.activeLayoutKind(for: workspaceId) == .niri,
+              let engine = niriEngine,
+              let window = engine.findNode(for: token, in: workspaceId)
+        else {
+            return true
+        }
+        if engine.isProjectedFocusableWindow(window, in: workspaceId) {
+            return true
+        }
+        guard engine.column(of: window)?.displayMode == .tabbed else {
+            return false
+        }
+        return engine.visibleRestoredWindow(
+            for: window,
+            in: workspaceId,
+            isExcluded: { self.workspaceManager.isWindowSuppressedByMacOS($0) }
+        ) === window
     }
 
     func recoverFocusAfterScratchpadHide(

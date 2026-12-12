@@ -16,6 +16,7 @@ final class WindowActionHandler {
     private let floatingWindows: FloatingWindowRaiser
     private let appReveal: AppRevealActions
     private let unminimizeWindow: (AXWindowRef) -> Bool
+    var joinTargetIntoSideColumnOverride: ((WindowHandle, WorkspaceDescriptor.ID) -> Bool)?
 
     @ObservationIgnored
     private var overviewControllerStorage: OverviewController?

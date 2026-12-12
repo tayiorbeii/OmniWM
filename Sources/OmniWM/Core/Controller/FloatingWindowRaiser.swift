@@ -87,7 +87,8 @@ final class FloatingWindowRaiser {
         let workspaceManager = controller.workspaceManager
 
         if workspaceManager.isFloatingFocusToggleSource(controller.focusedManagedTokenForCommand(), in: workspaceId) {
-            guard let target = workspaceManager.preferredFocusToken(in: workspaceId) else { return .noChange }
+            guard let target = workspaceManager.preferredVisibleTiledFocusToken(in: workspaceId)
+            else { return .noChange }
             return controller.windowActionHandler.navigateToWindowInternal(token: target, workspaceId: workspaceId)
                 ? .executed
                 : .noChange

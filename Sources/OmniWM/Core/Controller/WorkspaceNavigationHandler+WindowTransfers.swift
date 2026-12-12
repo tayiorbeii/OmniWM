@@ -7,9 +7,28 @@ import OmniWMAutomation
 import OmniWMIPC
 
 extension WorkspaceNavigationHandler {
+    enum WindowTransferFocusUpdate {
+        case all
+        case sourceOnly
+        case none
+    }
+
     struct WindowTransferResult {
         let succeeded: Bool
         let newSourceFocusToken: WindowToken?
+    }
+
+    private struct SourceTransferFocusSnapshot {
+        let movedWasLastFocus: Bool
+        let movedWasTiledFallback: Bool
+        let movedWasFloatingFallback: Bool
+
+        @MainActor
+        init(token: WindowToken, workspaceId: WorkspaceDescriptor.ID, manager: WorkspaceManager) {
+            movedWasLastFocus = manager.focusSessionSnapshot.lastFocusedByWorkspace[workspaceId] == token
+            movedWasTiledFallback = manager.lastFocusedToken(in: workspaceId) == token
+            movedWasFloatingFallback = manager.lastFloatingFocusedToken(in: workspaceId) == token
+        }
     }
 
     @discardableResult
@@ -36,7 +55,8 @@ extension WorkspaceNavigationHandler {
         token: WindowToken,
         from sourceWsId: WorkspaceDescriptor.ID?,
         to targetWsId: WorkspaceDescriptor.ID,
-        placement: NiriColumnPlacement?
+        placement: NiriColumnPlacement?,
+        recordsLayoutHistory: Bool = true
     ) -> WindowTransferResult {
         guard let controller else { return WindowTransferResult(succeeded: false, newSourceFocusToken: nil) }
         let transfer = WindowEngineTransfer(
@@ -60,7 +80,8 @@ extension WorkspaceNavigationHandler {
         }
         if transfer.sourceIsDwindle != transfer.targetIsDwindle, let sourceWsId {
             return transferMixedWindow(
-                token, from: sourceWsId, to: targetWsId, placement: placement, controller: controller
+                token, from: sourceWsId, to: targetWsId, placement: placement,
+                controller: controller, recordsLayoutHistory: recordsLayoutHistory
             )
         }
         transferNiriWindow(transfer, controller: controller, progress: &progress)
@@ -164,7 +185,10 @@ extension WorkspaceNavigationHandler {
     func moveWindow(
         handle: WindowHandle,
         toWorkspaceId targetWsId: WorkspaceDescriptor.ID,
-        placement: NiriColumnPlacement? = nil
+        placement: NiriColumnPlacement? = nil,
+        focusUpdate: WindowTransferFocusUpdate = .all,
+        recordsLayoutHistory: Bool = true,
+        reconcilesTargetViewport: Bool = true
     ) -> StructuralMutationOutcome {
         guard let controller,
               controller.workspaceManager.descriptor(for: targetWsId) != nil,
@@ -183,34 +207,83 @@ extension WorkspaceNavigationHandler {
         else {
             return .unchanged
         }
+        let sourceFocusSnapshot = SourceTransferFocusSnapshot(
+            token: token, workspaceId: currentWorkspaceId, manager: controller.workspaceManager
+        )
         let transferResult = transferWindowFromSourceEngine(
-            token: token,
-            from: currentWorkspaceId,
-            to: targetWsId,
-            placement: placement
+            token: token, from: currentWorkspaceId, to: targetWsId,
+            placement: placement, recordsLayoutHistory: recordsLayoutHistory
         )
         guard transferResult.succeeded else { return .unchanged }
 
-        let targetViewportState = transferredWindowNiriViewportState(
-            token: token,
-            workspaceId: targetWsId
-        )
+        let targetViewportState = reconcilesTargetViewport
+            ? transferredWindowNiriViewportState(token: token, workspaceId: targetWsId)
+            : nil
         applySessionPatch(
             workspaceId: targetWsId,
             viewportState: targetViewportState,
-            rememberedFocusToken: token
+            rememberedFocusToken: focusUpdate == .all ? token : nil
+        )
+        recoverSourceFocusIfNeeded(
+            focusUpdate: focusUpdate, sourceFocus: sourceFocusSnapshot,
+            transferResult: transferResult, sourceWorkspaceId: currentWorkspaceId
         )
 
-        recoverSourceFocus(after: transferResult, from: currentWorkspaceId)
-
+        let scrollWorkspaceId = targetViewportState?.hasPendingOffsetAnimation == true ? targetWsId : nil
         return .changed(
             StructuralMutation(
                 sourceWorkspaceId: currentWorkspaceId,
                 destinationWorkspaceId: targetWsId,
                 selectedHandle: handle,
-                scrollWorkspaceId: targetViewportState?.hasPendingOffsetAnimation == true ? targetWsId : nil
+                scrollWorkspaceId: scrollWorkspaceId
             )
         )
+    }
+
+    private func recoverSourceFocusIfNeeded(
+        focusUpdate: WindowTransferFocusUpdate,
+        sourceFocus: SourceTransferFocusSnapshot,
+        transferResult: WindowTransferResult,
+        sourceWorkspaceId: WorkspaceDescriptor.ID
+    ) {
+        guard let controller else { return }
+        switch focusUpdate {
+        case .all:
+            recoverSourceFocus(after: transferResult, from: sourceWorkspaceId)
+        case .none:
+            return
+        case .sourceOnly:
+            if controller.workspaceManager.activeLayoutKind(for: sourceWorkspaceId) == .niri {
+                controller.niriLayoutHandler.normalizeTransientHiddenStateForFocusResolution(
+                    transferResult.newSourceFocusToken,
+                    in: sourceWorkspaceId,
+                    manager: controller.workspaceManager
+                )
+            }
+            if sourceFocus.movedWasLastFocus {
+                recoverSourceFocus(after: transferResult, from: sourceWorkspaceId)
+                return
+            }
+            if sourceFocus.movedWasTiledFallback {
+                let replacement = controller.workspaceManager.eligibleFocusCandidate(
+                    transferResult.newSourceFocusToken,
+                    in: sourceWorkspaceId,
+                    mode: .tiling
+                ) ?? controller.workspaceManager.preferredVisibleTiledFocusToken(in: sourceWorkspaceId)
+                if let replacement {
+                    applySessionPatch(
+                        workspaceId: sourceWorkspaceId,
+                        viewportState: nil,
+                        rememberedFocusToken: replacement
+                    )
+                }
+            }
+            if sourceFocus.movedWasFloatingFallback,
+               let replacement = controller.workspaceManager.preferredFloatingFocusToken(in: sourceWorkspaceId)
+            {
+                applySessionPatch(workspaceId: sourceWorkspaceId, viewportState: nil, rememberedFocusToken: replacement)
+            }
+        }
     }
 
     func moveWindow(
@@ -291,7 +364,8 @@ extension WorkspaceNavigationHandler {
                     to: targetWsId,
                     placement: transfer.placement,
                     sourceState: &sourceState,
-                    targetState: &targetState
+                    targetState: &targetState,
+                    isExcluded: { controller.workspaceManager.isWindowSuppressedByMacOS($0) }
                 ) else { return nil }
                 return (moveResult, [token])
             }
@@ -340,11 +414,11 @@ extension WorkspaceNavigationHandler {
                     }
                 }
 
-                if let selectedId = sourceState.selectedNodeId,
-                   engine.findNode(by: selectedId, in: sourceWsId) == nil
-                {
-                    sourceState.selectedNodeId = engine.validateSelection(selectedId, in: sourceWsId)
-                }
+                sourceState.selectedNodeId = engine.validateVisibleSelection(
+                    sourceState.selectedNodeId,
+                    in: sourceWsId,
+                    isExcluded: { controller.workspaceManager.isWindowSuppressedByMacOS($0) }
+                )
 
                 if let selectedId = sourceState.selectedNodeId,
                    let selectedNode = engine.findNode(by: selectedId, in: sourceWsId) as? NiriWindow

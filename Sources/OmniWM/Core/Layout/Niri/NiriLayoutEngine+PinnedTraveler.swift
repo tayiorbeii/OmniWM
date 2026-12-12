@@ -225,4 +225,49 @@ extension NiriLayoutEngine {
         )
         hasPinnedCanvases = true
     }
+
+    func pinnedCanvasRollbackState(
+        for column: NiriContainer,
+        in workspaceId: WorkspaceDescriptor.ID
+    ) -> NiriPinnedCanvasRollbackState? {
+        guard let workspace = states[workspaceId],
+              workspace.pinnedCanvas != nil || workspace.suspendedPinnedCanvas != nil
+        else {
+            return nil
+        }
+        return NiriPinnedCanvasRollbackState(
+            activeIntent: workspace.pinnedCanvas,
+            suspendedIntent: workspace.suspendedPinnedCanvas,
+            rebindActiveToRestoredColumn: workspace.pinnedCanvas?.primaryColumnId == column.id,
+            rebindSuspendedToRestoredColumn: workspace.suspendedPinnedCanvas?.primaryColumnId == column.id
+        )
+    }
+
+    func restorePinnedCanvasRollbackState(
+        _ saved: NiriPinnedCanvasRollbackState,
+        for column: NiriContainer,
+        in workspaceId: WorkspaceDescriptor.ID
+    ) {
+        assertSanctionedMutation()
+        let workspace = ensureState(for: workspaceId)
+        var active = saved.activeIntent
+        if saved.rebindActiveToRestoredColumn {
+            active?.primaryColumnId = column.id
+        }
+        var suspended = saved.suspendedIntent
+        if saved.rebindSuspendedToRestoredColumn {
+            suspended?.primaryColumnId = column.id
+        }
+        workspace.pinnedCanvas = active
+        workspace.suspendedPinnedCanvas = suspended
+        hasPinnedCanvases = states.values.contains { $0.pinnedCanvas != nil }
+        hasSuspendedPinnedCanvases = states.values.contains { $0.suspendedPinnedCanvas != nil }
+    }
+}
+
+struct NiriPinnedCanvasRollbackState {
+    let activeIntent: NiriPinnedCanvasIntent?
+    let suspendedIntent: NiriPinnedCanvasIntent?
+    let rebindActiveToRestoredColumn: Bool
+    let rebindSuspendedToRestoredColumn: Bool
 }

@@ -24,7 +24,7 @@ extension WorkspaceManager {
     }
 
     @discardableResult
-    private func rememberFocusFallback(_ token: WindowToken, in workspaceId: WorkspaceDescriptor.ID) -> Bool {
+    func rememberFocusFallback(_ token: WindowToken, in workspaceId: WorkspaceDescriptor.ID) -> Bool {
         let mode = windowMode(for: token) ?? .tiling
         guard focusSessionSnapshot.focusFallbackToken(in: workspaceId, mode: mode) != token else { return false }
         recordReconcileEvent(
@@ -36,6 +36,15 @@ extension WorkspaceManager {
             )
         )
         return true
+    }
+
+    func forgetRememberedFocus(in workspaceId: WorkspaceDescriptor.ID) {
+        recordReconcileEvent(
+            .focusForgotten(
+                workspaceIds: [workspaceId],
+                source: .workspaceManager
+            )
+        )
     }
 
     @discardableResult
@@ -149,24 +158,141 @@ extension WorkspaceManager {
         }
     }
 
+    func preferredVisibleTiledFocusToken(in workspaceId: WorkspaceDescriptor.ID) -> WindowToken? {
+        if focusSessionSnapshot.pendingManagedFocus.workspaceId == workspaceId,
+           let pendingToken = eligibleFocusCandidate(
+               focusSessionSnapshot.pendingManagedFocus.token,
+               in: workspaceId,
+               mode: .tiling
+           )
+        {
+            return pendingToken
+        }
+
+        if let remembered = eligibleFocusCandidate(
+               focusSessionSnapshot.lastTiledFocusedByWorkspace[workspaceId],
+               in: workspaceId,
+               mode: .tiling
+           ),
+           let visibleRemembered = visibleTiledFocusCandidate(remembered, in: workspaceId)
+        {
+            return visibleRemembered
+        }
+
+        if let selected = eligibleFocusCandidate(
+               focusSessionSnapshot.selectedManagedToken,
+               in: workspaceId,
+               mode: .tiling
+           ),
+           let visibleSelected = visibleTiledFocusCandidate(selected, in: workspaceId)
+        {
+            return visibleSelected
+        }
+
+        if let visibleNiriToken = preferredVisibleNiriFocusToken(in: workspaceId) {
+            return visibleNiriToken
+        }
+
+        return windowQueries.firstToken(in: workspaceId, mode: .tiling) {
+            isFocusResolutionEligible($0, in: workspaceId, mode: .tiling)
+        }
+    }
+
+    private func isPendingTiledFocus(_ token: WindowToken, in workspaceId: WorkspaceDescriptor.ID) -> Bool {
+        focusSessionSnapshot.pendingManagedFocus.workspaceId == workspaceId
+            && focusSessionSnapshot.pendingManagedFocus.token == token
+    }
+
+    private func isDirectlyVisibleNiriWindow(
+        _ window: NiriWindow,
+        in workspaceId: WorkspaceDescriptor.ID,
+        engine: NiriLayoutEngine
+    ) -> Bool {
+        !window.isHiddenInTabbedMode && !engine.isExcludedFromProjection(window.token, in: workspaceId)
+    }
+
+    private func visibleTiledFocusCandidate(
+        _ candidate: WindowToken,
+        in workspaceId: WorkspaceDescriptor.ID
+    ) -> WindowToken? {
+        if isPendingTiledFocus(candidate, in: workspaceId) {
+            return candidate
+        }
+        guard activeLayoutKind(for: workspaceId) == .niri,
+              let engine = niriEngine,
+              let node = engine.findNode(for: candidate, in: workspaceId)
+        else {
+            return candidate
+        }
+        if isDirectlyVisibleNiriWindow(node, in: workspaceId, engine: engine) {
+            return candidate
+        }
+        guard let visible = engine.visibleRestoredWindow(
+            for: node,
+            in: workspaceId,
+            isExcluded: { self.eligibleFocusCandidate($0, in: workspaceId, mode: .tiling) == nil }
+        ) else {
+            return nil
+        }
+        return eligibleFocusCandidate(visible.token, in: workspaceId, mode: .tiling)
+    }
+
+    private func preferredVisibleNiriFocusToken(in workspaceId: WorkspaceDescriptor.ID) -> WindowToken? {
+        guard activeLayoutKind(for: workspaceId) == .niri,
+              let engine = niriEngine
+        else {
+            return nil
+        }
+
+        let selectedNodeId = niriViewportState(for: workspaceId).selectedNodeId
+        if let selectedWindow = selectedNodeId.flatMap({ engine.findNode(by: $0, in: workspaceId) as? NiriWindow }),
+           isDirectlyVisibleNiriWindow(selectedWindow, in: workspaceId, engine: engine),
+           let token = eligibleFocusCandidate(selectedWindow.token, in: workspaceId, mode: .tiling)
+        {
+            return token
+        }
+
+        guard let visibleNodeId = engine.validateVisibleSelection(
+                  selectedNodeId,
+                  in: workspaceId,
+                  isExcluded: { self.eligibleFocusCandidate($0, in: workspaceId, mode: .tiling) == nil }
+              ),
+              let window = engine.findNode(by: visibleNodeId, in: workspaceId) as? NiriWindow
+        else {
+            return nil
+        }
+        return eligibleFocusCandidate(window.token, in: workspaceId, mode: .tiling)
+    }
+
     func resolveWorkspaceFocusToken(in workspaceId: WorkspaceDescriptor.ID) -> WindowToken? {
         if let mostRecent = focusSessionSnapshot.lastFocusedByWorkspace[workspaceId],
            let mode = windowMode(for: mostRecent),
            let remembered = eligibleFocusCandidate(mostRecent, in: workspaceId, mode: mode)
         {
-            return remembered
+            if mode == .floating {
+                return remembered
+            }
+            if let visible = visibleTiledFocusCandidate(remembered, in: workspaceId) {
+                return visible
+            }
         }
 
         if let remembered = eligibleFocusCandidate(
-            focusSessionSnapshot.lastTiledFocusedByWorkspace[workspaceId],
-            in: workspaceId,
-            mode: .tiling
-        ) {
-            return remembered
+               focusSessionSnapshot.lastTiledFocusedByWorkspace[workspaceId],
+               in: workspaceId,
+               mode: .tiling
+           ),
+           let visible = visibleTiledFocusCandidate(remembered, in: workspaceId)
+        {
+            return visible
         }
-        if let preferredTiled = preferredFocusToken(in: workspaceId) {
+        if let preferredTiled = preferredVisibleTiledFocusToken(in: workspaceId) {
             return preferredTiled
         }
+        return preferredFloatingFocusToken(in: workspaceId)
+    }
+
+    func preferredFloatingFocusToken(in workspaceId: WorkspaceDescriptor.ID) -> WindowToken? {
         if let rememberedFloating = eligibleFocusCandidate(
             focusSessionSnapshot.lastFloatingFocusedByWorkspace[workspaceId],
             in: workspaceId,
