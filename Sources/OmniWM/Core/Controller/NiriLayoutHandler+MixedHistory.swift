@@ -162,10 +162,7 @@ extension NiriLayoutHandler {
         engine: NiriLayoutEngine,
         manager: WorkspaceManager
     ) {
-        let preferredToken = desired.primary.flatMap {
-            isValidRememberedTiledToken($0, in: workspaceId, engine: engine, manager: manager) ? $0 : nil
-        } ?? desired.tiled
-        let preferredNodeId = preferredToken.flatMap { engine.findNode(for: $0, in: workspaceId)?.id }
+        let preferredNodeId = desired.tiled.flatMap { engine.findNode(for: $0, in: workspaceId)?.id }
         guard manager.niriViewportState(for: workspaceId).selectedNodeId != preferredNodeId else { return }
 
         manager.withNiriViewportState(for: workspaceId) { state in

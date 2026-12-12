@@ -3774,6 +3774,7 @@ final class WindowQuickActionsTests: XCTestCase {
         try await verifySourceInitiatedNiriUndoPreservesValidFloatingFocusOnInactiveDestination()
         try await verifyImmediateSwitchAfterUndoWithParkedReturningWindowFocusesRestoredTab()
         try await verifyUndoReconcilesMinimizedFloatingFallbackAlongsideValidTiledFocus()
+        try await verifyUndoPreservesDistinctValidTiledPrimaryAndFallbackAcrossRelayout()
     }
 
     private func verifyInactiveNiriSourceActivationAfterDestinationUndo(
@@ -3832,7 +3833,18 @@ final class WindowQuickActionsTests: XCTestCase {
             : fixture.handler.stepLayoutHistory(.undo, in: wsDest)
         XCTAssertTrue(undone)
         XCTAssertEqual(fixture.layout(wsSource), [[3, 4, 5]])
+        let expectedNode3 = fixture.node(3, in: wsSource)?.id
+        XCTAssertNotNil(expectedNode3)
+        XCTAssertEqual(fixture.manager.niriViewportState(for: wsSource).selectedNodeId, expectedNode3)
         XCTAssertEqual(fixture.manager.focusSessionSnapshot.lastFocusedByWorkspace[wsSource], fixture.token(3))
+        XCTAssertEqual(fixture.manager.focusSessionSnapshot.lastTiledFocusedByWorkspace[wsSource], fixture.token(3))
+        XCTAssertNil(fixture.manager.focusSessionSnapshot.lastFloatingFocusedByWorkspace[wsSource])
+
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
+        XCTAssertEqual(fixture.manager.niriViewportState(for: wsSource).selectedNodeId, expectedNode3)
+        XCTAssertEqual(fixture.manager.focusSessionSnapshot.lastFocusedByWorkspace[wsSource], fixture.token(3))
+        XCTAssertEqual(fixture.manager.focusSessionSnapshot.lastTiledFocusedByWorkspace[wsSource], fixture.token(3))
+        XCTAssertNil(fixture.manager.focusSessionSnapshot.lastFloatingFocusedByWorkspace[wsSource])
 
         fixture.focusRecorder.operations.removeAll()
         XCTAssertTrue(fixture.controller.workspaceNavigationHandler.switchWorkspace(rawWorkspaceID: "2"))
@@ -3892,7 +3904,18 @@ final class WindowQuickActionsTests: XCTestCase {
             : fixture.handler.stepLayoutHistory(.undo, in: wsSource)
         XCTAssertTrue(undone)
         XCTAssertEqual(fixture.layout(wsDest), [[1], [2, 3]])
-        XCTAssertEqual(fixture.manager.lastFocusedToken(in: wsDest), fixture.token(2))
+        let expectedNode2 = fixture.node(2, in: wsDest)?.id
+        XCTAssertNotNil(expectedNode2)
+        XCTAssertEqual(fixture.manager.niriViewportState(for: wsDest).selectedNodeId, expectedNode2)
+        XCTAssertNil(fixture.manager.focusSessionSnapshot.lastFocusedByWorkspace[wsDest])
+        XCTAssertEqual(fixture.manager.focusSessionSnapshot.lastTiledFocusedByWorkspace[wsDest], fixture.token(2))
+        XCTAssertNil(fixture.manager.focusSessionSnapshot.lastFloatingFocusedByWorkspace[wsDest])
+
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
+        XCTAssertEqual(fixture.manager.niriViewportState(for: wsDest).selectedNodeId, expectedNode2)
+        XCTAssertNil(fixture.manager.focusSessionSnapshot.lastFocusedByWorkspace[wsDest])
+        XCTAssertEqual(fixture.manager.focusSessionSnapshot.lastTiledFocusedByWorkspace[wsDest], fixture.token(2))
+        XCTAssertNil(fixture.manager.focusSessionSnapshot.lastFloatingFocusedByWorkspace[wsDest])
 
         fixture.focusRecorder.operations.removeAll()
         XCTAssertTrue(fixture.controller.workspaceNavigationHandler.switchWorkspace(rawWorkspaceID: "1"))
@@ -4055,7 +4078,11 @@ final class WindowQuickActionsTests: XCTestCase {
 
         XCTAssertTrue(fixture.handler.stepLayoutHistory(.undo, in: wsDest))
         XCTAssertEqual(fixture.layout(wsSource), [[3, 4, 5]])
+        let expectedNode3 = fixture.node(3, in: wsSource)?.id
+        XCTAssertNotNil(expectedNode3)
+        XCTAssertEqual(fixture.manager.niriViewportState(for: wsSource).selectedNodeId, expectedNode3)
         await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
+        XCTAssertEqual(fixture.manager.niriViewportState(for: wsSource).selectedNodeId, expectedNode3)
         XCTAssertEqual(fixture.manager.focusSessionSnapshot.lastFocusedByWorkspace[wsSource], floatToken)
         XCTAssertEqual(fixture.manager.focusSessionSnapshot.lastFloatingFocusedByWorkspace[wsSource], floatToken)
         XCTAssertEqual(fixture.manager.focusSessionSnapshot.lastTiledFocusedByWorkspace[wsSource], fixture.token(3))
@@ -4120,7 +4147,11 @@ final class WindowQuickActionsTests: XCTestCase {
         await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
         XCTAssertTrue(fixture.handler.stepLayoutHistory(.undo, in: wsSource))
         XCTAssertEqual(fixture.layout(wsDest), [[1], [2, 3]])
+        let expectedNode2 = fixture.node(2, in: wsDest)?.id
+        XCTAssertNotNil(expectedNode2)
+        XCTAssertEqual(fixture.manager.niriViewportState(for: wsDest).selectedNodeId, expectedNode2)
         await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
+        XCTAssertEqual(fixture.manager.niriViewportState(for: wsDest).selectedNodeId, expectedNode2)
         XCTAssertEqual(fixture.manager.focusSessionSnapshot.lastFocusedByWorkspace[wsDest], floatDest)
         XCTAssertEqual(fixture.manager.focusSessionSnapshot.lastFloatingFocusedByWorkspace[wsDest], floatDest)
         XCTAssertEqual(fixture.manager.focusSessionSnapshot.lastTiledFocusedByWorkspace[wsDest], fixture.token(2))
@@ -4276,6 +4307,80 @@ final class WindowQuickActionsTests: XCTestCase {
         XCTAssertEqual(fixture.manager.focusSessionSnapshot.lastFocusedByWorkspace[wsSource], fixture.token(10))
         XCTAssertEqual(fixture.manager.focusSessionSnapshot.lastTiledFocusedByWorkspace[wsSource], fixture.token(10))
         XCTAssertEqual(fixture.manager.focusSessionSnapshot.lastFloatingFocusedByWorkspace[wsSource], floatOther)
+    }
+
+    private func verifyUndoPreservesDistinctValidTiledPrimaryAndFallbackAcrossRelayout() async throws {
+        let monitor = NiriGatherFixture.monitor(displayId: 9154)
+        let fixture = try NiriGatherFixture(
+            prefix: "UndoDistinctValidTiledFocus",
+            monitors: [monitor],
+            workspaces: [
+                .init(name: "1", layoutType: .niri),
+                .init(name: "2", layoutType: .niri)
+            ]
+        )
+        defer { fixture.controller.layoutRefreshController.resetState() }
+
+        let wsDest = fixture.workspace("1")
+        let wsSource = fixture.workspace("2")
+        XCTAssertTrue(fixture.manager.setActiveWorkspace(wsDest, on: monitor.id))
+        fixture.add([1], to: wsDest)
+        fixture.add([10, 11, 3, 4, 5], to: wsSource)
+        fixture.stack(4, onto: 3, in: wsSource)
+        fixture.stack(5, onto: 3, in: wsSource)
+        fixture.manager.withEngineMutationScope(in: wsSource) {
+            let cols = fixture.engine.columns(in: wsSource)
+            guard cols.count == 3 else { return XCTFail("Expected 3 columns on source") }
+            cols[2].displayMode = .tabbed
+            cols[2].setActiveTileIdx(0)
+            fixture.engine.updateTabbedColumnVisibility(column: cols[2])
+        }
+        fixture.select(3, in: wsSource)
+        _ = fixture.manager.rememberFocus(fixture.token(3), in: wsSource)
+        fixture.select(1, in: wsDest)
+        _ = fixture.manager.setManagedFocus(fixture.token(1), in: wsDest, onMonitor: monitor.id)
+
+        let handle3 = try XCTUnwrap(fixture.manager.handle(for: fixture.token(3)))
+        XCTAssertEqual(
+            fixture.controller.windowActionHandler.summonAndJoinSideColumnOutcome(
+                handle: handle3, side: .right, anchorToken: fixture.token(1), anchorWorkspaceId: wsDest
+            ),
+            .summoned
+        )
+        _ = fixture.manager.rememberFocus(fixture.token(10), in: wsSource)
+        _ = fixture.manager.applySessionPatch(.init(
+            workspaceId: wsSource, viewportState: nil, rememberedFocusToken: fixture.token(11),
+            plannedSeq: fixture.manager.worldSeq
+        ))
+        fixture.select(11, in: wsSource)
+        XCTAssertEqual(fixture.manager.focusSessionSnapshot.lastFocusedByWorkspace[wsSource], fixture.token(10))
+        XCTAssertEqual(fixture.manager.focusSessionSnapshot.lastTiledFocusedByWorkspace[wsSource], fixture.token(11))
+
+        XCTAssertTrue(fixture.handler.stepLayoutHistory(.undo, in: wsDest))
+        XCTAssertEqual(fixture.layout(wsSource), [[10], [11], [3, 4, 5]])
+        let expectedNode11 = fixture.node(11, in: wsSource)?.id
+        XCTAssertNotNil(expectedNode11)
+        XCTAssertEqual(fixture.manager.niriViewportState(for: wsSource).selectedNodeId, expectedNode11)
+        XCTAssertEqual(fixture.manager.focusSessionSnapshot.lastFocusedByWorkspace[wsSource], fixture.token(10))
+        XCTAssertEqual(fixture.manager.focusSessionSnapshot.lastTiledFocusedByWorkspace[wsSource], fixture.token(11))
+        XCTAssertNil(fixture.manager.focusSessionSnapshot.lastFloatingFocusedByWorkspace[wsSource])
+
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
+        XCTAssertEqual(fixture.manager.niriViewportState(for: wsSource).selectedNodeId, expectedNode11)
+        XCTAssertEqual(fixture.manager.focusSessionSnapshot.lastFocusedByWorkspace[wsSource], fixture.token(10))
+        XCTAssertEqual(fixture.manager.focusSessionSnapshot.lastTiledFocusedByWorkspace[wsSource], fixture.token(11))
+        XCTAssertNil(fixture.manager.focusSessionSnapshot.lastFloatingFocusedByWorkspace[wsSource])
+
+        fixture.focusRecorder.operations.removeAll()
+        XCTAssertTrue(fixture.controller.workspaceNavigationHandler.switchWorkspace(rawWorkspaceID: "2"))
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
+        XCTAssertTrue(fixture.focusRecorder.operations.contains("focusSpecificWindow \(fixture.token(10).windowId)"))
+        for id in [3, 4, 11] {
+            XCTAssertFalse(
+                fixture.focusRecorder.operations
+                    .contains("focusSpecificWindow \(fixture.token(id).windowId)")
+            )
+        }
     }
 
     private func verifyCrossWorkspaceSummonJoinFittedSizing(
