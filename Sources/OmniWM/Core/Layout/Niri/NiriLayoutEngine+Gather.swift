@@ -248,8 +248,7 @@ extension NiriLayoutEngine {
             sourceIds.append(sourceId)
         }
         return sourceIds.map { workspaceId in
-            let liveColumns = columns(in: workspaceId)
-            let originalColumns = liveColumns.map { $0.windowNodes.map(\.id) }
+            let originalColumns = columns(in: workspaceId).map { $0.windowNodes.map(\.id) }
             let finalColumns = originalColumns.compactMap { Self.gatherSurvivors(of: $0, removing: targetIdSet) }
             let selection = selections[workspaceId]
             let rawSelectedNodeId: NodeId? = if let selection,
@@ -262,7 +261,7 @@ extension NiriLayoutEngine {
                 }
             }
             let selectedNodeId = rawSelectedNodeId.map {
-                plannedVisibleGatherSelection($0, in: liveColumns, removing: targetIds)
+                plannedVisibleGatherSelection($0, in: workspaceId, removing: targetIds)
             }
             return NiriGatherPlan.WorkspacePatch(
                 workspaceId: workspaceId,
@@ -293,36 +292,50 @@ extension NiriLayoutEngine {
             ? previousSelection
             : plannedVisibleGatherSelection(
                 previousSelection,
-                in: columns(in: request.destinationWorkspaceId),
+                in: request.destinationWorkspaceId,
                 removing: targetIds
             )
     }
 
     private func plannedVisibleGatherSelection(
         _ candidate: NodeId,
-        in liveColumns: [NiriContainer],
+        in workspaceId: WorkspaceDescriptor.ID,
         removing removedInOrder: [NodeId]
     ) -> NodeId {
-        guard let column = liveColumns.first(where: { $0.windowNodes.contains { $0.id == candidate } }),
-              column.isTabbed
+        guard let column = columns(in: workspaceId)
+            .first(where: { $0.windowNodes.contains { $0.id == candidate } }),
+            column.isTabbed
         else {
             return candidate
         }
-        var nodeIds = column.windowNodes.map(\.id)
+        var survivors = column.windowNodes
         var activeIdx = column.activeTileIdx
         for removedId in removedInOrder {
-            guard let idx = nodeIds.firstIndex(of: removedId) else { continue }
+            guard let idx = survivors.firstIndex(where: { $0.id == removedId }) else { continue }
             if idx == activeIdx {
-                if nodeIds.count > 1, idx >= nodeIds.count - 1 {
+                if survivors.count > 1, idx >= survivors.count - 1 {
                     activeIdx = max(0, idx - 1)
                 }
             } else if idx < activeIdx {
                 activeIdx = max(0, activeIdx - 1)
             }
-            nodeIds.remove(at: idx)
+            survivors.remove(at: idx)
         }
-        guard !nodeIds.isEmpty else { return candidate }
-        return nodeIds[activeIdx.clamped(to: 0 ... (nodeIds.count - 1))]
+        guard !survivors.isEmpty else { return candidate }
+        let durableActiveIdx = activeIdx.clamped(to: 0 ... (survivors.count - 1))
+        let visibleIndices = survivors.indices
+            .filter { !isExcludedFromProjection(survivors[$0].token, in: workspaceId) }
+        if visibleIndices.contains(durableActiveIdx) {
+            return survivors[durableActiveIdx].id
+        }
+        if let projectedIdx = visibleIndices.min(by: { lhs, rhs in
+            let lhsDistance = abs(lhs - durableActiveIdx)
+            let rhsDistance = abs(rhs - durableActiveIdx)
+            return lhsDistance == rhsDistance ? lhs < rhs : lhsDistance < rhs
+        }) {
+            return survivors[projectedIdx].id
+        }
+        return survivors[durableActiveIdx].id
     }
 
     private func gatherColumn(_ columnId: NodeId, in workspaceId: WorkspaceDescriptor.ID) -> NiriContainer? {
