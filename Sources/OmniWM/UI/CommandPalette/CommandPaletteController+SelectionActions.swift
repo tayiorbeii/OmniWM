@@ -87,7 +87,9 @@ extension CommandPaletteController {
 
         switch action {
         case .summonMarkedWindowRight,
-             .summonMarkedWindowLeft:
+             .summonMarkedWindowLeft,
+             .summonJoinWindowRight,
+             .summonJoinWindowLeft:
             let outcome = actionExecutor.perform(action) ?? .actionFailed
             guard outcome == .summoned else {
                 actionFeedbackText = markedSummonFeedback(for: outcome)

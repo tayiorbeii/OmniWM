@@ -268,6 +268,28 @@ struct CommandPaletteEnvironment {
             )
         }
 
+    var summonJoinWindowRightOutcome: @MainActor (WMController, WindowHandle, CommandPaletteSummonAnchor?)
+        -> WindowSummonRightOutcome = { controller, handle, anchor in
+            guard let anchor else { return .noAnchor }
+            return controller.windowActionHandler.summonAndJoinSideColumnOutcome(
+                handle: handle,
+                side: .right,
+                anchorToken: anchor.token,
+                anchorWorkspaceId: anchor.workspaceId
+            )
+        }
+
+    var summonJoinWindowLeftOutcome: @MainActor (WMController, WindowHandle, CommandPaletteSummonAnchor?)
+        -> WindowSummonRightOutcome = { controller, handle, anchor in
+            guard let anchor else { return .noAnchor }
+            return controller.windowActionHandler.summonAndJoinSideColumnOutcome(
+                handle: handle,
+                side: .left,
+                anchorToken: anchor.token,
+                anchorWorkspaceId: anchor.workspaceId
+            )
+        }
+
     var scheduleMenuAction: (@escaping () -> Void) -> Void = { action in
         let box = CommandPaletteActionBox(action)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {

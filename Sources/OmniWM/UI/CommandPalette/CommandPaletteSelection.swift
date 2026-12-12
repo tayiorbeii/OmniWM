@@ -211,29 +211,41 @@ extension CommandPaletteController {
              .reveal:
             return .navigateWindow(wmController, item.handle)
         case .alternate,
-             .alternateLeft:
-            guard allowsWindowAlternateAction(item) else { return nil }
-            if isCurrentWorkspaceEmpty, let workspaceId = focusSession.workspaceId {
-                return .moveWindowToWorkspace(wmController, item.handle, workspaceId)
-            }
-            let side = trigger.summonSide ?? .right
-            let summonAnchor = focusSession.summonAnchor
-            if !item.markNames.isEmpty || summonAnchor == nil {
-                return side == .left
-                    ? .summonMarkedWindowLeft(wmController, item.handle, summonAnchor)
-                    : .summonMarkedWindowRight(wmController, item.handle, summonAnchor)
-            }
-            guard let summonAnchor,
-                  wmController.workspaceManager.entry(for: summonAnchor.token) != nil
-            else {
-                return side == .left
-                    ? .summonMarkedWindowLeft(wmController, item.handle, nil)
-                    : .summonMarkedWindowRight(wmController, item.handle, nil)
-            }
-            return side == .left
-                ? .summonWindowLeft(wmController, item.handle, summonAnchor)
-                : .summonWindowRight(wmController, item.handle, summonAnchor)
+             .alternateLeft,
+             .summonJoinRight,
+             .summonJoinLeft:
+            return summonWindowSelectionAction(item: item, trigger: trigger, wmController: wmController)
         }
+    }
+
+    private func summonWindowSelectionAction(
+        item: CommandPaletteWindowItem,
+        trigger: CommandPaletteSelectionTrigger,
+        wmController: WMController
+    ) -> CommandPaletteActionExecutor.Action? {
+        guard allowsWindowAlternateAction(item) else { return nil }
+        if isCurrentWorkspaceEmpty, let workspaceId = focusSession.workspaceId {
+            return .moveWindowToWorkspace(wmController, item.handle, workspaceId)
+        }
+        let side = trigger.summonSide ?? .right
+        let summonAnchor = focusSession.summonAnchor
+        let validAnchor = summonAnchor.flatMap { anchor in
+            wmController.workspaceManager.entry(for: anchor.token) != nil ? anchor : nil
+        }
+        if trigger.joinsSideColumn {
+            return side == .left
+                ? .summonJoinWindowLeft(wmController, item.handle, validAnchor)
+                : .summonJoinWindowRight(wmController, item.handle, validAnchor)
+        }
+        if !item.markNames.isEmpty || summonAnchor == nil || validAnchor == nil {
+            return side == .left
+                ? .summonMarkedWindowLeft(wmController, item.handle, summonAnchor == nil ? nil : validAnchor)
+                : .summonMarkedWindowRight(wmController, item.handle, summonAnchor == nil ? nil : validAnchor)
+        }
+        guard let validAnchor else { return nil }
+        return side == .left
+            ? .summonWindowLeft(wmController, item.handle, validAnchor)
+            : .summonWindowRight(wmController, item.handle, validAnchor)
     }
 
     private func menuSelectionAction(_ id: UUID) -> CommandPaletteActionExecutor.Action? {
@@ -262,6 +274,9 @@ extension CommandPaletteController {
         case .alternate,
              .alternateLeft:
             return .pasteClipboard(wmController, id, focusSession.clipboardPasteTarget(), false)
+        case .summonJoinRight,
+             .summonJoinLeft:
+            return nil
         }
     }
 
@@ -303,7 +318,8 @@ extension CommandPaletteController {
             guard !entry.path.isEmpty else { return nil }
             return .revealFile(URL(fileURLWithPath: LauncherPaths.expanded(entry.path)))
         }
-        if entry.kind == .application,
+        if !trigger.joinsSideColumn,
+           entry.kind == .application,
            let side = trigger.summonSide,
            let url = ApplicationCatalogFilter.resolvedBundleURL(LauncherPaths.expanded(entry.path)),
            let action = summonRunningApplicationAction(
@@ -329,7 +345,8 @@ extension CommandPaletteController {
         if trigger == .reveal {
             return .revealApplication(item.bundleURL)
         }
-        if let side = trigger.summonSide,
+        if !trigger.joinsSideColumn,
+           let side = trigger.summonSide,
            let action = summonRunningApplicationAction(item, side: side, controller: wmController)
         {
             return action

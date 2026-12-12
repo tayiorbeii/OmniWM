@@ -202,6 +202,7 @@ enum ActionCatalog {
         appendShellAppBindings(&specs)
         appendLayoutHistoryBindings(&specs)
         appendLocalShortcutBindings(&specs)
+        specs.append(contentsOf: WindowQuickAction.allCases.map { $0.actionSpec() })
         appendPresentationBindings(&specs)
 
         return specs
@@ -278,6 +279,7 @@ enum ActionCatalog {
         case let .sizing(action): action.compatibility
         case let .dwindle(action): action.compatibility
         case let .scratchpad(action): action.compatibility
+        case let .windowQuickAction(action): action.layoutCompatibility()
         }
     }
 
@@ -333,6 +335,7 @@ enum ActionCatalog {
         case let .workspace(action): action.actionDisplayName()
         case let .sizing(action): action.actionDisplayName()
         case let .dwindle(action): action.actionDisplayName()
+        case let .windowQuickAction(action): action.actionDisplayName()
         case let .scratchpad(action): action.actionDisplayName()
         }
     }

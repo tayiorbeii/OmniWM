@@ -18,6 +18,18 @@ final class CommandHandler {
         CommandPaletteMarkRemovalPrompt.requestName(from: $0)
     }
 
+    var chooseAppForWindowQuickAction: (String, String, [WindowQuickActionAppChoice])
+        -> WindowQuickActionAppChoice? = {
+            WindowQuickActionPrompt.chooseApp(title: $0, message: $1, choices: $2)
+        }
+
+    var chooseWindowForSummonJoin: (WindowSummonSide, [WindowQuickActionWindowChoice])
+        -> WindowQuickActionWindowChoice? = {
+            WindowQuickActionPrompt.chooseWindow(side: $0, choices: $1)
+        }
+
+    var closeWindowForQuickAction: ((WindowHandle) -> Bool)?
+
     init(controller: WMController) {
         self.controller = controller
     }
@@ -129,6 +141,7 @@ final class CommandHandler {
         case .toggleFloatingFocus: return controller.toggleFloatingFocus()
         case .rescueOffscreenWindows: return controller.rescueOffscreenWindows() > 0 ? .executed : .noChange
         case let .windowState(command): return controller.performWindowStateCommand(command)
+        case let .windowQuickAction(action): return handler.quickAction(action, controller: controller)
         case let .scratchpad(action): return handler.perform(action, controller: controller)
         case .openMenuAnywhere: controller.openMenuAnywhere()
         case .openSettings: controller.openSettings()

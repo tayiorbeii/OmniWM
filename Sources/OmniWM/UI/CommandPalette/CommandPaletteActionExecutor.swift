@@ -124,6 +124,8 @@ final class CommandPaletteActionExecutor {
         case summonWindowLeft(WMController, WindowHandle, CommandPaletteSummonAnchor)
         case summonMarkedWindowRight(WMController, WindowHandle, CommandPaletteSummonAnchor?)
         case summonMarkedWindowLeft(WMController, WindowHandle, CommandPaletteSummonAnchor?)
+        case summonJoinWindowRight(WMController, WindowHandle, CommandPaletteSummonAnchor?)
+        case summonJoinWindowLeft(WMController, WindowHandle, CommandPaletteSummonAnchor?)
         case moveWindowToWorkspace(WMController, WindowHandle, WorkspaceDescriptor.ID)
         case pressMenu(CommandPaletteFocusTarget, AXUIElement)
         case copyClipboard(WMController, UUID)
@@ -143,6 +145,10 @@ final class CommandPaletteActionExecutor {
             return environment.summonWindowRightOutcome(wmController, handle, anchor)
         case let .summonMarkedWindowLeft(wmController, handle, anchor):
             return environment.summonWindowLeftOutcome(wmController, handle, anchor)
+        case let .summonJoinWindowRight(wmController, handle, anchor):
+            return environment.summonJoinWindowRightOutcome(wmController, handle, anchor)
+        case let .summonJoinWindowLeft(wmController, handle, anchor):
+            return environment.summonJoinWindowLeftOutcome(wmController, handle, anchor)
         case let .moveWindowToWorkspace(wmController, handle, workspaceId):
             return environment.moveWindowToWorkspace(wmController, handle, workspaceId)
                 ? .movedToWorkspace

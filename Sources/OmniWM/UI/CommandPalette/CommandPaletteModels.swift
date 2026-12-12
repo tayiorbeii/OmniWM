@@ -162,14 +162,29 @@ enum CommandPaletteSelectionTrigger: Equatable {
     case primary
     case alternate
     case alternateLeft
+    case summonJoinRight
+    case summonJoinLeft
     case reveal
 
     var summonSide: WindowSummonSide? {
         switch self {
-        case .alternate: .right
-        case .alternateLeft: .left
+        case .alternate,
+             .summonJoinRight: .right
+        case .alternateLeft,
+             .summonJoinLeft: .left
         case .primary,
              .reveal: nil
+        }
+    }
+
+    var joinsSideColumn: Bool {
+        switch self {
+        case .summonJoinRight,
+             .summonJoinLeft: true
+        case .primary,
+             .alternate,
+             .alternateLeft,
+             .reveal: false
         }
     }
 }

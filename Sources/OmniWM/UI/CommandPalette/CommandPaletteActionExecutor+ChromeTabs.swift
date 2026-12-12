@@ -83,7 +83,11 @@ extension CommandPaletteActionExecutor {
         if let summonAnchor = request.summonAnchor,
            controller.workspaceManager.entry(for: summonAnchor.token) != nil
         {
-            if side == .left {
+            if request.trigger.joinsSideColumn {
+                _ = side == .left
+                    ? environment.summonJoinWindowLeftOutcome(controller, handle, summonAnchor)
+                    : environment.summonJoinWindowRightOutcome(controller, handle, summonAnchor)
+            } else if side == .left {
                 environment.summonWindowLeft(controller, handle, summonAnchor.token, summonAnchor.workspaceId)
             } else {
                 environment.summonWindowRight(controller, handle, summonAnchor.token, summonAnchor.workspaceId)

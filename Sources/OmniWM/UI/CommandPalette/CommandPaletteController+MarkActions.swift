@@ -153,7 +153,9 @@ extension CommandPaletteController {
              .reveal:
             return "This window is no longer in the current results. Search again before focusing it."
         case .alternate,
-             .alternateLeft:
+             .alternateLeft,
+             .summonJoinRight,
+             .summonJoinLeft:
             break
         }
 

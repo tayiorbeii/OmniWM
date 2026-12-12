@@ -59,6 +59,7 @@ enum HotkeyCommand: Equatable, Hashable {
     case toggleFloatingFocus
     case rescueOffscreenWindows
     case windowState(IPCWindowStateCommand)
+    case windowQuickAction(WindowQuickAction)
 
     case openMenuAnywhere
     case openSettings
