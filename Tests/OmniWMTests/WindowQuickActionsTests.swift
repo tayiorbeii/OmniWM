@@ -3784,6 +3784,7 @@ final class WindowQuickActionsTests: XCTestCase {
         try await verifyCrossWorkspaceSummonActiveTabFromSingleTabbedColumnFocusesRemainingTab()
         try await verifyCrossWorkspaceSummonWithClearedSourceHistoryFocusesVisibleTabBeforeRelayout()
         try await verifyCrossWorkspaceSummonActiveTabWithClearedSourceHistoryAndParkedTab()
+        try verifyClearedHistoryHiddenTabSelectionResolvesVisibleActiveTab()
     }
 
     func testGatherFinderWindowsResolvesVisibleSourceTabFocus() async throws {
@@ -4753,6 +4754,43 @@ final class WindowQuickActionsTests: XCTestCase {
         XCTAssertTrue(fixture.controller.workspaceNavigationHandler.switchWorkspace(rawWorkspaceID: "2"))
         await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
         XCTAssertTrue(fixture.focusRecorder.operations.contains("focusSpecificWindow \(fixture.token(3).windowId)"))
+    }
+
+    private func verifyClearedHistoryHiddenTabSelectionResolvesVisibleActiveTab() throws {
+        let monitor = NiriGatherFixture.monitor(displayId: 9167)
+        let fixture = try NiriGatherFixture(
+            prefix: "ClearedHistoryHiddenTabSelection",
+            monitors: [monitor],
+            workspaces: [
+                .init(name: "1", layoutType: .niri)
+            ]
+        )
+        defer { fixture.controller.layoutRefreshController.resetState() }
+
+        let workspaceId = fixture.workspace("1")
+        XCTAssertTrue(fixture.manager.setActiveWorkspace(workspaceId, on: monitor.id))
+        fixture.add([3, 4], to: workspaceId)
+        fixture.stack(4, onto: 3, in: workspaceId)
+        fixture.manager.withEngineMutationScope(in: workspaceId) {
+            guard let col = fixture.engine.columns(in: workspaceId).first else {
+                return XCTFail("Expected 1 column")
+            }
+            col.displayMode = .tabbed
+            col.setActiveTileIdx(1)
+            fixture.engine.updateTabbedColumnVisibility(column: col)
+        }
+        XCTAssertEqual(fixture.layout(workspaceId), [[3, 4]])
+        XCTAssertEqual(fixture.node(3, in: workspaceId)?.isHiddenInTabbedMode, true)
+        XCTAssertEqual(fixture.node(4, in: workspaceId)?.isHiddenInTabbedMode, false)
+
+        fixture.select(3, in: workspaceId)
+        fixture.manager.forgetRememberedFocus(in: workspaceId)
+        XCTAssertNil(fixture.manager.focusSessionSnapshot.lastFocusedByWorkspace[workspaceId])
+        XCTAssertNil(fixture.manager.focusSessionSnapshot.lastTiledFocusedByWorkspace[workspaceId])
+        XCTAssertNil(fixture.manager.focusSessionSnapshot.lastFloatingFocusedByWorkspace[workspaceId])
+
+        XCTAssertEqual(fixture.manager.preferredVisibleTiledFocusToken(in: workspaceId), fixture.token(4))
+        XCTAssertEqual(fixture.manager.resolveWorkspaceFocusToken(in: workspaceId), fixture.token(4))
     }
 
     private func verifyGatherFinderWindowsResolvesVisibleSourceTab() async throws {

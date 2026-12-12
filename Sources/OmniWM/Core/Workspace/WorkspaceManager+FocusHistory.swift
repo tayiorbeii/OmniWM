@@ -153,6 +153,16 @@ extension WorkspaceManager {
             return remembered
         }
 
+        return windowQueries.firstToken(in: workspaceId, mode: .tiling) {
+            isFocusResolutionEligible($0, in: workspaceId, mode: .tiling)
+        }
+    }
+
+    func preferredVisibleTiledFocusToken(in workspaceId: WorkspaceDescriptor.ID) -> WindowToken? {
+        if let remembered = rememberedTiledFocusToken(in: workspaceId) {
+            return remembered
+        }
+
         if let visibleNiriToken = preferredVisibleNiriFocusToken(in: workspaceId) {
             return visibleNiriToken
         }
@@ -170,6 +180,13 @@ extension WorkspaceManager {
         }
 
         let selectedNodeId = niriViewportState(for: workspaceId).selectedNodeId
+        if let selectedWindow = selectedNodeId.flatMap({ engine.findNode(by: $0, in: workspaceId) as? NiriWindow }),
+           !selectedWindow.isHiddenInTabbedMode,
+           let token = eligibleFocusCandidate(selectedWindow.token, in: workspaceId, mode: .tiling)
+        {
+            return token
+        }
+
         guard let visibleNodeId = engine.validateVisibleSelection(
                   selectedNodeId,
                   in: workspaceId,
@@ -197,7 +214,7 @@ extension WorkspaceManager {
         ) {
             return remembered
         }
-        if let preferredTiled = preferredFocusToken(in: workspaceId) {
+        if let preferredTiled = preferredVisibleTiledFocusToken(in: workspaceId) {
             return preferredTiled
         }
         return preferredFloatingFocusToken(in: workspaceId)

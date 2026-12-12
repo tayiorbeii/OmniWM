@@ -269,7 +269,7 @@ extension WorkspaceNavigationHandler {
                     transferResult.newSourceFocusToken,
                     in: sourceWorkspaceId,
                     mode: .tiling
-                ) ?? controller.workspaceManager.preferredFocusToken(in: sourceWorkspaceId)
+                ) ?? controller.workspaceManager.preferredVisibleTiledFocusToken(in: sourceWorkspaceId)
                 if let replacement {
                     applySessionPatch(
                         workspaceId: sourceWorkspaceId,
