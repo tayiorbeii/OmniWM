@@ -147,6 +147,7 @@ extension DwindleLayoutHandler {
         else { return nil }
         let sourceLayout = manager.activeLayoutKind(for: move.source)
         guard manager.activeLayoutKind(for: move.target) == targetLayout,
+              !manager.isWindowSuppressedByMacOS(move.token),
               manager.entry(for: move.token)?.target.hostedMetadata?.role.parent == nil,
               groupMemberActivationIsAllowed(move.token, workspaceId: move.source)
         else { return nil }
@@ -168,6 +169,7 @@ extension DwindleLayoutHandler {
         if let token, engine.findNode(for: token, in: workspaceId) == nil { return false }
         return !engine.isLiveColumnMoveActive(in: workspaceId)
             && !engine.isLiveStackDropPending(in: workspaceId)
+            && !engine.hasLiveDragPlaceholders(in: workspaceId)
             && !controller.niriLayoutHandler.isMouseResizeUnderway(engine: engine)
     }
 

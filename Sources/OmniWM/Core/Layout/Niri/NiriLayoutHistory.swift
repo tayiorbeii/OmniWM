@@ -315,8 +315,8 @@ extension NiriLayoutEngine {
         while let entry = history.last(direction) {
             guard entry.foreignTransfer == nil else { return nil }
             guard layoutHistoryTransfers(entry, in: workspaceId).isEmpty else { return nil }
-            _ = history.pop(direction)
             guard let current = layoutSnapshot(in: workspaceId, focused: focused) else { return nil }
+            _ = history.pop(direction)
             guard restoreLayoutSnapshot(entry, in: workspaceId),
                   let restored = layoutSnapshot(in: workspaceId, focused: nil),
                   !restored.hasSameLayout(as: current)

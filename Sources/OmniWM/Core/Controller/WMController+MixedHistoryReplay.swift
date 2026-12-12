@@ -98,7 +98,12 @@ extension WMController {
     ) {
         guard case let .niri(arrivals) = detachMixedHistoryArrivals(moves, into: away.workspaceId, states: &states),
               !arrivals.isEmpty else { return }
-        niriEngine?.restoreAwayColumns(away, in: away.workspaceId, arrivals: arrivals)
+        let filtered = NiriLayoutAway(
+            workspaceId: away.workspaceId,
+            tokens: arrivals.map(\.token),
+            snapshot: away.snapshot
+        )
+        niriEngine?.restoreAwayColumns(filtered, in: away.workspaceId, arrivals: arrivals)
     }
 
     private func restoreMixedDwindlePeer(

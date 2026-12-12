@@ -34,16 +34,8 @@ extension WMController {
         keepingFocus: Bool = false
     ) -> MixedLayoutHistoryResult? {
         guard let moves = preparedMoves ?? niriMixedHistoryMoves(direction, in: workspaceId) else { return nil }
-        var niriIds: [WorkspaceDescriptor.ID] = []
-        if workspaceManager.activeLayoutKind(for: workspaceId) == .niri { niriIds.append(workspaceId) }
-        for move in moves {
-            if workspaceManager.activeLayoutKind(for: move.source) == .niri, !niriIds.contains(move.source) {
-                niriIds.append(move.source)
-            }
-            if workspaceManager.activeLayoutKind(for: move.target) == .niri, !niriIds.contains(move.target) {
-                niriIds.append(move.target)
-            }
-        }
+        let niriIds = mixedHistoryNiriWorkspaces(moves: moves, in: workspaceId)
+        guard mixedHistoryStepIsAllowed(moves: moves, niriIds: niriIds) else { return nil }
         var broughtBack: WindowToken?
         var result: MixedLayoutHistoryResult?
         workspaceManager.withBatchedCrossWorkspaceDrop(into: workspaceId, niriWorkspaceIds: niriIds) { states in
@@ -64,6 +56,41 @@ extension WMController {
         guard let result, result.changed else { return result }
         let followed = finishMixedHistory(moves, in: workspaceId, broughtBack: broughtBack, keepingFocus: keepingFocus)
         return MixedLayoutHistoryResult(changed: true, focused: result.focused, followed: followed)
+    }
+
+    private func mixedHistoryNiriWorkspaces(
+        moves: borrowing [LayoutHistoryWindowMove],
+        in workspaceId: WorkspaceDescriptor.ID
+    ) -> [WorkspaceDescriptor.ID] {
+        var niriIds: [WorkspaceDescriptor.ID] = []
+        if workspaceManager.activeLayoutKind(for: workspaceId) == .niri { niriIds.append(workspaceId) }
+        for index in moves.indices {
+            for candidate in [moves[index].source, moves[index].target]
+                where workspaceManager.activeLayoutKind(for: candidate) == .niri && !niriIds.contains(candidate)
+            {
+                niriIds.append(candidate)
+            }
+        }
+        return niriIds
+    }
+
+    private func mixedHistoryStepIsAllowed(
+        moves: borrowing [LayoutHistoryWindowMove],
+        niriIds: [WorkspaceDescriptor.ID]
+    ) -> Bool {
+        if let niri = niriEngine,
+           niriIds.contains(where: {
+               niri.isLiveColumnMoveActive(in: $0)
+                   || niri.isLiveStackDropPending(in: $0)
+                   || niri.hasLiveDragPlaceholders(in: $0)
+           })
+        {
+            return false
+        }
+        for index in moves.indices where workspaceManager.isWindowSuppressedByMacOS(moves[index].token) {
+            return false
+        }
+        return true
     }
 
     private func niriMixedHistoryMoves(

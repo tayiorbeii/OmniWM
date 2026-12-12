@@ -290,11 +290,12 @@ extension NiriLayoutEngine {
     func commitTransferredLayoutHistoryStep(
         _ direction: NiriLayoutHistoryDirection,
         in workspaceId: WorkspaceDescriptor.ID,
-        inverse: NiriLayoutSnapshot
+        inverse: NiriLayoutSnapshot,
+        awayRestores: [NiriLayoutAway]
     ) -> NiriLayoutHistoryStep? {
         let workspace = ensureState(for: workspaceId)
         guard let entry = workspace.layoutHistory.pop(direction) else { return nil }
-        for away in entry.away {
+        for away in awayRestores {
             restoreAwayColumns(away, in: away.workspaceId)
         }
         if !entry.columns.isEmpty {

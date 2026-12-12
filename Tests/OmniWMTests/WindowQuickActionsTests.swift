@@ -2637,6 +2637,143 @@ final class WindowQuickActionsTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(fixture.node(4, in: ws2)).isHiddenInTabbedMode)
     }
 
+    func testDwindleInitiatedMixedRedoRefusesWhenNiriTargetHasLivePlaceholder() throws {
+        let monitor = NiriGatherFixture.monitor(displayId: 9136)
+        let fixture = try NiriGatherFixture(
+            prefix: "DwindleMixedRedoPlaceholder",
+            monitors: [monitor],
+            workspaces: [
+                .init(name: "1", layoutType: .niri),
+                .init(name: "2", layoutType: .dwindle)
+            ]
+        )
+        defer { fixture.controller.layoutRefreshController.resetState() }
+
+        let ws1 = fixture.workspace("1")
+        let ws2 = fixture.workspace("2")
+        XCTAssertTrue(fixture.manager.setActiveWorkspace(ws1, on: monitor.id))
+        fixture.add([1, 2], to: ws1)
+        fixture.add([3, 4], to: ws2)
+        fixture.select(1, in: ws1)
+        _ = fixture.manager.setManagedFocus(fixture.token(1), in: ws1, onMonitor: monitor.id)
+
+        let handle3 = try XCTUnwrap(fixture.manager.handle(for: fixture.token(3)))
+        XCTAssertEqual(
+            fixture.controller.windowActionHandler.summonAndJoinSideColumnOutcome(
+                handle: handle3, side: .right, anchorToken: fixture.token(1), anchorWorkspaceId: ws1
+            ),
+            .summoned
+        )
+        XCTAssertEqual(fixture.manager.workspace(for: fixture.token(3)), ws1)
+
+        XCTAssertTrue(fixture.controller.dwindleLayoutHandler.stepLayoutHistory(.undo, in: ws2))
+        XCTAssertEqual(fixture.manager.workspace(for: fixture.token(3)), ws2)
+
+        let dropSpace = NiriContainer()
+        dropSpace.isLiveDropSpace = true
+        fixture.manager.withEngineMutationScope(in: ws1) {
+            fixture.engine.root(for: ws1)?.appendChild(dropSpace)
+        }
+        XCTAssertFalse(fixture.controller.dwindleLayoutHandler.stepLayoutHistory(.redo, in: ws2))
+        XCTAssertEqual(fixture.manager.workspace(for: fixture.token(3)), ws2)
+        XCTAssertTrue(fixture.engine.hasLiveDragPlaceholders(in: ws1))
+        fixture.manager.withEngineMutationScope(in: ws1) {
+            dropSpace.remove()
+        }
+
+        XCTAssertTrue(fixture.controller.dwindleLayoutHandler.stepLayoutHistory(.redo, in: ws2))
+        XCTAssertEqual(fixture.manager.workspace(for: fixture.token(3)), ws1)
+    }
+
+    func testPartialGatherUndoDoesNotRestoreExcludedWorkspaceOrTouchItsPlaceholder() throws {
+        let monitor = NiriGatherFixture.monitor(displayId: 9137)
+        let fixture = try NiriGatherFixture(
+            prefix: "PartialGatherUndoExclusion",
+            monitors: [monitor],
+            workspaces: [
+                .init(name: "1", layoutType: .niri),
+                .init(name: "2", layoutType: .niri),
+                .init(name: "3", layoutType: .niri)
+            ]
+        )
+        defer { fixture.controller.layoutRefreshController.resetState() }
+
+        let wsA = fixture.workspace("1")
+        let wsB = fixture.workspace("2")
+        let wsC = fixture.workspace("3")
+        XCTAssertTrue(fixture.manager.setActiveWorkspace(wsC, on: monitor.id))
+        fixture.add([1], to: wsA)
+        fixture.add([2], to: wsB)
+
+        let bundleId = "com.example.partial-gather-undo"
+        registerApp(fixture.controller, token: fixture.token(1), name: "GatherApp", bundleId: bundleId)
+        registerApp(fixture.controller, token: fixture.token(2), name: "GatherApp", bundleId: bundleId)
+        XCTAssertEqual(fixture.controller.gatherAppWindows(bundleId: bundleId), .executed)
+        XCTAssertEqual(fixture.layout(wsC), [[1, 2]])
+
+        XCTAssertTrue(fixture.handler.stepLayoutHistory(.undo, in: wsA))
+        XCTAssertEqual(fixture.layout(wsA), [[1]])
+        XCTAssertEqual(fixture.layout(wsC), [[2]])
+
+        let placeholder = NiriContainer()
+        placeholder.isLiveDropSpace = true
+        fixture.manager.withEngineMutationScope(in: wsA) {
+            fixture.engine.columns(in: wsA).first?.width = .fixed(640)
+            fixture.engine.root(for: wsA)?.appendChild(placeholder)
+        }
+
+        XCTAssertTrue(fixture.handler.stepLayoutHistory(.undo, in: wsC))
+        XCTAssertTrue(fixture.layout(wsC).isEmpty)
+        XCTAssertEqual(fixture.layout(wsB), [[2]])
+        XCTAssertEqual(fixture.engine.columns(in: wsA).first?.width, .fixed(640))
+        XCTAssertTrue(fixture.engine.hasLiveDragPlaceholders(in: wsA))
+    }
+
+    func testLocalNiriUndoPreservesEntryWhenStandaloneLivePlaceholderExists() throws {
+        let monitor = NiriGatherFixture.monitor(displayId: 9138)
+        let fixture = try NiriGatherFixture(
+            prefix: "LocalPlaceholderUndoGuard",
+            monitors: [monitor],
+            workspaces: [
+                .init(name: "1", layoutType: .niri)
+            ]
+        )
+        defer { fixture.controller.layoutRefreshController.resetState() }
+
+        let ws1 = fixture.workspace("1")
+        XCTAssertTrue(fixture.manager.setActiveWorkspace(ws1, on: monitor.id))
+        fixture.add([1, 2, 3], to: ws1)
+        fixture.select(1, in: ws1)
+        _ = fixture.manager.setManagedFocus(fixture.token(1), in: ws1, onMonitor: monitor.id)
+
+        let handle3 = try XCTUnwrap(fixture.manager.handle(for: fixture.token(3)))
+        XCTAssertEqual(
+            fixture.controller.windowActionHandler.summonAndJoinSideColumnOutcome(
+                handle: handle3, side: .right, anchorToken: fixture.token(1), anchorWorkspaceId: ws1
+            ),
+            .summoned
+        )
+        XCTAssertEqual(fixture.layout(ws1), [[1], [2, 3]])
+        XCTAssertEqual(fixture.engine.layoutHistoryCounts(in: ws1).undo, 1)
+
+        let placeholder = NiriContainer()
+        placeholder.isLiveDropSpace = true
+        fixture.manager.withEngineMutationScope(in: ws1) {
+            fixture.engine.root(for: ws1)?.appendChild(placeholder)
+        }
+        XCTAssertFalse(fixture.handler.stepLayoutHistory(.undo, in: ws1))
+        XCTAssertNil(fixture.engine.stepLayoutHistory(.undo, in: ws1, focused: fixture.token(1)))
+        XCTAssertEqual(fixture.engine.layoutHistoryCounts(in: ws1).undo, 1)
+        XCTAssertEqual(fixture.layout(ws1).filter { !$0.isEmpty }, [[1], [2, 3]])
+        XCTAssertTrue(fixture.engine.hasLiveDragPlaceholders(in: ws1))
+        fixture.manager.withEngineMutationScope(in: ws1) {
+            placeholder.remove()
+        }
+
+        XCTAssertTrue(fixture.handler.stepLayoutHistory(.undo, in: ws1))
+        XCTAssertEqual(fixture.layout(ws1), [[1], [2], [3]])
+    }
+
     private func verifyCrossWorkspaceSummonJoinFittedSizing(
         orientation: Monitor.Orientation,
         displayId: UInt32

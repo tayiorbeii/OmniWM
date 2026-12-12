@@ -113,6 +113,7 @@ extension NiriLayoutHandler {
               let engine = controller.niriEngine,
               !engine.isLiveColumnMoveActive(in: workspaceId),
               !engine.isLiveStackDropPending(in: workspaceId),
+              !engine.hasLiveDragPlaceholders(in: workspaceId),
               !isMouseResizeUnderway(engine: engine)
         else { return false }
         if applyLayoutHistoryStep(
@@ -161,11 +162,13 @@ extension NiriLayoutHandler {
             keepingFocus: keepingFocus,
             frontsRestoredWindow: !keepingFocus && followed == nil
         ) { engine, wsId, _ in
-            engine.commitTransferredLayoutHistoryStep(direction, in: wsId, inverse: inverse).map { step in
+            engine.commitTransferredLayoutHistoryStep(
+                direction, in: wsId, inverse: inverse, awayRestores: transfers.sendAway
+            ).map { step in
                 broughtBack.map { NiriLayoutHistoryStep(focused: $0) } ?? step
             }
         }
-        for other in Set(entry.away.map(\.workspaceId) + transfers.bringIn.map(\.from)) {
+        for other in Set(transfers.sendAway.map(\.workspaceId) + transfers.bringIn.map(\.from)) {
             controller.workspaceManager.withNiriViewportState(for: other) { state in
                 state.selectedNodeId = engine.validateSelection(state.selectedNodeId, in: other)
             }
