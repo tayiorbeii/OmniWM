@@ -11,6 +11,7 @@ extension ActionCatalog {
     static func isValidPaletteItemName(_ name: String) -> Bool {
         !name.isEmpty
             && !name.contains(where: \.isNewline)
+            && !name.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
             && name.trimmingCharacters(in: .whitespacesAndNewlines) == name
     }
 

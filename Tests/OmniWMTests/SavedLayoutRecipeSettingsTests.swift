@@ -189,7 +189,12 @@ final class SavedLayoutRecipeSettingsTests: XCTestCase {
         imported.layoutRecipes = [sampleRecipes[1]]
         settings.applyExport(imported)
         XCTAssertEqual(settings.layoutRecipes, [sampleRecipes[1]])
-        XCTAssertEqual(settings.toExport(), imported)
+        var expected = imported
+        expected.hotkeyBindings = HotkeyBindingRegistry.reconcilingLayoutRecipeBindings(
+            imported.hotkeyBindings,
+            names: [sampleRecipes[1].name]
+        )
+        XCTAssertEqual(settings.toExport(), expected)
     }
 
     @MainActor
