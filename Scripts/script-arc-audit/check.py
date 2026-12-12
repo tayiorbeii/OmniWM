@@ -1333,15 +1333,35 @@ def check_workspace_result_reads(lldb, binary, fixture):
     previous = 0
     samples = []
     checked = set()
+    report_hits = None
+    report_locations = 0
+
+    def flush_report():
+        nonlocal previous, report_hits, report_locations
+        if report_hits is None:
+            return
+        if report_locations == 0:
+            sys.exit("Unresolved non-inlined workspace result probe\n" + output)
+        samples.append(report_hits - previous)
+        previous = report_hits
+        report_hits = None
+        report_locations = 0
+
     for line in output.splitlines():
-        if hit := re.match(r"^1: (?:source )?regex = .*?resolved = [1-9]\d*, hit count = (\d+)", line):
-            count = int(hit[1])
-            samples.append(count - previous)
-            previous = count
+        if re.match(r"^1: (?:source )?regex = ", line):
+            flush_report()
+            report_hits = 0
+            report_locations = 0
             continue
+        if report_hits is not None and "[inlined]" not in line:
+            if hit := re.match(r"^\s+1\.\d+:.*?, resolved, hit count = (\d+)", line):
+                report_hits += int(hit[1])
+                report_locations += 1
+                continue
         fields = line.split()
         if len(fields) < 3 or fields[0] not in WORKSPACE_KEYS or fields[2] != "producer":
             continue
+        flush_report()
         route = fields[0]
         expected = int(route.endswith("-switch"))
         if not samples or any(reads != expected for reads in samples):
