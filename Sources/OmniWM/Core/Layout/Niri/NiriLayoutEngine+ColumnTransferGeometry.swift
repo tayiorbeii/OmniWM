@@ -22,10 +22,14 @@ extension NiriLayoutEngine {
         let context: NiriInteractionContext
     }
 
-    func prepareColumnMutation(context: NiriInteractionContext) -> ColumnMutationSnapshot {
+    func prepareColumnMutation(
+        context: NiriInteractionContext,
+        reconcilesPrimarySpanFit: Bool = true
+    ) -> ColumnMutationSnapshot {
         resolvePrimaryContainerSpans(
             in: context.workspaceId, workingFrame: context.workingFrame,
-            gaps: context.gaps, orientation: context.orientation
+            gaps: context.gaps, orientation: context.orientation,
+            reconcilesPrimarySpanFit: reconcilesPrimarySpanFit
         )
         let hasProjectionExclusions = !projectionExclusions(in: context.workspaceId).isEmpty
         let geometry = projectedGeometrySnapshot(

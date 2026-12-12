@@ -230,18 +230,7 @@ struct CommandPaletteEnvironment {
         controller,
         handle,
         workspaceId in
-        guard controller.workspaceManager.windowCount(in: workspaceId) == 0,
-              controller.workspaceManager.handle(for: handle.id) === handle,
-              let entry = controller.workspaceManager.entry(for: handle),
-              entry.layoutReason == .standard,
-              !controller.workspaceManager.isAppHidden(pid: handle.id.pid),
-              entry.workspaceId != workspaceId,
-              case .changed = controller.workspaceNavigationHandler.commitWindowMove(
-                  handle: handle,
-                  toWorkspaceId: workspaceId
-              )
-        else { return false }
-        return true
+        controller.moveCommandPaletteWindowToEmptyWorkspace(handle, to: workspaceId)
     }
 
     var summonWindowRightOutcome: CommandPaletteSummonOutcomeHandler = {

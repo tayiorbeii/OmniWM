@@ -8,6 +8,7 @@ struct SummonWindowOptions: Sendable {
     var focusOrigin: ManagedFocusOrigin = .keyboardOrProgrammatic
     var commitsFocus: Bool = true
     var recordsLayoutHistory: Bool = true
+    var reconcilesTargetViewport: Bool = true
 }
 
 enum WindowSummonSide: Equatable, Sendable {
@@ -106,7 +107,8 @@ extension WindowActionHandler {
             targetWorkspaceId: targetWorkspaceId,
             focusedToken: anchorToken,
             focusOrigin: options.commitsFocus ? options.focusOrigin : nil,
-            recordsLayoutHistory: options.recordsLayoutHistory
+            recordsLayoutHistory: options.recordsLayoutHistory,
+            reconcilesTargetViewport: options.reconcilesTargetViewport
         )
         switch layoutType(for: targetWorkspaceId) {
         case .dwindle:
@@ -125,6 +127,7 @@ extension WindowActionHandler {
         let focusedToken: WindowToken
         let focusOrigin: ManagedFocusOrigin?
         let recordsLayoutHistory: Bool
+        let reconcilesTargetViewport: Bool
     }
 
     @discardableResult
@@ -160,7 +163,8 @@ extension WindowActionHandler {
                   handle: handle, toWorkspaceId: request.targetWorkspaceId,
                   placement: .position(focusedSlot.index + sideOffset),
                   focusUpdate: request.focusOrigin == nil ? .sourceOnly : .all,
-                  recordsLayoutHistory: request.recordsLayoutHistory
+                  recordsLayoutHistory: request.recordsLayoutHistory,
+                  reconcilesTargetViewport: request.reconcilesTargetViewport
               ).didMutate
         else {
             return false

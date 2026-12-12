@@ -39,8 +39,7 @@ extension WindowActionHandler {
         let survivingColumn: NiriContainer?
         let columnDisplayMode: ColumnDisplay?
         let columnActiveTileIdx: Int?
-        let windowHeight: WeightedSize?
-        let windowSizingMode: SizingMode?
+        let columnSizing: NiriColumnSizing?
         let pinnedCanvasState: NiriPinnedCanvasRollbackState?
         let dwindleSnapshot: DwindleLayoutSnapshot?
         let viewport: ViewportState
@@ -120,7 +119,7 @@ extension WindowActionHandler {
             }
             return SummonJoinSourcePlacement(
                 columnIndex: nil, tileIndex: nil, survivingColumn: nil, columnDisplayMode: nil,
-                columnActiveTileIdx: nil, windowHeight: nil, windowSizingMode: nil,
+                columnActiveTileIdx: nil, columnSizing: nil,
                 pinnedCanvasState: nil, dwindleSnapshot: dwindleSnapshot,
                 viewport: viewport, focusHistory: focusHistory
             )
@@ -131,7 +130,7 @@ extension WindowActionHandler {
         else {
             return SummonJoinSourcePlacement(
                 columnIndex: nil, tileIndex: nil, survivingColumn: nil, columnDisplayMode: nil,
-                columnActiveTileIdx: nil, windowHeight: nil, windowSizingMode: nil,
+                columnActiveTileIdx: nil, columnSizing: nil,
                 pinnedCanvasState: nil, dwindleSnapshot: nil,
                 viewport: viewport, focusHistory: focusHistory
             )
@@ -142,8 +141,7 @@ extension WindowActionHandler {
             survivingColumn: col.windowNodes.count > 1 ? col : nil,
             columnDisplayMode: col.displayMode,
             columnActiveTileIdx: col.activeTileIdx,
-            windowHeight: node.height,
-            windowSizingMode: node.sizingMode,
+            columnSizing: NiriColumnSizing(col, engine: engine),
             pinnedCanvasState: engine.pinnedCanvasRollbackState(for: col, in: sourceWorkspaceId),
             dwindleSnapshot: nil,
             viewport: viewport,
@@ -187,7 +185,8 @@ extension WindowActionHandler {
                 toWorkspaceId: sourceWorkspaceId,
                 placement: nil,
                 focusUpdate: .none,
-                recordsLayoutHistory: false
+                recordsLayoutHistory: false,
+                reconcilesTargetViewport: false
             )
             if case .changed = outcome {
                 if let sourcePlacement = snapshot.sourcePlacement {
@@ -291,6 +290,9 @@ extension WindowActionHandler {
             }
             targetColumn = restoredColumn
         }
+        if let columnSizing = placement.columnSizing {
+            columnSizing.restore(to: targetColumn, engine: engine)
+        }
         if let displayMode = placement.columnDisplayMode {
             targetColumn.displayMode = displayMode
         }
@@ -300,12 +302,6 @@ extension WindowActionHandler {
         engine.updateTabbedColumnVisibility(column: targetColumn)
         if let pinnedCanvasState = placement.pinnedCanvasState {
             engine.restorePinnedCanvasRollbackState(pinnedCanvasState, for: targetColumn, in: sourceWorkspaceId)
-        }
-        if let windowHeight = placement.windowHeight {
-            restoredNode.height = windowHeight
-        }
-        if let windowSizingMode = placement.windowSizingMode {
-            restoredNode.sizingMode = windowSizingMode
         }
     }
 

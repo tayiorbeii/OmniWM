@@ -32,7 +32,7 @@ extension NiriLayoutHandler {
               let workspaceId,
               controller.isNiriStrip(workspaceId),
               let engine = controller.niriEngine,
-              let main = engine.layoutSnapshot(in: workspaceId, focused: focusedToken(in: workspaceId))
+              let main = layoutHistorySnapshot(in: workspaceId, engine: engine)
         else { return nil }
         var snapshots = [workspaceId: main]
         var sizes = engine.windowSizes(in: workspaceId)
@@ -76,7 +76,7 @@ extension NiriLayoutHandler {
             where snapshots.index(forKey: other) == nil && controller.workspaceManager
             .activeLayoutKind(for: other) == .niri
         {
-            snapshots[other] = engine.layoutSnapshot(in: other, focused: focusedToken(in: other))
+            snapshots[other] = layoutHistorySnapshot(in: other, engine: engine)
             sizes.merge(engine.windowSizes(in: other)) { here, _ in here }
         }
     }
@@ -143,7 +143,9 @@ extension NiriLayoutHandler {
         guard let entry = engine.peekLayoutHistory(direction, in: workspaceId) else { return false }
         let transfers = engine.layoutHistoryTransfers(entry, in: workspaceId)
         let focused = focusedToken(in: workspaceId)
-        guard !transfers.isEmpty, var inverse = engine.layoutSnapshot(in: workspaceId, focused: focused) else {
+        guard !transfers.isEmpty,
+              var inverse = layoutHistorySnapshot(in: workspaceId, engine: engine)
+        else {
             return false
         }
         inverse.away = engine.awayParts(for: transfers.bringIn)
@@ -183,6 +185,16 @@ extension NiriLayoutHandler {
             frontRestoredWindow(window, in: followed.workspaceId, controller: controller)
         }
         return stepped
+    }
+
+    private func layoutHistorySnapshot(
+        in workspaceId: WorkspaceDescriptor.ID,
+        engine: NiriLayoutEngine
+    ) -> NiriLayoutSnapshot? {
+        if engine.root(for: workspaceId) == nil {
+            return .empty
+        }
+        return engine.layoutSnapshot(in: workspaceId, focused: focusedToken(in: workspaceId))
     }
 
     func frontRestoredWindow(

@@ -18,6 +18,7 @@ extension WindowActionHandler {
         let workspaceId: WorkspaceDescriptor.ID
         let commitsFocus: Bool
         let previousViewport: ViewportState
+        var reconcilesBeforeMutation: Bool = true
     }
 
     @discardableResult
@@ -79,10 +80,9 @@ extension WindowActionHandler {
         let anchorWorkspaceId = request.anchorWorkspaceId
         let commitsFocus = request.options.commitsFocus
         let snapshot = captureSummonJoinSnapshot(target: target, request: request)
-        if snapshot.sourceWorkspaceId != anchorWorkspaceId,
-           controller.workspaceManager.activeLayoutKind(for: snapshot.sourceWorkspaceId) == .dwindle,
-           snapshot.mixedHistoryCapture == nil
-        {
+        guard hasCompleteSummonJoinHistory(
+            snapshot: snapshot, anchorWorkspaceId: anchorWorkspaceId, controller: controller
+        ) else {
             return .actionFailed
         }
 
@@ -111,7 +111,10 @@ extension WindowActionHandler {
             handle: target.liveHandle, side: request.side, anchorToken: request.anchorToken,
             anchorWorkspaceId: anchorWorkspaceId,
             options: SummonWindowOptions(
-                focusOrigin: request.options.focusOrigin, commitsFocus: false, recordsLayoutHistory: false
+                focusOrigin: request.options.focusOrigin,
+                commitsFocus: false,
+                recordsLayoutHistory: false,
+                reconcilesTargetViewport: target.adjacentColumn == nil
             )
         ) else {
             return .actionFailed
@@ -133,7 +136,8 @@ extension WindowActionHandler {
                 && joinTargetIntoSideColumn(SummonJoinColumnRequest(
                     controller: controller, engine: target.engine, handle: target.liveHandle,
                     adjacentColumn: adjacentColumn, workspaceId: anchorWorkspaceId,
-                    commitsFocus: commitsFocus, previousViewport: snapshot.anchorViewport
+                    commitsFocus: commitsFocus, previousViewport: snapshot.anchorViewport,
+                    reconcilesBeforeMutation: false
                 ))
             guard canJoin else {
                 rollbackFailedCrossWorkspaceJoin(target: target, request: request, snapshot: snapshot)
@@ -215,6 +219,9 @@ extension WindowActionHandler {
               let liveHandle = controller.workspaceManager.handle(for: handle.id),
               controller.workspaceManager.activeLayoutKind(for: anchorWorkspaceId) == .niri,
               let engine = controller.niriEngine,
+              !engine.hasLiveDragPlaceholders(in: anchorWorkspaceId),
+              controller.workspaceManager.activeLayoutKind(for: targetEntry.workspaceId) != .niri
+              || !engine.hasLiveDragPlaceholders(in: targetEntry.workspaceId),
               let anchorNode = engine.findNode(for: anchorToken, in: anchorWorkspaceId),
               !anchorNode.isFullscreen,
               let anchorColumn = engine.findColumn(containing: anchorNode, in: anchorWorkspaceId)
@@ -237,6 +244,24 @@ extension WindowActionHandler {
             engine: engine,
             adjacentColumn: adjacentColumn
         )
+    }
+
+    private func hasCompleteSummonJoinHistory(
+        snapshot: SummonJoinSnapshot,
+        anchorWorkspaceId: WorkspaceDescriptor.ID,
+        controller: WMController
+    ) -> Bool {
+        let sourceWorkspaceId = snapshot.sourceWorkspaceId
+        if sourceWorkspaceId == anchorWorkspaceId {
+            return snapshot.niriLayoutStart?.snapshots[anchorWorkspaceId] != nil
+        }
+        switch controller.workspaceManager.activeLayoutKind(for: sourceWorkspaceId) {
+        case .dwindle:
+            return snapshot.mixedHistoryCapture != nil
+        case .niri:
+            return snapshot.niriLayoutStart?.snapshots[anchorWorkspaceId] != nil
+                && snapshot.niriLayoutStart?.snapshots[sourceWorkspaceId] != nil
+        }
     }
 
     private func failureOutcomeForSummonJoin(
@@ -365,7 +390,8 @@ extension WindowActionHandler {
             toggleTabbedWithoutAnimationForSummonJoin(adjacentColumn, engine: engine, context: context)
         }
         guard engine.consumeWindow(
-            targetNode, into: adjacentColumn, enteringFrom: .down, context: context, state: &state
+            targetNode, into: adjacentColumn, enteringFrom: .down, context: context, state: &state,
+            reconcilesBeforeMutation: request.reconcilesBeforeMutation
         ) else {
             if !wasTabbed {
                 toggleTabbedWithoutAnimationForSummonJoin(adjacentColumn, engine: engine, context: context)

@@ -187,7 +187,8 @@ extension WorkspaceNavigationHandler {
         toWorkspaceId targetWsId: WorkspaceDescriptor.ID,
         placement: NiriColumnPlacement? = nil,
         focusUpdate: WindowTransferFocusUpdate = .all,
-        recordsLayoutHistory: Bool = true
+        recordsLayoutHistory: Bool = true,
+        reconcilesTargetViewport: Bool = true
     ) -> StructuralMutationOutcome {
         guard let controller,
               controller.workspaceManager.descriptor(for: targetWsId) != nil,
@@ -215,7 +216,9 @@ extension WorkspaceNavigationHandler {
         )
         guard transferResult.succeeded else { return .unchanged }
 
-        let targetViewportState = transferredWindowNiriViewportState(token: token, workspaceId: targetWsId)
+        let targetViewportState = reconcilesTargetViewport
+            ? transferredWindowNiriViewportState(token: token, workspaceId: targetWsId)
+            : nil
         applySessionPatch(
             workspaceId: targetWsId,
             viewportState: targetViewportState,

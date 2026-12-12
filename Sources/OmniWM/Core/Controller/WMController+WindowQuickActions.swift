@@ -83,7 +83,11 @@ extension WMController {
         )
         guard !tokens.isEmpty else { return .notFound }
 
-        let layoutStart = niriLayoutHandler.layoutChangeStartCoveringEveryNiriWorkspace(in: destination.workspaceId)
+        guard let layoutStart = gatherHistoryStart(
+            for: tokens, destinationWorkspaceId: destination.workspaceId
+        ) else {
+            return .windowActionFailed
+        }
         switch niriLayoutHandler.gatherWindows(tokens, from: .all, into: destination) {
         case .gathered:
             niriLayoutHandler.recordLayoutChange(since: layoutStart)
@@ -256,6 +260,65 @@ extension WMController {
             )
         }
         return nil
+    }
+
+    func moveCommandPaletteWindowToEmptyWorkspace(
+        _ handle: WindowHandle,
+        to workspaceId: WorkspaceDescriptor.ID
+    ) -> Bool {
+        guard workspaceManager.windowCount(in: workspaceId) == 0,
+              workspaceManager.handle(for: handle.id) === handle,
+              let entry = workspaceManager.entry(for: handle),
+              entry.layoutReason == .standard,
+              !workspaceManager.isAppHidden(pid: handle.id.pid),
+              entry.workspaceId != workspaceId
+        else { return false }
+        let sourceWorkspaceId = entry.workspaceId
+        let destinationIsNiri = workspaceManager.activeLayoutKind(for: workspaceId) == .niri
+        let sourceIsNiri = workspaceManager.activeLayoutKind(for: sourceWorkspaceId) == .niri
+        var layoutStart: NiriLayoutChangeStart?
+        if destinationIsNiri, sourceIsNiri {
+            guard let engine = niriEngine,
+                  !engine.hasLiveDragPlaceholders(in: workspaceId),
+                  !engine.hasLiveDragPlaceholders(in: sourceWorkspaceId),
+                  let start = niriLayoutHandler.layoutChangeStartCoveringEveryNiriWorkspace(in: workspaceId),
+                  start.snapshots[workspaceId] != nil,
+                  start.snapshots[sourceWorkspaceId] != nil
+            else { return false }
+            layoutStart = start
+        } else if destinationIsNiri || sourceIsNiri {
+            guard let engine = niriEngine else { return false }
+            if destinationIsNiri, engine.hasLiveDragPlaceholders(in: workspaceId) { return false }
+            if sourceIsNiri, engine.hasLiveDragPlaceholders(in: sourceWorkspaceId) { return false }
+        }
+        guard case .changed = workspaceNavigationHandler.commitWindowMove(
+            handle: handle, toWorkspaceId: workspaceId
+        ) else { return false }
+        niriLayoutHandler.recordLayoutChange(since: layoutStart)
+        return true
+    }
+
+    private func gatherHistoryStart(
+        for tokens: [WindowToken],
+        destinationWorkspaceId: WorkspaceDescriptor.ID
+    ) -> NiriLayoutChangeStart? {
+        guard let engine = niriEngine,
+              !engine.hasLiveDragPlaceholders(in: destinationWorkspaceId),
+              let layoutStart = niriLayoutHandler.layoutChangeStartCoveringEveryNiriWorkspace(
+                  in: destinationWorkspaceId
+              ),
+              layoutStart.snapshots[destinationWorkspaceId] != nil
+        else { return nil }
+        let niriSources = Set(tokens.compactMap { token -> WorkspaceDescriptor.ID? in
+            guard let wsId = workspaceManager.entry(for: token)?.workspaceId,
+                  workspaceManager.activeLayoutKind(for: wsId) == .niri
+            else { return nil }
+            return wsId
+        })
+        guard niriSources.allSatisfy({
+            !engine.hasLiveDragPlaceholders(in: $0) && layoutStart.snapshots[$0] != nil
+        }) else { return nil }
+        return layoutStart
     }
 
     private func entryMatchesApp(

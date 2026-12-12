@@ -2301,6 +2301,317 @@ final class WindowQuickActionsTests: XCTestCase {
         XCTAssertEqual(fixture.controller.gatherAppWindows(bundleId: WMController.finderBundleID), .notFound)
     }
 
+    func testNiriSummonJoinAndGatherRejectLiveDragPlaceholdersAndHandleEmptyDestination() async throws {
+        let monitor = NiriGatherFixture.monitor(displayId: 9128)
+        let fixture = try NiriGatherFixture(
+            prefix: "PlaceholderAndEmptyGather",
+            monitors: [monitor],
+            workspaces: [
+                .init(name: "1", layoutType: .niri),
+                .init(name: "2", layoutType: .niri),
+                .init(name: "3", layoutType: .niri)
+            ]
+        )
+        defer { fixture.controller.layoutRefreshController.resetState() }
+
+        let ws1 = fixture.workspace("1")
+        let ws2 = fixture.workspace("2")
+        let ws3 = fixture.workspace("3")
+        XCTAssertTrue(fixture.manager.setActiveWorkspace(ws1, on: monitor.id))
+        fixture.add([1, 2], to: ws1)
+        fixture.add([3], to: ws2)
+        XCTAssertTrue(fixture.engine.columns(in: ws3).isEmpty)
+        fixture.select(1, in: ws1)
+        _ = fixture.manager.setManagedFocus(fixture.token(1), in: ws1, onMonitor: monitor.id)
+
+        let bundleId = "com.example.quick-gather-placeholder"
+        registerApp(fixture.controller, token: fixture.token(1), name: "GatherApp", bundleId: bundleId)
+        registerApp(fixture.controller, token: fixture.token(3), name: "GatherApp", bundleId: bundleId)
+
+        let handle2 = try XCTUnwrap(fixture.manager.handle(for: fixture.token(2)))
+        let handle3 = try XCTUnwrap(fixture.manager.handle(for: fixture.token(3)))
+
+        let anchorPlaceholder = NiriContainer()
+        anchorPlaceholder.isLiveDropSpace = true
+        fixture.manager.withEngineMutationScope(in: ws1) {
+            fixture.engine.root(for: ws1)?.appendChild(anchorPlaceholder)
+        }
+        XCTAssertEqual(
+            fixture.controller.windowActionHandler.summonAndJoinSideColumnOutcome(
+                handle: handle2, side: .right, anchorToken: fixture.token(1), anchorWorkspaceId: ws1
+            ),
+            .actionFailed
+        )
+        XCTAssertEqual(
+            fixture.controller.windowActionHandler.summonAndJoinSideColumnOutcome(
+                handle: handle3, side: .right, anchorToken: fixture.token(1), anchorWorkspaceId: ws1
+            ),
+            .actionFailed
+        )
+        XCTAssertEqual(fixture.controller.gatherAppWindows(bundleId: bundleId), .windowActionFailed)
+        XCTAssertEqual(fixture.layout(ws1).filter { !$0.isEmpty }, [[1], [2]])
+        XCTAssertEqual(fixture.layout(ws2), [[3]])
+        fixture.manager.withEngineMutationScope(in: ws1) {
+            anchorPlaceholder.remove()
+        }
+
+        let sourcePlaceholder = NiriContainer()
+        sourcePlaceholder.isLiveHomeSpot = true
+        fixture.manager.withEngineMutationScope(in: ws2) {
+            fixture.engine.root(for: ws2)?.appendChild(sourcePlaceholder)
+        }
+        XCTAssertEqual(
+            fixture.controller.windowActionHandler.summonAndJoinSideColumnOutcome(
+                handle: handle3, side: .right, anchorToken: fixture.token(1), anchorWorkspaceId: ws1
+            ),
+            .actionFailed
+        )
+        XCTAssertEqual(fixture.controller.gatherAppWindows(bundleId: bundleId), .windowActionFailed)
+        XCTAssertEqual(fixture.manager.workspace(for: fixture.token(3)), ws2)
+        fixture.manager.withEngineMutationScope(in: ws2) {
+            sourcePlaceholder.remove()
+        }
+
+        XCTAssertTrue(fixture.manager.setActiveWorkspace(ws3, on: monitor.id))
+        fixture.manager.withEngineMutationScope {
+            fixture.engine.removeWorkspaceState(ws3)
+        }
+        XCTAssertNil(fixture.engine.root(for: ws3))
+        XCTAssertEqual(fixture.controller.gatherAppWindows(bundleId: bundleId), .executed)
+        XCTAssertEqual(fixture.layout(ws3), [[1, 3]])
+        XCTAssertEqual(fixture.layout(ws1), [[2]])
+        XCTAssertTrue(fixture.layout(ws2).isEmpty)
+        let afterGatherCounts = fixture.engine.layoutHistoryCounts(in: ws3)
+        XCTAssertEqual(afterGatherCounts.undo, 1)
+        XCTAssertEqual(afterGatherCounts.redo, 0)
+
+        XCTAssertTrue(fixture.handler.stepLayoutHistory(.undo, in: ws3))
+        XCTAssertTrue(fixture.layout(ws3).isEmpty)
+        XCTAssertEqual(fixture.layout(ws1), [[1], [2]])
+        XCTAssertEqual(fixture.layout(ws2), [[3]])
+
+        XCTAssertTrue(fixture.handler.stepLayoutHistory(.redo, in: ws3))
+        XCTAssertEqual(fixture.layout(ws3), [[1, 3]])
+    }
+
+    func testEmptyWorkspaceCommandPaletteSummonJoinRecordsNiriUndoForWindowsAndChromeTabs() async throws {
+        let recorder = ChromeTabRecorder()
+        let fixture = CommandPaletteFocusFixture { environment in
+            environment.shiftSideState = { _ in recorder.shiftSide }
+            environment.fetchChromeTabs = { _, _ in recorder.tabsToReturn }
+            environment.selectChromeTab = { _, tabId in
+                recorder.selectedTabIds.append(tabId)
+                return ChromeTabSelectionResult(chromeWindowId: "889", tabId: tabId)
+            }
+            environment.stopFileSearch = {}
+            environment.stopApplicationSearch = {}
+        }
+        defer { fixture.cleanup() }
+
+        let controller = fixture.controller
+        let monitor = NiriGatherFixture.monitor(displayId: 9129)
+        controller.workspaceManager.applyMonitorConfigurationChange([monitor])
+        let workspaceNames = ["1", "2", "3", "4", "5"]
+        let nameSet = Set(workspaceNames)
+        controller.settings.workspaces.configurations.removeAll { nameSet.contains($0.name) }
+        for name in workspaceNames {
+            controller.settings.workspaces.configurations.append(
+                WorkspaceConfiguration(name: name, monitorAssignment: .main, layoutType: .niri)
+            )
+        }
+        controller.workspaceManager.applySettings()
+        controller.niriLayoutHandler.enableNiriLayout()
+        controller.syncMonitorsToNiriEngine()
+
+        let ws1 = try XCTUnwrap(controller.workspaceManager.workspaceId(for: "1", createIfMissing: true))
+        let ws2 = try XCTUnwrap(controller.workspaceManager.workspaceId(for: "2", createIfMissing: true))
+        let ws3 = try XCTUnwrap(controller.workspaceManager.workspaceId(for: "3", createIfMissing: true))
+        let ws4 = try XCTUnwrap(controller.workspaceManager.workspaceId(for: "4", createIfMissing: true))
+        let ws5 = try XCTUnwrap(controller.workspaceManager.workspaceId(for: "5", createIfMissing: true))
+
+        let win1 = WindowToken(pid: 91_291, windowId: 91_291)
+        let chrome = WindowToken(pid: 91_292, windowId: 91_292)
+        let engine = try XCTUnwrap(controller.niriEngine)
+        for (token, ws) in [(win1, ws1), (chrome, ws2)] {
+            _ = WindowAdmissionTestSupport.track(token, in: ws, controller: controller)
+            controller.workspaceManager.withEngineMutationScope(in: ws) {
+                _ = engine.addWindow(token: token, to: ws, afterSelection: nil)
+            }
+        }
+        registerApp(
+            controller,
+            token: chrome,
+            name: "Google Chrome",
+            bundleId: ChromeAppleScriptBridge.googleChromeBundleId
+        )
+        controller.chromeTabRegistry.recordAssociation(token: chrome, chromeWindowId: "889")
+        recorder.tabsToReturn = [
+            ChromeTabEntry(
+                tabId: "tab-empty",
+                chromeWindowId: "889",
+                title: "Empty Workspace Tab",
+                url: "https://example.com/empty",
+                profileName: nil,
+                windowToken: chrome,
+                workspaceName: "2"
+            )
+        ]
+
+        XCTAssertTrue(controller.workspaceManager.setActiveWorkspace(ws5, on: monitor.id))
+        controller.workspaceManager.withEngineMutationScope(in: ws5) {
+            let root = engine.ensureState(for: ws5).root
+            let placeholder = NiriContainer()
+            placeholder.isLiveDropSpace = true
+            root.appendChild(placeholder)
+        }
+        let win1Handle = try XCTUnwrap(controller.workspaceManager.handle(for: win1))
+        XCTAssertFalse(controller.moveCommandPaletteWindowToEmptyWorkspace(win1Handle, to: ws5))
+        XCTAssertEqual(controller.workspaceManager.workspace(for: win1), ws1)
+
+        XCTAssertTrue(controller.workspaceManager.setActiveWorkspace(ws3, on: monitor.id))
+        XCTAssertTrue(engine.columns(in: ws3).isEmpty)
+        _ = try fixture.show(mode: .windows)
+        fixture.palette.expandResults()
+        fixture.palette.selectedItemID = .window(win1)
+        recorder.shiftSide = CommandPaletteShiftSideState(left: false, right: true)
+        XCTAssertTrue(fixture.palette.handleKeyDown(try CommandPaletteTestShortcuts.event(.summonJoin)))
+        XCTAssertEqual(controller.workspaceManager.workspace(for: win1), ws3)
+        XCTAssertEqual(engine.layoutHistoryCounts(in: ws3).undo, 1)
+
+        XCTAssertTrue(controller.niriLayoutHandler.stepLayoutHistory(.undo, in: ws3))
+        XCTAssertEqual(controller.workspaceManager.workspace(for: win1), ws1)
+        XCTAssertEqual(controller.workspaceManager.windowCount(in: ws3), 0)
+        XCTAssertTrue(controller.niriLayoutHandler.stepLayoutHistory(.redo, in: ws3))
+        XCTAssertEqual(controller.workspaceManager.workspace(for: win1), ws3)
+
+        XCTAssertTrue(controller.workspaceManager.setActiveWorkspace(ws4, on: monitor.id))
+        controller.workspaceManager.withEngineMutationScope {
+            engine.removeWorkspaceState(ws4)
+        }
+        XCTAssertNil(engine.root(for: ws4))
+        controller.settings.commandPalette.unifiedSearch = true
+        controller.settings.commandPalette.searchedModes = [.windows, .clipboard]
+        _ = try fixture.show()
+        fixture.palette.searchText = "empty"
+        await waitUntil { fixture.palette.unifiedSelectionList.contains(.browserTab("tab-empty")) }
+        fixture.palette.highlightUnifiedRow(.browserTab("tab-empty"))
+        recorder.shiftSide = CommandPaletteShiftSideState(left: false, right: true)
+        XCTAssertTrue(fixture.palette.handleKeyDown(try CommandPaletteTestShortcuts.event(.summonJoin)))
+        await waitUntil { controller.workspaceManager.workspace(for: chrome) == ws4 }
+        XCTAssertEqual(recorder.selectedTabIds, ["tab-empty"])
+        XCTAssertEqual(engine.layoutHistoryCounts(in: ws4).undo, 1)
+
+        XCTAssertTrue(controller.niriLayoutHandler.stepLayoutHistory(.undo, in: ws4))
+        XCTAssertEqual(controller.workspaceManager.workspace(for: chrome), ws2)
+        XCTAssertEqual(controller.workspaceManager.windowCount(in: ws4), 0)
+        XCTAssertTrue(controller.niriLayoutHandler.stepLayoutHistory(.redo, in: ws4))
+        XCTAssertEqual(controller.workspaceManager.workspace(for: chrome), ws4)
+    }
+
+    func testCrossWorkspaceSummonJoinPreservesManualFittedColumnSizingOnSuccessAndRollback() async throws {
+        let monitor = NiriGatherFixture.monitor(displayId: 9130, width: 1_200, height: 800)
+        let fixture = try NiriGatherFixture(
+            prefix: "FittedColumnSummonJoin",
+            monitors: [monitor],
+            workspaces: [
+                .init(name: "1", layoutType: .niri),
+                .init(name: "2", layoutType: .niri)
+            ]
+        )
+        defer { fixture.controller.layoutRefreshController.resetState() }
+
+        let controller = fixture.controller
+        controller.motionPolicy.animationsEnabled = false
+        controller.settings.niri.visibleContainerCount = 3
+        controller.settings.niri.fitToVisibleContainerCount = true
+        controller.settings.niri.defaultContainerPrimarySpan = nil
+        controller.updateNiriConfig(visibleContainerCount: 3, defaultContainerPrimarySpan: .some(nil))
+        controller.applyNiriStripPolicies()
+
+        let ws1 = fixture.workspace("1")
+        let ws2 = fixture.workspace("2")
+        XCTAssertTrue(fixture.manager.setActiveWorkspace(ws1, on: monitor.id))
+        fixture.add([1, 2], to: ws1)
+        fixture.add([4, 3], to: ws2)
+        fixture.select(1, in: ws1)
+        _ = fixture.manager.setManagedFocus(fixture.token(1), in: ws1, onMonitor: monitor.id)
+
+        let runLayout: @MainActor (WorkspaceDescriptor.ID) -> Void = { workspaceId in
+            let viewport = fixture.manager.niriViewportState(for: workspaceId)
+            fixture.manager.withEngineMutationScope(in: workspaceId) {
+                _ = fixture.engine.calculateLayout(
+                    state: viewport,
+                    workspaceId: workspaceId,
+                    monitorFrame: monitor.visibleFrame,
+                    gaps: (0, 0),
+                    orientation: .horizontal
+                )
+            }
+        }
+
+        runLayout(ws1)
+        runLayout(ws2)
+
+        for workspaceId in [ws1, ws2] {
+            fixture.manager.withEngineMutationScope(in: workspaceId) {
+                let cols = fixture.engine.columns(in: workspaceId)
+                fixture.engine.beginManualPrimarySpanResize(cols[0], in: workspaceId, orientation: .horizontal)
+                cols[0].width = .fixed(700)
+                cols[0].cachedWidth = 700
+            }
+            runLayout(workspaceId)
+        }
+
+        for workspaceId in [ws1, ws2] {
+            let snap = try XCTUnwrap(fixture.engine.layoutSnapshot(in: workspaceId, focused: nil))
+            XCTAssertEqual(snap.manualWidthColumnCount, 2)
+            let cols = fixture.engine.columns(in: workspaceId)
+            XCTAssertEqual(cols[0].width, .fixed(700))
+            XCTAssertNil(cols[0].fittedWidth)
+            XCTAssertNotNil(cols[1].fittedWidth)
+        }
+
+        let handle3 = try XCTUnwrap(fixture.manager.handle(for: fixture.token(3)))
+        controller.windowActionHandler.joinTargetIntoSideColumnOverride = { _, _ in false }
+        XCTAssertEqual(
+            controller.windowActionHandler.summonAndJoinSideColumnOutcome(
+                handle: handle3, side: .right, anchorToken: fixture.token(1), anchorWorkspaceId: ws1
+            ),
+            .actionFailed
+        )
+        controller.windowActionHandler.joinTargetIntoSideColumnOverride = nil
+
+        runLayout(ws1)
+        runLayout(ws2)
+
+        XCTAssertEqual(fixture.layout(ws1), [[1], [2]])
+        XCTAssertEqual(fixture.layout(ws2), [[4], [3]])
+        for workspaceId in [ws1, ws2] {
+            let snap = try XCTUnwrap(fixture.engine.layoutSnapshot(in: workspaceId, focused: nil))
+            XCTAssertEqual(snap.manualWidthColumnCount, 2)
+            let cols = fixture.engine.columns(in: workspaceId)
+            XCTAssertEqual(cols[0].width, .fixed(700))
+            XCTAssertNil(cols[0].fittedWidth)
+            XCTAssertNotNil(cols[1].fittedWidth)
+        }
+
+        XCTAssertEqual(
+            controller.windowActionHandler.summonAndJoinSideColumnOutcome(
+                handle: handle3, side: .right, anchorToken: fixture.token(1), anchorWorkspaceId: ws1
+            ),
+            .summoned
+        )
+        XCTAssertEqual(fixture.layout(ws1), [[1], [2, 3]])
+        runLayout(ws1)
+
+        let postSuccessSnap = try XCTUnwrap(fixture.engine.layoutSnapshot(in: ws1, focused: nil))
+        XCTAssertEqual(postSuccessSnap.manualWidthColumnCount, 2)
+        let postSuccessCols = fixture.engine.columns(in: ws1)
+        XCTAssertEqual(postSuccessCols[0].width, .fixed(700))
+        XCTAssertNil(postSuccessCols[0].fittedWidth)
+        XCTAssertNotNil(postSuccessCols[1].fittedWidth)
+    }
+
     private func registerApp(
         _ controller: WMController,
         token: WindowToken,

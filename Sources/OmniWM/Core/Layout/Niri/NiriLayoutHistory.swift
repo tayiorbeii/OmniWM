@@ -280,6 +280,10 @@ extension NiriLayoutEngine {
         return (history.undoSnapshots.count, history.redoSnapshots.count)
     }
 
+    func hasLiveDragPlaceholders(in workspaceId: WorkspaceDescriptor.ID) -> Bool {
+        root(for: workspaceId)?.columns.contains { $0.isLiveDropSpace || $0.isLiveHomeSpot } ?? false
+    }
+
     func recordLayoutChange(
         in workspaceId: WorkspaceDescriptor.ID,
         since before: NiriLayoutSnapshot?,
