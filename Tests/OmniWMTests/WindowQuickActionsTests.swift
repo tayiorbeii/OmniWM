@@ -3791,6 +3791,7 @@ final class WindowQuickActionsTests: XCTestCase {
         try await verifyGatherFinderWindowsActiveTabFromSingleTabbedColumnFocusesRemainingTab()
         try await verifyGatherFinderWindowsWithFloatingPrimaryResolvesVisibleTiledFallback()
         try await verifyGatherFinderWindowsKeepsVisibleDestinationTabWhenDurableActiveTabMinimized()
+        try await verifyGatherPlanAndPublicationSkipFullyMinimizedSourceColumn()
     }
 
     private func verifyInactiveNiriSourceActivationAfterDestinationUndo(
@@ -5014,6 +5015,146 @@ final class WindowQuickActionsTests: XCTestCase {
         XCTAssertEqual(fixture.manager.niriViewportState(for: wsSource).selectedNodeId, expectedNode10)
         XCTAssertEqual(fixture.handler.focusedToken(in: wsSource), fixture.token(10))
         XCTAssertEqual(fixture.manager.focusSessionSnapshot.lastTiledFocusedByWorkspace[wsSource], fixture.token(10))
+    }
+
+    private func verifyGatherPlanAndPublicationSkipFullyMinimizedSourceColumn() async throws {
+        try await verifyGatherPlanAndPublicationWithVisibleNeighborColumn()
+        try await verifyGatherPlanAndPublicationWhenOnlyMinimizedTabRemains()
+    }
+
+    private func verifyGatherPlanAndPublicationWithVisibleNeighborColumn() async throws {
+        let monitor = NiriGatherFixture.monitor(displayId: 9165)
+        let fixture = try NiriGatherFixture(
+            prefix: "GatherSkipMinimizedColNeighbor",
+            monitors: [monitor],
+            workspaces: [
+                .init(name: "1", layoutType: .niri),
+                .init(name: "2", layoutType: .niri)
+            ]
+        )
+        defer { fixture.controller.layoutRefreshController.resetState() }
+
+        let wsDest = fixture.workspace("1")
+        let wsSource = fixture.workspace("2")
+        XCTAssertTrue(fixture.manager.setActiveWorkspace(wsDest, on: monitor.id))
+        fixture.add([1], to: wsDest)
+        fixture.select(1, in: wsDest)
+        _ = fixture.manager.setManagedFocus(fixture.token(1), in: wsDest, onMonitor: monitor.id)
+
+        fixture.add([2, 3, 4], to: wsSource)
+        fixture.stack(3, onto: 2, in: wsSource)
+        registerApp(fixture.controller, token: fixture.token(2), name: "Finder", bundleId: WMController.finderBundleID)
+        fixture.manager.withEngineMutationScope(in: wsSource) {
+            let cols = fixture.engine.columns(in: wsSource)
+            guard cols.count == 2 else { return XCTFail("Expected 2 columns on source") }
+            cols[0].displayMode = .tabbed
+            cols[0].setActiveTileIdx(0)
+            fixture.engine.updateTabbedColumnVisibility(column: cols[0])
+        }
+        XCTAssertTrue(fixture.manager.setWindowMinimized(true, token: fixture.token(3)))
+        fixture.select(2, in: wsSource)
+        _ = fixture.manager.rememberFocus(fixture.token(2), in: wsSource)
+
+        let expectedNode4 = fixture.node(4, in: wsSource)?.id
+        XCTAssertNotNil(expectedNode4)
+        let planning = fixture.manager.planNiriGather(fixture.request([2], into: wsDest, nativeFocus: 1))
+        guard case let .ready(plan) = planning else {
+            return XCTFail("Expected ready gather plan, got \(planning)")
+        }
+        XCTAssertEqual(plan.selection(in: wsSource), expectedNode4)
+
+        var observedSelections: [NodeId?] = []
+        let previousObserver = fixture.manager.onRuntimeInvalidation
+        defer { fixture.manager.onRuntimeInvalidation = previousObserver }
+        fixture.manager.onRuntimeInvalidation = { workspaceId, domains, scope in
+            observedSelections.append(fixture.manager.niriViewportState(for: wsSource).selectedNodeId)
+            previousObserver?(workspaceId, domains, scope)
+        }
+
+        XCTAssertEqual(
+            fixture.controller.commandHandler.performCommand(.windowQuickAction(.gatherFinderWindows)),
+            .executed
+        )
+        fixture.manager.onRuntimeInvalidation = previousObserver
+
+        XCTAssertFalse(observedSelections.isEmpty)
+        XCTAssertTrue(observedSelections.allSatisfy { $0 == expectedNode4 })
+        XCTAssertEqual(fixture.layout(wsSource), [[3], [4]])
+        XCTAssertEqual(fixture.manager.niriViewportState(for: wsSource).selectedNodeId, expectedNode4)
+        XCTAssertEqual(fixture.handler.focusedToken(in: wsSource), fixture.token(4))
+        XCTAssertEqual(fixture.manager.focusSessionSnapshot.lastTiledFocusedByWorkspace[wsSource], fixture.token(4))
+
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
+        XCTAssertEqual(fixture.manager.niriViewportState(for: wsSource).selectedNodeId, expectedNode4)
+        XCTAssertEqual(fixture.handler.focusedToken(in: wsSource), fixture.token(4))
+        XCTAssertEqual(fixture.manager.focusSessionSnapshot.lastTiledFocusedByWorkspace[wsSource], fixture.token(4))
+    }
+
+    private func verifyGatherPlanAndPublicationWhenOnlyMinimizedTabRemains() async throws {
+        let monitor = NiriGatherFixture.monitor(displayId: 9166)
+        let fixture = try NiriGatherFixture(
+            prefix: "GatherAllMinimizedSource",
+            monitors: [monitor],
+            workspaces: [
+                .init(name: "1", layoutType: .niri),
+                .init(name: "2", layoutType: .niri)
+            ]
+        )
+        defer { fixture.controller.layoutRefreshController.resetState() }
+
+        let wsDest = fixture.workspace("1")
+        let wsSource = fixture.workspace("2")
+        XCTAssertTrue(fixture.manager.setActiveWorkspace(wsDest, on: monitor.id))
+        fixture.add([1], to: wsDest)
+        fixture.select(1, in: wsDest)
+        _ = fixture.manager.setManagedFocus(fixture.token(1), in: wsDest, onMonitor: monitor.id)
+
+        fixture.add([2, 3], to: wsSource)
+        fixture.stack(3, onto: 2, in: wsSource)
+        registerApp(fixture.controller, token: fixture.token(2), name: "Finder", bundleId: WMController.finderBundleID)
+        fixture.manager.withEngineMutationScope(in: wsSource) {
+            guard let sourceCol = fixture.engine.columns(in: wsSource).first else {
+                return XCTFail("Expected 1 column on source")
+            }
+            sourceCol.displayMode = .tabbed
+            sourceCol.setActiveTileIdx(0)
+            fixture.engine.updateTabbedColumnVisibility(column: sourceCol)
+        }
+        XCTAssertTrue(fixture.manager.setWindowMinimized(true, token: fixture.token(3)))
+        fixture.select(2, in: wsSource)
+        _ = fixture.manager.rememberFocus(fixture.token(2), in: wsSource)
+
+        let planning = fixture.manager.planNiriGather(fixture.request([2], into: wsDest, nativeFocus: 1))
+        guard case let .ready(plan) = planning else {
+            return XCTFail("Expected ready gather plan, got \(planning)")
+        }
+        XCTAssertNil(plan.selection(in: wsSource))
+
+        var observedSelections: [NodeId?] = []
+        let previousObserver = fixture.manager.onRuntimeInvalidation
+        defer { fixture.manager.onRuntimeInvalidation = previousObserver }
+        fixture.manager.onRuntimeInvalidation = { workspaceId, domains, scope in
+            observedSelections.append(fixture.manager.niriViewportState(for: wsSource).selectedNodeId)
+            previousObserver?(workspaceId, domains, scope)
+        }
+
+        XCTAssertEqual(
+            fixture.controller.commandHandler.performCommand(.windowQuickAction(.gatherFinderWindows)),
+            .executed
+        )
+        fixture.manager.onRuntimeInvalidation = previousObserver
+
+        XCTAssertFalse(observedSelections.isEmpty)
+        XCTAssertTrue(observedSelections.allSatisfy { $0 == nil })
+        XCTAssertEqual(fixture.layout(wsSource), [[3]])
+        XCTAssertNil(fixture.manager.niriViewportState(for: wsSource).selectedNodeId)
+        XCTAssertNil(fixture.handler.focusedToken(in: wsSource))
+        XCTAssertNil(fixture.manager.focusSessionSnapshot.lastTiledFocusedByWorkspace[wsSource])
+
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
+        XCTAssertNil(fixture.manager.niriViewportState(for: wsSource).selectedNodeId)
+        XCTAssertNil(fixture.handler.focusedToken(in: wsSource))
+        XCTAssertNil(fixture.manager.focusSessionSnapshot.lastTiledFocusedByWorkspace[wsSource])
     }
 
     private func verifyCrossWorkspaceSummonJoinFittedSizing(

@@ -260,7 +260,7 @@ extension NiriLayoutEngine {
                     Self.gatherSurvivorSelection(replacing: $0, in: originalColumns, removing: targetIdSet.contains)
                 }
             }
-            let selectedNodeId = rawSelectedNodeId.map {
+            let selectedNodeId = rawSelectedNodeId.flatMap {
                 plannedVisibleGatherSelection($0, in: workspaceId, removing: targetIds)
             }
             return NiriGatherPlan.WorkspacePatch(
@@ -294,48 +294,80 @@ extension NiriLayoutEngine {
                 previousSelection,
                 in: request.destinationWorkspaceId,
                 removing: targetIds
-            )
+            ) ?? targetIds.first
     }
 
     private func plannedVisibleGatherSelection(
         _ candidate: NodeId,
         in workspaceId: WorkspaceDescriptor.ID,
         removing removedInOrder: [NodeId]
-    ) -> NodeId {
-        guard let column = columns(in: workspaceId)
-            .first(where: { $0.windowNodes.contains { $0.id == candidate } }),
-            column.isTabbed
-        else {
-            return candidate
+    ) -> NodeId? {
+        let liveColumns = columns(in: workspaceId)
+        if let column = liveColumns.first(where: { $0.windowNodes.contains { $0.id == candidate } }),
+           let resolved = plannedVisibleSurvivor(
+               preferring: candidate,
+               in: column,
+               workspaceId: workspaceId,
+               removing: removedInOrder
+           )
+        {
+            return resolved
         }
+        for column in liveColumns {
+            if let resolved = plannedVisibleSurvivor(
+                preferring: nil,
+                in: column,
+                workspaceId: workspaceId,
+                removing: removedInOrder
+            ) {
+                return resolved
+            }
+        }
+        return nil
+    }
+
+    private func plannedVisibleSurvivor(
+        preferring candidate: NodeId?,
+        in column: NiriContainer,
+        workspaceId: WorkspaceDescriptor.ID,
+        removing removedInOrder: [NodeId]
+    ) -> NodeId? {
+        let (survivors, activeIdx) = simulatedSurvivingWindows(in: column, removing: removedInOrder)
+        let visibleIndices = survivors.indices
+            .filter { !isExcludedFromProjection(survivors[$0].token, in: workspaceId) }
+        guard let firstVisible = visibleIndices.first else { return nil }
+        guard column.isTabbed else {
+            let match = candidate.flatMap { id in visibleIndices.first { survivors[$0].id == id } }
+            return survivors[match ?? firstVisible].id
+        }
+        let durableActiveIdx = activeIdx.clamped(to: 0 ... (survivors.count - 1))
+        if visibleIndices.contains(durableActiveIdx) {
+            return survivors[durableActiveIdx].id
+        }
+        let projectedIdx = visibleIndices.min { lhs, rhs in
+            let lhsDistance = abs(lhs - durableActiveIdx)
+            let rhsDistance = abs(rhs - durableActiveIdx)
+            return lhsDistance == rhsDistance ? lhs < rhs : lhsDistance < rhs
+        }
+        return survivors[projectedIdx ?? firstVisible].id
+    }
+
+    private func simulatedSurvivingWindows(
+        in column: NiriContainer,
+        removing removedInOrder: [NodeId]
+    ) -> (survivors: [NiriWindow], activeIdx: Int) {
         var survivors = column.windowNodes
         var activeIdx = column.activeTileIdx
         for removedId in removedInOrder {
             guard let idx = survivors.firstIndex(where: { $0.id == removedId }) else { continue }
-            if idx == activeIdx {
-                if survivors.count > 1, idx >= survivors.count - 1 {
-                    activeIdx = max(0, idx - 1)
-                }
+            if idx == activeIdx, survivors.count > 1, idx >= survivors.count - 1 {
+                activeIdx = max(0, idx - 1)
             } else if idx < activeIdx {
                 activeIdx = max(0, activeIdx - 1)
             }
             survivors.remove(at: idx)
         }
-        guard !survivors.isEmpty else { return candidate }
-        let durableActiveIdx = activeIdx.clamped(to: 0 ... (survivors.count - 1))
-        let visibleIndices = survivors.indices
-            .filter { !isExcludedFromProjection(survivors[$0].token, in: workspaceId) }
-        if visibleIndices.contains(durableActiveIdx) {
-            return survivors[durableActiveIdx].id
-        }
-        if let projectedIdx = visibleIndices.min(by: { lhs, rhs in
-            let lhsDistance = abs(lhs - durableActiveIdx)
-            let rhsDistance = abs(rhs - durableActiveIdx)
-            return lhsDistance == rhsDistance ? lhs < rhs : lhsDistance < rhs
-        }) {
-            return survivors[projectedIdx].id
-        }
-        return survivors[durableActiveIdx].id
+        return (survivors, activeIdx)
     }
 
     private func gatherColumn(_ columnId: NodeId, in workspaceId: WorkspaceDescriptor.ID) -> NiriContainer? {
