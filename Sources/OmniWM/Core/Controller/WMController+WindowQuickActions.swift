@@ -99,6 +99,8 @@ extension WMController {
             guard entry.token != anchorToken,
                   entry.layoutReason == .standard,
                   entry.mode == .tiling,
+                  entry.hiddenState?.isScratchpad != true,
+                  workspaceManager.scratchpadIndex(for: entry.token) == nil,
                   !workspaceManager.isWindowSuppressedByMacOS(entry.token),
                   !workspaceManager.isAppHidden(pid: entry.pid),
                   workspaceManager.handle(for: entry.token) != nil
@@ -123,8 +125,21 @@ extension WMController {
     }
 
     private func resolvedFocusedAppIdentity() -> (bundleId: String?, pid: pid_t)? {
+        if case let .external(identity) = workspaceManager.nativeFocusOwner {
+            guard let resolvedPid = commandHandler.frontmostAppPidProvider?()
+                ?? identity.pid
+                ?? NSWorkspace.shared.frontmostApplication?.processIdentifier,
+                resolvedPid != ProcessInfo.processInfo.processIdentifier
+            else {
+                return nil
+            }
+            let bundleId = appInfoCache.bundleId(for: resolvedPid)
+                ?? NSRunningApplication(processIdentifier: resolvedPid)?.bundleIdentifier
+            return (bundleId, resolvedPid)
+        }
         if let token = focusedManagedTokenForCommand(),
-           let entry = workspaceManager.entry(for: token)
+           let entry = workspaceManager.entry(for: token),
+           workspaceManager.monitors.isEmpty || workspaceManager.visibleWorkspaceIds().contains(entry.workspaceId)
         {
             let bundleId = entry.target.hostedMetadata == nil
                 ? appInfoCache.bundleId(for: token.pid)
@@ -132,7 +147,10 @@ extension WMController {
             return (bundleId, token.pid)
         }
         if let pid = commandHandler.frontmostAppPidProvider?() {
-            return (appInfoCache.bundleId(for: pid), pid)
+            guard pid != ProcessInfo.processInfo.processIdentifier else { return nil }
+            let bundleId = appInfoCache.bundleId(for: pid)
+                ?? NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
+            return (bundleId, pid)
         }
         if let frontmost = NSWorkspace.shared.frontmostApplication,
            frontmost.processIdentifier != ProcessInfo.processInfo.processIdentifier

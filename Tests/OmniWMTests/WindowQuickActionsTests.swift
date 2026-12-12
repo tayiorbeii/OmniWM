@@ -570,6 +570,148 @@ final class WindowQuickActionsTests: XCTestCase {
         XCTAssertEqual(recorder.summonJoinRightTargets.first?.1, anchor)
     }
 
+    func testSummonJoinAllowsInactiveWorkspaceHiddenStateAndExcludesScratchpad() async throws {
+        let monitor = NiriGatherFixture.monitor(displayId: 9109)
+        let fixture = try NiriGatherFixture(
+            prefix: "SummonJoinHidden",
+            monitors: [monitor],
+            workspaces: [
+                .init(name: "1", layoutType: .niri),
+                .init(name: "2", layoutType: .niri)
+            ]
+        )
+        defer { fixture.controller.layoutRefreshController.resetState() }
+
+        let ws1 = fixture.workspace("1")
+        let ws2 = fixture.workspace("2")
+        XCTAssertTrue(fixture.manager.setActiveWorkspace(ws1, on: monitor.id))
+        fixture.add([1, 2], to: ws1)
+        fixture.add([3, 4], to: ws2)
+        _ = fixture.manager.setManagedFocus(fixture.token(1), in: ws1, onMonitor: monitor.id)
+        fixture.select(1, in: ws1)
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
+
+        fixture.manager.setHiddenState(
+            HiddenState(proportionalPosition: .zero, referenceMonitorId: monitor.id, reason: .workspaceInactive),
+            for: fixture.token(3)
+        )
+        XCTAssertTrue(fixture.manager.updateScratchpadMembership(fixture.token(4), to: 1, notify: false))
+
+        let choices = fixture.controller.summonJoinWindowChoices(anchorToken: fixture.token(1))
+        XCTAssertTrue(choices.contains { $0.token == fixture.token(3) })
+        XCTAssertFalse(choices.contains { $0.token == fixture.token(4) })
+
+        let handle3 = try XCTUnwrap(fixture.manager.handle(for: fixture.token(3)))
+        let handle4 = try XCTUnwrap(fixture.manager.handle(for: fixture.token(4)))
+        XCTAssertEqual(
+            fixture.controller.windowActionHandler.summonAndJoinSideColumnOutcome(
+                handle: handle3,
+                side: .right,
+                anchorToken: fixture.token(1),
+                anchorWorkspaceId: ws1
+            ),
+            .summoned
+        )
+        let rightColumn = try XCTUnwrap(fixture.engine.columns(in: ws1).last)
+        XCTAssertEqual(rightColumn.windowNodes.map(\.token), [fixture.token(2), fixture.token(3)])
+        XCTAssertEqual(rightColumn.displayMode, .tabbed)
+        XCTAssertEqual(
+            fixture.controller.windowActionHandler.summonAndJoinSideColumnOutcome(
+                handle: handle4,
+                side: .right,
+                anchorToken: fixture.token(1),
+                anchorWorkspaceId: ws1
+            ),
+            .actionFailed
+        )
+    }
+
+    func testSummonJoinTriggerIgnoresNonWindowItemsInUnifiedAndModeSearch() throws {
+        var dispatchedCommands: [HotkeyCommand] = []
+        let fixture = CommandPaletteFocusFixture { environment in
+            environment.performCommand = { _, command in
+                dispatchedCommands.append(command)
+                return .executed
+            }
+        }
+        defer { fixture.cleanup() }
+
+        fixture.controller.settings.commandPalette.unifiedSearch = true
+        fixture.controller.settings.commandPalette.searchedModes = [.windows, .commands, .clipboard]
+        _ = try fixture.show()
+        fixture.palette.searchText = "settings"
+        let cmdID = try XCTUnwrap(fixture.palette.commandItems.first?.id)
+        for itemID in [
+            CommandPaletteSelectionID.command(cmdID),
+            .application(.all, "app-id"),
+            .file(.results, "file-id"),
+            .menu(UUID())
+        ] {
+            fixture.palette.highlightUnifiedRow(itemID)
+            XCTAssertNil(fixture.palette.resolvedSelectionAction(for: .summonJoinLeft))
+            XCTAssertNil(fixture.palette.resolvedSelectionAction(for: .summonJoinRight))
+        }
+        fixture.palette.highlightUnifiedRow(.command(cmdID))
+        fixture.palette.selectCurrent(trigger: .summonJoinRight)
+        XCTAssertTrue(dispatchedCommands.isEmpty)
+
+        fixture.palette.leaveUnifiedSearch(to: .commands)
+        fixture.palette.selectedItemID = .command(cmdID)
+        XCTAssertNil(fixture.palette.resolvedSelectionAction(for: .summonJoinLeft))
+        XCTAssertNil(fixture.palette.resolvedSelectionAction(for: .summonJoinRight))
+    }
+
+    func testFocusedAppQuickActionsRespectExternalFocusAndIgnoreHiddenWorkspaceFocus() throws {
+        let monitor = NiriGatherFixture.monitor(displayId: 9110)
+        let fixture = try NiriGatherFixture(
+            prefix: "ExternalFocus",
+            monitors: [monitor],
+            workspaces: [
+                .init(name: "1", layoutType: .niri),
+                .init(name: "2", layoutType: .niri)
+            ]
+        )
+        defer { fixture.controller.layoutRefreshController.resetState() }
+
+        let ws1 = fixture.workspace("1")
+        let ws2 = fixture.workspace("2")
+        XCTAssertTrue(fixture.manager.setActiveWorkspace(ws1, on: monitor.id))
+        let safariToken = WindowToken(pid: 82_001, windowId: 82_101)
+        let notesToken = WindowToken(pid: 82_002, windowId: 82_102)
+        for token in [safariToken, notesToken] {
+            _ = fixture.manager.addWindow(
+                WindowAdmissionTestSupport.axRef(for: token),
+                pid: token.pid,
+                windowId: token.windowId,
+                to: ws1
+            )
+        }
+        registerApp(fixture.controller, token: safariToken, name: "Safari", bundleId: "com.apple.Safari")
+        registerApp(fixture.controller, token: notesToken, name: "Notes", bundleId: "com.apple.Notes")
+        _ = fixture.manager.setManagedFocus(safariToken, in: ws1, onMonitor: monitor.id)
+
+        var closedTokens: [WindowToken] = []
+        fixture.controller.commandHandler.closeWindowForQuickAction = { handle in
+            closedTokens.append(handle.id)
+            return true
+        }
+        XCTAssertTrue(fixture.manager.recordExternalFocus(pid: notesToken.pid, windowId: notesToken.windowId))
+        fixture.controller.commandHandler.frontmostAppPidProvider = { notesToken.pid }
+        XCTAssertEqual(
+            fixture.controller.commandHandler.performCommand(.windowQuickAction(.closeFocusedAppWindows)),
+            .executed
+        )
+        XCTAssertEqual(closedTokens, [notesToken])
+
+        _ = fixture.manager.setManagedFocus(safariToken, in: ws1, onMonitor: monitor.id)
+        XCTAssertTrue(fixture.manager.setActiveWorkspace(ws2, on: monitor.id))
+        fixture.controller.commandHandler.frontmostAppPidProvider = { ProcessInfo.processInfo.processIdentifier }
+        XCTAssertEqual(
+            fixture.controller.commandHandler.performCommand(.windowQuickAction(.closeFocusedAppWindows)),
+            .notFound
+        )
+    }
+
     private func registerApp(
         _ controller: WMController,
         token: WindowToken,

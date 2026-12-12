@@ -145,7 +145,7 @@ extension WindowActionHandler {
               handle.id != anchorToken,
               targetEntry.layoutReason == .standard,
               targetEntry.mode == .tiling,
-              targetEntry.hiddenState == nil,
+              targetEntry.hiddenState?.isScratchpad != true,
               controller.workspaceManager.scratchpadIndex(for: targetEntry.token) == nil,
               !controller.workspaceManager.isWindowSuppressedByMacOS(targetEntry.token),
               controller.workspaceManager.activeLayoutKind(for: anchorWorkspaceId) == .niri,

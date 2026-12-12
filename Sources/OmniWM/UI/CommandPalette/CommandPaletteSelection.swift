@@ -124,6 +124,9 @@ extension CommandPaletteController {
         if isUnifiedSearch {
             return resolvedUnifiedSelectionAction(for: trigger)
         }
+        if trigger.joinsSideColumn, selectedMode != .windows {
+            return nil
+        }
         switch selectedMode {
         case .windows:
             return resolvedWindowSelectionAction(for: trigger)
@@ -161,6 +164,16 @@ extension CommandPaletteController {
     private func resolvedUnifiedSelectionAction(
         for trigger: CommandPaletteSelectionTrigger
     ) -> CommandPaletteActionExecutor.Action? {
+        if trigger.joinsSideColumn {
+            switch selectedItemID {
+            case .window?:
+                return resolvedWindowSelectionAction(for: trigger)
+            case let .browserTab(tabId)?:
+                return resolvedBrowserTabSelectionAction(tabId, for: trigger)
+            default:
+                return nil
+            }
+        }
         switch selectedItemID {
         case .window?:
             return resolvedWindowSelectionAction(for: trigger)
