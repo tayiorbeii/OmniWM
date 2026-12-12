@@ -11,15 +11,17 @@ extension OmniScriptRunner {
         controller: WMController,
         launchCaptureMask: UInt64
     ) async throws {
+        try Task.checkCancellation()
         if launchCaptureMask != 0 {
             throw ConfigScriptError(
                 line: nil,
                 message: "omniwm.launch callbacks require init.luau or OmniFlex recipes."
             )
         }
-        for dispatch in commands {
+        for (index, dispatch) in commands.enumerated() {
             try Task.checkCancellation()
             try await applySingleDispatch(dispatch, target: target, controller: controller)
+            onAfterDispatchHook?(index)
             try Task.checkCancellation()
         }
     }
@@ -145,6 +147,7 @@ extension OmniScriptRunner {
                             && controller.matchesAutomationFocus(target.token!, workspaceId: target.workspaceId!)))
             }
         )
+        try Task.checkCancellation()
         if outcome.stale {
             throw ConfigScriptError(
                 line: dispatch.line,

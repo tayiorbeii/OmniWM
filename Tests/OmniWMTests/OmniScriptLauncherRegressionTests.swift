@@ -40,6 +40,7 @@ final class OmniScriptLauncherRegressionTests: XCTestCase {
             extraFolders: [],
             maxVisitedEntries: 5
         )
+        XCTAssertEqual(bounded.visitedEntries, 5)
         XCTAssertLessThanOrEqual(bounded.scripts.count, 5)
         XCTAssertGreaterThan(bounded.scripts.count, 0)
 
@@ -48,6 +49,7 @@ final class OmniScriptLauncherRegressionTests: XCTestCase {
             extraFolders: [],
             maxVisitedEntries: OmniScriptCatalog.maxVisitedEntries
         )
+        XCTAssertEqual(full.visitedEntries, 20)
         XCTAssertEqual(full.scripts.count, 20)
     }
 
@@ -128,6 +130,86 @@ final class OmniScriptLauncherRegressionTests: XCTestCase {
         catalog.stopWatching()
     }
 
+    func testCatalogRecoversFromScanToOpenDirectoryReplacementAndIntermediateMissingRootCreation() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("omni-race-\(UUID())")
+        let configDir = root.appendingPathComponent("config")
+        let defaultScripts = configDir.appendingPathComponent("scripts")
+        let displacedDir = root.appendingPathComponent("displaced")
+        try FileManager.default.createDirectory(at: defaultScripts, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        try Data("-- Name: Pre Race Script\nreturn\n".utf8)
+            .write(to: defaultScripts.appendingPathComponent("pre-race.luau"))
+
+        let driftCatalog = OmniScriptCatalog(configDirectory: configDir)
+        var didReplaceDuringInstall = false
+        driftCatalog.beforeWatchInstallHook = { [weak driftCatalog] in
+            guard !didReplaceDuringInstall else { return }
+            didReplaceDuringInstall = true
+            driftCatalog?.beforeWatchInstallHook = nil
+            try? FileManager.default.moveItem(at: defaultScripts, to: displacedDir)
+            try? FileManager.default.createDirectory(at: defaultScripts, withIntermediateDirectories: true)
+            try? Data("-- Name: Post Race Script\nreturn\n".utf8)
+                .write(to: defaultScripts.appendingPathComponent("post-race.luau"))
+        }
+        driftCatalog.refreshNow(extraFolders: [])
+        XCTAssertTrue(didReplaceDuringInstall)
+        try await waitUntil {
+            !driftCatalog.isLoading && driftCatalog.scripts.map(\.id) == ["default/post-race.luau"]
+        }
+        driftCatalog.stopWatching()
+
+        let missingRootBase = root.appendingPathComponent("missing-base")
+        try FileManager.default.createDirectory(at: missingRootBase, withIntermediateDirectories: true)
+        let hookParent = missingRootBase.appendingPathComponent("hook-parent")
+        let hookScripts = hookParent.appendingPathComponent("scripts")
+        let canonicalRootBase = missingRootBase.resolvingSymlinksInPath().standardizedFileURL.path
+        let canonicalHookParent = "\(canonicalRootBase)/hook-parent"
+
+        let missingCatalog = OmniScriptCatalog(configDirectory: configDir)
+        missingCatalog.watchDebounceInterval = .milliseconds(35)
+        var didCreateIntermediateDuringInstall = false
+        missingCatalog.beforeWatchInstallHook = { [weak missingCatalog] in
+            guard !didCreateIntermediateDuringInstall else { return }
+            didCreateIntermediateDuringInstall = true
+            missingCatalog?.beforeWatchInstallHook = nil
+            try? FileManager.default.createDirectory(at: hookParent, withIntermediateDirectories: false)
+        }
+        missingCatalog.refreshNow(extraFolders: [hookScripts.path])
+        XCTAssertTrue(didCreateIntermediateDuringInstall)
+        try await waitUntil {
+            !missingCatalog.isLoading && missingCatalog.activeWatchedPaths.contains(canonicalHookParent)
+        }
+        try FileManager.default.createDirectory(at: hookScripts, withIntermediateDirectories: false)
+        try Data("-- Name: Intermediate Nested Script\nreturn\n".utf8)
+            .write(to: hookScripts.appendingPathComponent("nested.luau"))
+        try await waitUntil {
+            missingCatalog.scripts.contains { $0.title == "Intermediate Nested Script" }
+        }
+        missingCatalog.stopWatching()
+
+        let liveParent = missingRootBase.appendingPathComponent("live-parent")
+        let liveScripts = liveParent.appendingPathComponent("scripts")
+        let canonicalLiveParent = "\(canonicalRootBase)/live-parent"
+        let liveCatalog = OmniScriptCatalog(configDirectory: configDir)
+        liveCatalog.watchDebounceInterval = .milliseconds(35)
+        liveCatalog.refreshNow(extraFolders: [liveScripts.path])
+        try await waitUntil {
+            liveCatalog.activeWatchedPaths.contains(canonicalRootBase)
+        }
+        try FileManager.default.createDirectory(at: liveParent, withIntermediateDirectories: false)
+        try await waitUntil {
+            liveCatalog.activeWatchedPaths.contains(canonicalLiveParent)
+        }
+        try FileManager.default.createDirectory(at: liveScripts, withIntermediateDirectories: false)
+        try Data("-- Name: Two Level Discovered\nreturn\n".utf8)
+            .write(to: liveScripts.appendingPathComponent("two-level.luau"))
+        try await waitUntil {
+            liveCatalog.scripts.contains { $0.title == "Two Level Discovered" }
+        }
+        liveCatalog.stopWatching()
+    }
+
     func testRunnerReportsWorkspaceBatchAndProgramLaunchDiagnosticsAndCancellation() async throws {
         let fixture = CommandPaletteFocusFixture()
         defer { fixture.cleanup() }
@@ -137,8 +219,14 @@ final class OmniScriptLauncherRegressionTests: XCTestCase {
 
         let manager = controller.workspaceManager
         let ws1 = try XCTUnwrap(manager.workspaceId(for: "1", createIfMissing: true))
+        let ws2 = try XCTUnwrap(manager.workspaceId(for: "2", createIfMissing: true))
         let tok1 = WindowToken(pid: 96_051, windowId: 96_151)
         _ = WindowAdmissionTestSupport.track(tok1, in: ws1, controller: controller)
+        _ = WindowAdmissionTestSupport.track(
+            WindowToken(pid: 96_052, windowId: 96_152),
+            in: ws2,
+            controller: controller
+        )
         await WindowAdmissionTestSupport.drainLayoutRefreshes(controller)
         _ = manager.setManagedFocus(tok1, in: ws1)
 
@@ -199,8 +287,63 @@ final class OmniScriptLauncherRegressionTests: XCTestCase {
         let cancelTask = OmniScriptRunner.run(cancellable, controller: controller, query: "Slow Cancel")
         cancelTask.cancel()
         let cancelOutcome = await cancelTask.value
-        XCTAssertNotEqual(cancelOutcome, .executed)
+        XCTAssertEqual(cancelOutcome, .failed("Script execution was cancelled."))
         XCTAssertNil(controller.settings.launcherShortcutTarget(for: "Slow Cancel"))
+
+        let target = controller.configScriptTarget()
+        let emptyDispatchTask = Task { @MainActor () -> Bool in
+            await Task.yield()
+            do {
+                try await OmniScriptRunner.applyDispatches(
+                    [],
+                    target: target,
+                    controller: controller,
+                    launchCaptureMask: 0
+                )
+                return false
+            } catch is CancellationError {
+                return true
+            } catch {
+                XCTFail("Unexpected error from cancelled empty dispatches: \(error)")
+                return false
+            }
+        }
+        emptyDispatchTask.cancel()
+        let emptyCancelled = await emptyDispatchTask.value
+        XCTAssertTrue(emptyCancelled)
+
+        var hookedIndices: [Int] = []
+        defer { OmniScriptRunner.onAfterDispatchHook = nil }
+        let multiDispatchTask = Task { @MainActor () -> Bool in
+            await Task.yield()
+            do {
+                try await OmniScriptRunner.applyDispatches(
+                    [
+                        ConfigScriptDispatch(operation: .native(.workspace(.switchTo(1))), source: "test", line: 1),
+                        ConfigScriptDispatch(operation: .native(.workspace(.switchTo(0))), source: "test", line: 2)
+                    ],
+                    target: target,
+                    controller: controller,
+                    launchCaptureMask: 0
+                )
+                return false
+            } catch is CancellationError {
+                return true
+            } catch {
+                XCTFail("Unexpected error from cancelled multi-dispatch batch: \(error)")
+                return false
+            }
+        }
+        OmniScriptRunner.onAfterDispatchHook = { index in
+            hookedIndices.append(index)
+            if index == 0 {
+                multiDispatchTask.cancel()
+            }
+        }
+        let multiCancelled = await multiDispatchTask.value
+        XCTAssertTrue(multiCancelled)
+        XCTAssertEqual(hookedIndices, [0])
+        XCTAssertEqual(controller.activeWorkspace()?.id, ws2)
     }
 
     func testFocusedLuauPaletteExecutionChecksEligibilityResolvesLiveAndReportsInterruption() async throws {
@@ -221,11 +364,17 @@ final class OmniScriptLauncherRegressionTests: XCTestCase {
 
         let ws1 = try XCTUnwrap(controller.workspaceManager.workspaceId(for: "1", createIfMissing: true))
         let ws2 = try XCTUnwrap(controller.workspaceManager.workspaceId(for: "2", createIfMissing: true))
+        let ws3 = try XCTUnwrap(controller.workspaceManager.workspaceId(for: "3", createIfMissing: true))
         let tok1 = WindowToken(pid: app.processIdentifier, windowId: 96_201)
         _ = WindowAdmissionTestSupport.track(tok1, in: ws1, controller: controller)
         _ = WindowAdmissionTestSupport.track(
             WindowToken(pid: app.processIdentifier, windowId: 96_202),
             in: ws2,
+            controller: controller
+        )
+        _ = WindowAdmissionTestSupport.track(
+            WindowToken(pid: app.processIdentifier, windowId: 96_203),
+            in: ws3,
             controller: controller
         )
         await WindowAdmissionTestSupport.drainLayoutRefreshes(controller)
@@ -272,5 +421,49 @@ final class OmniScriptLauncherRegressionTests: XCTestCase {
                 && controller.settings.launcherShortcutTarget(for: "Switch Focus") == script.actionID
         }
         XCTAssertTrue(presentedMessages.isEmpty)
+
+        // 4. Updating the script on disk before focus restoration finishes runs the live updated definition.
+        XCTAssertTrue(controller.workspaceNavigationHandler.switchWorkspace(rawWorkspaceID: "1"))
+        frontmostApp = nil
+        executor.perform(.runOmniScript(controller, script, "Switch Focus Updated", target))
+        try Data("""
+        -- Name: Switch Focus Target Script
+        omniwm.dispatch(omniwm.cmd.switchWorkspace(3))
+        """.utf8).write(to: scriptsDir.appendingPathComponent("focus-switch.luau"))
+        controller.omniScriptCatalog.refreshNow(extraFolders: [])
+        frontmostApp = app
+        executor.applicationActivated(pid: app.processIdentifier)
+        try await waitUntil {
+            controller.activeWorkspace()?.id == ws3
+                && controller.settings.launcherShortcutTarget(for: "Switch Focus Updated") == script.actionID
+        }
+        XCTAssertTrue(presentedMessages.isEmpty)
+
+        // 5. Deleting the script before focus restoration finishes reports unavailability.
+        let removedScript = try XCTUnwrap(controller.omniScriptCatalog.script(withID: "default/focus-switch.luau"))
+        frontmostApp = nil
+        executor.perform(.runOmniScript(controller, removedScript, "Deleted Switch", target))
+        try FileManager.default.removeItem(at: scriptsDir.appendingPathComponent("focus-switch.luau"))
+        controller.omniScriptCatalog.refreshNow(extraFolders: [])
+        frontmostApp = app
+        executor.applicationActivated(pid: app.processIdentifier)
+        XCTAssertEqual(presentedMessages, ["This script command is no longer available."])
+        XCTAssertEqual(controller.activeWorkspace()?.id, ws3)
+    }
+
+    func testPaletteNonScriptOpenSkipsEagerScriptBuildUntilScriptsMode() throws {
+        let fixture = CommandPaletteFocusFixture()
+        defer { fixture.cleanup() }
+        let scriptsDir = fixture.controller.omniScriptCatalog.defaultDirectoryURL
+        try FileManager.default.createDirectory(at: scriptsDir, withIntermediateDirectories: true)
+        try Data("-- Name: Lazy Check\nreturn\n".utf8).write(to: scriptsDir.appendingPathComponent("lazy-check.luau"))
+        fixture.controller.omniScriptCatalog.refreshNow(extraFolders: [])
+
+        _ = try fixture.show(mode: .windows)
+        XCTAssertEqual(fixture.palette.selectedMode, .windows)
+        XCTAssertTrue(fixture.palette.scriptBrowser.items.isEmpty)
+
+        fixture.palette.selectedMode = .scripts
+        XCTAssertTrue(fixture.palette.scriptBrowser.items.contains { $0.title == "Lazy Check" })
     }
 }

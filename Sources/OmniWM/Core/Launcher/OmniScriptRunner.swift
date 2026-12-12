@@ -25,6 +25,7 @@ enum OmniScriptRunner {
     }
 
     private static let declarationOnlyMarker = "while loading the config"
+    static var onAfterDispatchHook: (@MainActor (Int) -> Void)?
 
     @discardableResult
     static func run(
@@ -75,52 +76,79 @@ enum OmniScriptRunner {
         query: String = ""
     ) async -> RunResult {
         do {
-            let target = controller.configScriptTarget()
-            let (normalizedBody, canonicalURL) = try readNormalizedLuauSource(at: script.fileURL)
-            let context = LuauInvocationContext(
-                script: script,
-                fileURL: canonicalURL,
-                normalizedBody: normalizedBody,
-                hyperMask: controller.settings.hyperKeyModifiers.carbonMask,
-                target: target
-            )
+            try Task.checkCancellation()
+            let context = try await loadLuauContext(for: script, controller: controller)
             let execution = try await invokeLuauScript(context, controller: controller)
+            try Task.checkCancellation()
             try await applyExecutionDispatches(
                 execution,
-                canonicalURL: canonicalURL,
-                target: target,
+                canonicalURL: context.fileURL,
+                target: context.target,
                 controller: controller
             )
+            try Task.checkCancellation()
             controller.settings.recordLauncherLaunch(
                 targetID: script.actionID,
                 query: query,
                 displayName: script.title
             )
             return .executed
-        } catch is CancellationError {
-            return .failed("Script execution was cancelled.")
-        } catch let error as ConfigScriptError {
-            return reportFailure(
-                script: script,
-                message: error.message,
-                line: error.line,
-                source: error.source,
-                controller: controller
-            )
         } catch {
-            return reportFailure(
-                script: script,
-                message: error.localizedDescription,
-                line: nil,
-                source: nil,
-                controller: controller
-            )
+            return handleLuauExecutionFailure(error, script: script, controller: controller)
         }
     }
 }
 
 @MainActor
 extension OmniScriptRunner {
+    private static func loadLuauContext(
+        for script: OmniScriptDefinition,
+        controller: WMController
+    ) async throws -> LuauInvocationContext {
+        let target = controller.configScriptTarget()
+        let hyperMask = controller.settings.hyperKeyModifiers.carbonMask
+        let fileURL = script.fileURL
+        let maximumBytes = ConfigScriptLoader.sourceLimit
+        let (normalizedBody, canonicalURL) = try await Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
+            return try Self.readNormalizedLuauSource(at: fileURL, maximumBytes: maximumBytes)
+        }.value
+        try Task.checkCancellation()
+        return LuauInvocationContext(
+            script: script,
+            fileURL: canonicalURL,
+            normalizedBody: normalizedBody,
+            hyperMask: hyperMask,
+            target: target
+        )
+    }
+
+    private static func handleLuauExecutionFailure(
+        _ error: Error,
+        script: OmniScriptDefinition,
+        controller: WMController
+    ) -> RunResult {
+        if error is CancellationError || Task.isCancelled {
+            return .failed("Script execution was cancelled.")
+        }
+        if let scriptError = error as? ConfigScriptError {
+            return reportFailure(
+                script: script,
+                message: scriptError.message,
+                line: scriptError.line,
+                source: scriptError.source,
+                controller: controller
+            )
+        }
+        return reportFailure(
+            script: script,
+            message: error.localizedDescription,
+            line: nil,
+            source: nil,
+            controller: controller
+        )
+    }
+
     private static func applyExecutionDispatches(
         _ execution: LuauExecutionResult,
         canonicalURL: URL,
@@ -152,10 +180,13 @@ extension OmniScriptRunner {
         }
     }
 
-    private static func readNormalizedLuauSource(at fileURL: URL) throws -> (String, URL) {
+    private nonisolated static func readNormalizedLuauSource(
+        at fileURL: URL,
+        maximumBytes: Int
+    ) throws -> (String, URL) {
         let targetURL = try SettingsFileAccess.settingsTarget(for: fileURL)
         let canonical = try SettingsFileAccess.canonicalURL(for: targetURL)
-        let contents = try SettingsFileAccess.readContents(at: canonical, maximumBytes: ConfigScriptLoader.sourceLimit)
+        let contents = try SettingsFileAccess.readContents(at: canonical, maximumBytes: maximumBytes)
         guard let rawText = String(data: contents.data, encoding: .utf8) else {
             throw ConfigScriptError(line: nil, message: "Luau scripts must be valid UTF-8.")
         }

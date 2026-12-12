@@ -27,10 +27,13 @@ extension CommandPaletteController {
         CommandPaletteSearch.observeCommandItems(from: wmController) { [weak self] items in
             guard let self else { return }
             self.commandItems = items
-            self.refreshScriptItems(reloadCatalog: false)
+            if self.isVisible, self.selectedMode == .scripts, !self.isUnifiedSearch {
+                self.refreshScriptItems(reloadCatalog: false)
+            }
         }
         wmController.omniScriptCatalogStorage?.onPaletteScriptsChanged = { [weak self] in
-            self?.refreshScriptItems(reloadCatalog: false)
+            guard let self, self.isVisible, self.selectedMode == .scripts, !self.isUnifiedSearch else { return }
+            self.refreshScriptItems(reloadCatalog: false)
         }
     }
 
@@ -42,7 +45,8 @@ extension CommandPaletteController {
         if reloadCatalog {
             let catalog = wmController.omniScriptCatalog
             catalog.onPaletteScriptsChanged = { [weak self] in
-                self?.refreshScriptItems(reloadCatalog: false)
+                guard let self, self.isVisible, self.selectedMode == .scripts, !self.isUnifiedSearch else { return }
+                self.refreshScriptItems(reloadCatalog: false)
             }
             catalog.refresh(extraFolders: wmController.settings.launcher.scriptFolders)
         }

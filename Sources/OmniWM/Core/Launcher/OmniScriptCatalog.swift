@@ -23,6 +23,7 @@ final class OmniScriptCatalog {
     @ObservationIgnored var onScriptsChanged: (@MainActor () -> Void)?
     @ObservationIgnored var onPaletteScriptsChanged: (@MainActor () -> Void)?
     @ObservationIgnored var watchDebounceInterval: Duration = .milliseconds(200)
+    @ObservationIgnored var beforeWatchInstallHook: (@MainActor () -> Void)?
     @ObservationIgnored private var extraFolders: [String] = []
     @ObservationIgnored private var activeRefreshFolders: [String]?
     @ObservationIgnored private var folderWatchers: [DispatchSourceFileSystemObject] = []
@@ -32,6 +33,11 @@ final class OmniScriptCatalog {
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var needsFollowUpRefresh = false
     @ObservationIgnored private var refreshGeneration: UInt64 = 0
+    @ObservationIgnored private var consecutiveDriftRetries = 0
+    @ObservationIgnored private var pendingRegistrationGeneration: UInt64 = 0
+    @ObservationIgnored private var pendingRegistrationCount = 0
+    @ObservationIgnored private var pendingMissingRoots: [MissingRootWatch] = []
+    @ObservationIgnored private var pendingMissingRootFolders: [String] = []
     @ObservationIgnored private(set) var hasLoadedOnce = false
 
     init(configDirectory: URL) {
@@ -58,6 +64,7 @@ final class OmniScriptCatalog {
 
     func refreshNow(extraFolders: [String]) {
         self.extraFolders = extraFolders
+        consecutiveDriftRetries = 0
         refreshTask?.cancel()
         refreshTask = nil
         activeRefreshFolders = nil
@@ -67,12 +74,15 @@ final class OmniScriptCatalog {
             defaultDirectory: defaultDirectoryURL,
             extraFolders: extraFolders
         )
-        applyScanOutcome(outcome)
-        isLoading = false
+        applyScanOutcome(outcome, inAsyncRefresh: false)
+        if refreshTask == nil {
+            isLoading = false
+        }
     }
 
     func refresh(extraFolders: [String]) {
         self.extraFolders = extraFolders
+        consecutiveDriftRetries = 0
         if refreshTask != nil {
             if activeRefreshFolders == extraFolders {
                 needsFollowUpRefresh = true
@@ -92,6 +102,7 @@ final class OmniScriptCatalog {
         activeRefreshFolders = nil
         needsFollowUpRefresh = false
         watchersNeedReinstall = false
+        consecutiveDriftRetries = 0
         if isLoading {
             isLoading = false
         }
@@ -123,7 +134,7 @@ final class OmniScriptCatalog {
                 }
                 self.refreshTask = nil
                 self.activeRefreshFolders = nil
-                self.applyScanOutcome(outcome)
+                self.applyScanOutcome(outcome, inAsyncRefresh: true)
                 if self.needsFollowUpRefresh {
                     self.startAsyncRefresh()
                 } else {
@@ -132,9 +143,17 @@ final class OmniScriptCatalog {
             }
         }
     }
+}
 
-    private func applyScanOutcome(_ outcome: ScanOutcome) {
-        let reinstalled = updateWatchers(for: outcome.watchDirectories)
+@MainActor
+extension OmniScriptCatalog {
+    private func applyScanOutcome(_ outcome: ScanOutcome, inAsyncRefresh: Bool) {
+        let watchResult = updateWatchers(
+            for: outcome.watchDirectories,
+            missingRoots: outcome.missingRoots,
+            generation: refreshGeneration,
+            folders: extraFolders
+        )
         let changed = scripts != outcome.scripts
         scripts = outcome.scripts
         collisions = outcome.collisions
@@ -153,61 +172,125 @@ final class OmniScriptCatalog {
             onScriptsChanged?()
             onPaletteScriptsChanged?()
         }
-        if reinstalled, !outcome.missingRootPaths.isEmpty {
-            reconcileMissingRootsAfterWatchInstall(
-                outcome.missingRootPaths,
-                generation: refreshGeneration,
-                folders: extraFolders
-            )
+        handleWatchIdentityDrift(watchResult.identityDrifted, inAsyncRefresh: inAsyncRefresh)
+    }
+
+    private func handleWatchIdentityDrift(_ drifted: Bool, inAsyncRefresh: Bool) {
+        guard drifted else {
+            consecutiveDriftRetries = 0
+            return
+        }
+        guard consecutiveDriftRetries < 2 else { return }
+        consecutiveDriftRetries += 1
+        watchersNeedReinstall = true
+        if inAsyncRefresh {
+            needsFollowUpRefresh = true
+        } else {
+            startAsyncRefresh()
         }
     }
 
-    @discardableResult
-    private func updateWatchers(for desired: [WatchedDirectory]) -> Bool {
+    private func updateWatchers(
+        for desired: [WatchedDirectory],
+        missingRoots: [MissingRootWatch],
+        generation: UInt64,
+        folders: [String]
+    ) -> WatchUpdateResult {
         let needsInstall = watchersNeedReinstall || desired != watchedDirectories
-        guard needsInstall else { return false }
+        guard needsInstall else { return WatchUpdateResult(reinstalled: false, identityDrifted: false) }
         watchersNeedReinstall = false
         cancelWatchers()
         watchedDirectories.removeAll(keepingCapacity: true)
+        beforeWatchInstallHook?()
+
+        var identityDrifted = false
         for directory in desired {
-            let fd = Darwin.open(directory.path, O_EVTONLY | O_CLOEXEC)
-            guard fd >= 0 else { continue }
-            guard let openedIdentity = Self.directoryIdentity(fd: fd, path: directory.path) else {
-                Darwin.close(fd)
-                continue
+            let result = installWatcher(for: directory, generation: generation)
+            if result.drifted { identityDrifted = true }
+            if let openedIdentity = result.openedIdentity {
+                watchedDirectories.append(openedIdentity)
             }
-            let source = DispatchSource.makeFileSystemObjectSource(
-                fileDescriptor: fd,
-                eventMask: [.write, .delete, .rename, .revoke, .extend, .attrib],
-                queue: .main
-            )
-            source.setEventHandler { [weak self, weak source] in
-                guard let self else { return }
-                if let flags = source?.data,
-                   flags.contains(.delete) || flags.contains(.rename) || flags.contains(.revoke)
-                {
-                    self.watchersNeedReinstall = true
-                }
-                self.scheduleWatchRefresh()
-            }
-            source.setCancelHandler {
-                Darwin.close(fd)
-            }
-            source.resume()
-            folderWatchers.append(source)
-            watchedDirectories.append(openedIdentity)
         }
-        return true
+        armMissingRootReconciliation(
+            missingRoots,
+            generation: generation,
+            folders: folders,
+            identityDrifted: identityDrifted
+        )
+        return WatchUpdateResult(reinstalled: true, identityDrifted: identityDrifted)
+    }
+
+    private func installWatcher(
+        for directory: WatchedDirectory,
+        generation: UInt64
+    ) -> (openedIdentity: WatchedDirectory?, drifted: Bool) {
+        let fd = Darwin.open(directory.path, O_EVTONLY | O_CLOEXEC)
+        guard fd >= 0 else { return (nil, true) }
+        guard let openedIdentity = Self.directoryIdentity(fd: fd, path: directory.path) else {
+            Darwin.close(fd)
+            return (nil, true)
+        }
+        let source = DispatchSource.makeFileSystemObjectSource(
+            fileDescriptor: fd,
+            eventMask: [.write, .delete, .rename, .revoke, .extend, .attrib],
+            queue: .main
+        )
+        source.setEventHandler { [weak self, weak source] in
+            guard let self else { return }
+            if let flags = source?.data,
+               flags.contains(.delete) || flags.contains(.rename) || flags.contains(.revoke)
+            {
+                self.watchersNeedReinstall = true
+            }
+            self.scheduleWatchRefresh()
+        }
+        source.setRegistrationHandler { [weak self] in
+            self?.handleWatcherRegistered(generation: generation)
+        }
+        source.setCancelHandler {
+            Darwin.close(fd)
+        }
+        source.resume()
+        folderWatchers.append(source)
+        return (openedIdentity, openedIdentity != directory)
+    }
+
+    private func armMissingRootReconciliation(
+        _ missingRoots: [MissingRootWatch],
+        generation: UInt64,
+        folders: [String],
+        identityDrifted: Bool
+    ) {
+        guard !missingRoots.isEmpty, !identityDrifted else { return }
+        if folderWatchers.isEmpty {
+            reconcileMissingRootsAfterWatchInstall(missingRoots, generation: generation, folders: folders)
+            return
+        }
+        pendingRegistrationGeneration = generation
+        pendingRegistrationCount = folderWatchers.count
+        pendingMissingRoots = missingRoots
+        pendingMissingRootFolders = folders
+    }
+
+    private func handleWatcherRegistered(generation: UInt64) {
+        guard pendingRegistrationGeneration == generation, pendingRegistrationCount > 0 else { return }
+        pendingRegistrationCount -= 1
+        guard pendingRegistrationCount == 0, !pendingMissingRoots.isEmpty else { return }
+        let missing = pendingMissingRoots
+        let folders = pendingMissingRootFolders
+        pendingMissingRoots.removeAll(keepingCapacity: false)
+        pendingMissingRootFolders.removeAll(keepingCapacity: false)
+        reconcileMissingRootsAfterWatchInstall(missing, generation: generation, folders: folders)
     }
 
     private func reconcileMissingRootsAfterWatchInstall(
-        _ missingPaths: [String],
+        _ missingRoots: [MissingRootWatch],
         generation: UInt64,
         folders: [String]
     ) {
         Task.detached(priority: .utility) {
-            let appeared = missingPaths.contains { FileManager.default.fileExists(atPath: $0) }
-            guard appeared else { return }
+            let changed = missingRoots.contains { Self.missingRootStateChanged($0) }
+            guard changed else { return }
             await MainActor.run { [weak self] in
                 guard let self,
                       self.refreshGeneration == generation,
@@ -221,6 +304,9 @@ final class OmniScriptCatalog {
     }
 
     private func cancelWatchers() {
+        pendingRegistrationCount = 0
+        pendingMissingRoots.removeAll(keepingCapacity: false)
+        pendingMissingRootFolders.removeAll(keepingCapacity: false)
         for watcher in folderWatchers {
             watcher.cancel()
         }

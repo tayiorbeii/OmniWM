@@ -204,7 +204,7 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
         isMenuLoading = false
         resetLauncherState(settings: wmController.settings)
         loadSavedDefinitions(from: wmController)
-        refreshScriptItems(reloadCatalog: false)
+        scriptBrowser.clear()
         beginUnifiedSearchSession(requestedMode: mode, settings: wmController.settings)
         searchText = ""
         selectedItemID = nil

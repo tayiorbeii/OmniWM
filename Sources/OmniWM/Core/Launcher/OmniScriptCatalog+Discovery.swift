@@ -11,11 +11,22 @@ extension OmniScriptCatalog {
         let inode: ino_t
     }
 
+    struct MissingRootWatch: Equatable, Sendable {
+        let rootPath: String
+        let watchedAncestor: WatchedDirectory?
+    }
+
     struct ScanOutcome: Sendable {
         let scripts: [OmniScriptDefinition]
         let watchDirectories: [WatchedDirectory]
-        let missingRootPaths: [String]
+        let missingRoots: [MissingRootWatch]
         let collisions: [String]
+        let visitedEntries: Int
+    }
+
+    struct WatchUpdateResult: Sendable {
+        let reinstalled: Bool
+        let identityDrifted: Bool
     }
 
     private nonisolated static let maxAncestorWatchHops = 16
@@ -61,8 +72,9 @@ extension OmniScriptCatalog {
         return ScanOutcome(
             scripts: sorted,
             watchDirectories: state.watchDirectories,
-            missingRootPaths: state.missingRootPaths,
-            collisions: state.collisions
+            missingRoots: state.missingRoots,
+            collisions: state.collisions,
+            visitedEntries: state.visitedEntries
         )
     }
 
@@ -90,7 +102,7 @@ extension OmniScriptCatalog {
         var visitedEntries = 0
         var watchDirectories: [WatchedDirectory] = []
         var seenWatchDirectories: Set<String> = []
-        var missingRootPaths: [String] = []
+        var missingRoots: [MissingRootWatch] = []
         var seenIDs: Set<String> = []
         var results: [OmniScriptDefinition] = []
         var collisions: [String] = []
@@ -101,14 +113,23 @@ extension OmniScriptCatalog {
                 && visitedDirectories.count < OmniScriptCatalog.maxVisitedDirectories
         }
 
-        mutating func addWatchDirectory(_ canonicalPath: String) {
+        mutating func addWatchDirectory(_ identity: WatchedDirectory) {
             guard watchDirectories.count < OmniScriptCatalog.maxWatchedDirectories,
-                  seenWatchDirectories.insert(canonicalPath).inserted,
-                  let identity = OmniScriptCatalog.directoryIdentity(forPath: canonicalPath)
+                  seenWatchDirectories.insert(identity.path).inserted
             else {
                 return
             }
             watchDirectories.append(identity)
+        }
+
+        mutating func addWatchDirectory(_ canonicalPath: String) {
+            guard watchDirectories.count < OmniScriptCatalog.maxWatchedDirectories,
+                  !seenWatchDirectories.contains(canonicalPath),
+                  let identity = OmniScriptCatalog.directoryIdentity(forPath: canonicalPath)
+            else {
+                return
+            }
+            addWatchDirectory(identity)
         }
     }
 
@@ -136,28 +157,47 @@ extension OmniScriptCatalog {
                 guard seenCanonical.insert(canonicalPath).inserted else { continue }
                 roots.append(ScanRoot(folderURL: url, canonicalPath: canonicalPath, isDefaultFolder: isDefault))
             } else {
-                state.missingRootPaths.append(url.path)
-                if let ancestor = nearestExistingDirectory(for: url, manager: manager) {
+                let ancestor = nearestExistingDirectoryIdentity(forPath: url.path, manager: manager)
+                if let ancestor {
                     state.addWatchDirectory(ancestor)
                 }
+                state.missingRoots.append(MissingRootWatch(rootPath: url.path, watchedAncestor: ancestor))
             }
         }
         return roots
     }
 
-    private nonisolated static func nearestExistingDirectory(for url: URL, manager: FileManager) -> String? {
-        var candidate = url.standardizedFileURL.deletingLastPathComponent()
+    nonisolated static func nearestExistingDirectoryIdentity(
+        forPath path: String,
+        manager: FileManager = .default
+    ) -> WatchedDirectory? {
+        var candidate = URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL.deletingLastPathComponent()
         for _ in 0 ..< maxAncestorWatchHops {
             var isDirectory: ObjCBool = false
             let resolved = candidate.resolvingSymlinksInPath().standardizedFileURL
             if manager.fileExists(atPath: resolved.path, isDirectory: &isDirectory), isDirectory.boolValue {
-                return resolved.path
+                return directoryIdentity(forPath: resolved.path)
             }
             let parent = candidate.deletingLastPathComponent()
             if parent.path == candidate.path { break }
             candidate = parent
         }
         return nil
+    }
+
+    nonisolated static func missingRootStateChanged(
+        _ missing: MissingRootWatch,
+        manager: FileManager = .default
+    ) -> Bool {
+        let canonicalPath = URL(fileURLWithPath: missing.rootPath, isDirectory: true)
+            .resolvingSymlinksInPath()
+            .standardizedFileURL
+            .path
+        var isDirectory: ObjCBool = false
+        if manager.fileExists(atPath: canonicalPath, isDirectory: &isDirectory), isDirectory.boolValue {
+            return true
+        }
+        return nearestExistingDirectoryIdentity(forPath: missing.rootPath, manager: manager) != missing.watchedAncestor
     }
 
     private nonisolated static func scanDirectory(
@@ -192,17 +232,30 @@ extension OmniScriptCatalog {
         defer { Darwin.closedir(dir) }
         var names: [String] = []
         while state.visitedEntries < state.maxVisitedEntries, !Task.isCancelled, let entry = Darwin.readdir(dir) {
-            let rawEntry = entry.pointee
-            let nameLength = min(Int(rawEntry.d_namlen), MemoryLayout.size(ofValue: rawEntry.d_name))
-            let name = withUnsafeBytes(of: rawEntry.d_name) { raw in
-                String(decoding: raw.prefix(nameLength), as: UTF8.self)
-            }
-            guard name != ".", name != ".." else { continue }
+            guard let name = directoryEntryName(entry), !name.isEmpty, name != ".", name != ".." else { continue }
             state.visitedEntries += 1
             guard !name.hasPrefix("."), name != "node_modules", !name.hasSuffix(".app") else { continue }
             names.append(name)
         }
         return names.sorted()
+    }
+
+    private nonisolated static func directoryEntryName(_ entry: UnsafeMutablePointer<dirent>) -> String? {
+        guard let reclenOffset = MemoryLayout<dirent>.offset(of: \.d_reclen),
+              let namlenOffset = MemoryLayout<dirent>.offset(of: \.d_namlen),
+              let nameOffset = MemoryLayout<dirent>.offset(of: \.d_name)
+        else {
+            return nil
+        }
+        let raw = UnsafeRawPointer(entry)
+        let recordLength = Int(raw.loadUnaligned(fromByteOffset: reclenOffset, as: UInt16.self))
+        let nameLength = Int(raw.loadUnaligned(fromByteOffset: namlenOffset, as: UInt16.self))
+        guard recordLength >= nameOffset, nameLength <= recordLength - nameOffset else {
+            return nil
+        }
+        let nameBytes = UnsafeRawBufferPointer(start: raw.advanced(by: nameOffset), count: nameLength)
+        let validBytes = nameBytes.prefix { $0 != 0 }
+        return String(decoding: validBytes, as: UTF8.self)
     }
 
     private nonisolated static func scanDirectoryEntry(
