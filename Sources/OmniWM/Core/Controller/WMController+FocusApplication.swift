@@ -161,7 +161,7 @@ extension WMController {
     }
 
     func raiseAccordionStack(in workspaceId: WorkspaceDescriptor.ID, frontToken: WindowToken? = nil) {
-        guard let token = frontToken ?? workspaceManager.preferredFocusToken(in: workspaceId),
+        guard let token = frontToken ?? workspaceManager.preferredVisibleTiledFocusToken(in: workspaceId),
               let entry = workspaceManager.entry(for: token)
         else { return }
         for token in accordionFocusRaiseOrder(for: entry) {

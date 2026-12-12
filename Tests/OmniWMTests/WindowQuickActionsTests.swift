@@ -214,6 +214,89 @@ final class WindowQuickActionsTests: XCTestCase {
         _ = ws3
     }
 
+    func testToggleAccordionAllRaisesSelectedNonFirstColumnOnOtherDisplayWithClearedHistory() throws {
+        let monitorA = NiriGatherFixture.monitor(displayId: 9168, x: 0)
+        let monitorB = NiriGatherFixture.monitor(displayId: 9169, x: 1_200)
+        var raisedPids: [pid_t] = []
+        let controller = WindowAdmissionTestSupport.controller(
+            prefix: "AccordionAllTwoMonitorsClearedHistory",
+            windowFocusOperations: WindowFocusOperations(
+                activateApp: { _ in },
+                focusSpecificWindow: { _, _, _ in },
+                raiseWindow: { element in
+                    var pid: pid_t = 0
+                    if AXUIElementGetPid(element, &pid) == .success {
+                        raisedPids.append(pid)
+                    }
+                }
+            )
+        )
+        defer { controller.layoutRefreshController.resetState() }
+
+        controller.workspaceManager.applyMonitorConfigurationChange([monitorA, monitorB])
+        controller.settings.workspaces.configurations = [
+            WorkspaceConfiguration(
+                name: "1",
+                monitorAssignment: .specificDisplay(OutputId(from: monitorA)),
+                layoutType: .niri
+            ),
+            WorkspaceConfiguration(
+                name: "2",
+                monitorAssignment: .specificDisplay(OutputId(from: monitorB)),
+                layoutType: .niri
+            )
+        ]
+        controller.workspaceManager.applySettings()
+        controller.niriLayoutHandler.enableNiriLayout()
+        let engine = try XCTUnwrap(controller.niriEngine)
+
+        let wsA = try XCTUnwrap(controller.workspaceManager.workspaceId(for: "1", createIfMissing: true))
+        let wsB = try XCTUnwrap(controller.workspaceManager.workspaceId(for: "2", createIfMissing: true))
+        XCTAssertTrue(
+            controller.workspaceManager.setActiveWorkspace(wsB, on: monitorB.id, updateInteractionMonitor: false)
+        )
+        XCTAssertTrue(
+            controller.workspaceManager.setActiveWorkspace(wsA, on: monitorA.id, updateInteractionMonitor: true)
+        )
+
+        let tokA = WindowToken(pid: 9201, windowId: 9201)
+        let tokB0 = WindowToken(pid: 9202, windowId: 9202)
+        let tokB1 = WindowToken(pid: 9203, windowId: 9203)
+        _ = WindowAdmissionTestSupport.track(tokA, in: wsA, controller: controller)
+        _ = WindowAdmissionTestSupport.track(tokB0, in: wsB, controller: controller)
+        _ = WindowAdmissionTestSupport.track(tokB1, in: wsB, controller: controller)
+
+        var nodeAId: NodeId?
+        var nodeB1Id: NodeId?
+        controller.workspaceManager.withEngineMutationScope {
+            nodeAId = engine.addWindow(token: tokA, to: wsA, afterSelection: nil).id
+            let nodeB0 = engine.addWindow(token: tokB0, to: wsB, afterSelection: nil)
+            nodeB1Id = engine.addWindow(token: tokB1, to: wsB, afterSelection: nodeB0.id).id
+        }
+        let resolvedNodeAId = try XCTUnwrap(nodeAId)
+        let resolvedNodeB1Id = try XCTUnwrap(nodeB1Id)
+        XCTAssertEqual(engine.columns(in: wsB).map { $0.windowNodes.map(\.token) }, [[tokB0], [tokB1]])
+
+        _ = controller.workspaceManager.commitWorkspaceSelection(
+            nodeId: resolvedNodeAId, focusedToken: tokA, in: wsA, onMonitor: monitorA.id
+        )
+        _ = controller.workspaceManager.setManagedFocus(tokA, in: wsA, onMonitor: monitorA.id)
+        controller.workspaceManager.withNiriViewportState(for: wsB) { state in
+            state.selectedNodeId = resolvedNodeB1Id
+            state.activeColumnIndex = 1
+        }
+        controller.workspaceManager.forgetRememberedFocus(in: wsB)
+        XCTAssertNil(controller.workspaceManager.focusSessionSnapshot.lastFocusedByWorkspace[wsB])
+        XCTAssertNil(controller.workspaceManager.focusSessionSnapshot.lastTiledFocusedByWorkspace[wsB])
+
+        raisedPids.removeAll()
+        XCTAssertEqual(
+            controller.commandHandler.performCommand(.windowQuickAction(.toggleAccordionAll)),
+            .executed
+        )
+        XCTAssertEqual(raisedPids.filter { $0 == 9202 || $0 == 9203 }, [9202, 9203])
+    }
+
     func testCloseAllAppWindowsClosesTargetAppAcrossWorkspacesAndProtectsOwnProcess() throws {
         let monitor = NiriGatherFixture.monitor(displayId: 9104)
         let fixture = try NiriGatherFixture(
@@ -4769,17 +4852,18 @@ final class WindowQuickActionsTests: XCTestCase {
 
         let workspaceId = fixture.workspace("1")
         XCTAssertTrue(fixture.manager.setActiveWorkspace(workspaceId, on: monitor.id))
-        fixture.add([3, 4], to: workspaceId)
+        fixture.add([2, 3, 4], to: workspaceId)
         fixture.stack(4, onto: 3, in: workspaceId)
         fixture.manager.withEngineMutationScope(in: workspaceId) {
-            guard let col = fixture.engine.columns(in: workspaceId).first else {
-                return XCTFail("Expected 1 column")
+            let cols = fixture.engine.columns(in: workspaceId)
+            guard cols.count == 2 else {
+                return XCTFail("Expected 2 columns")
             }
-            col.displayMode = .tabbed
-            col.setActiveTileIdx(1)
-            fixture.engine.updateTabbedColumnVisibility(column: col)
+            cols[1].displayMode = .tabbed
+            cols[1].setActiveTileIdx(1)
+            fixture.engine.updateTabbedColumnVisibility(column: cols[1])
         }
-        XCTAssertEqual(fixture.layout(workspaceId), [[3, 4]])
+        XCTAssertEqual(fixture.layout(workspaceId), [[2], [3, 4]])
         XCTAssertEqual(fixture.node(3, in: workspaceId)?.isHiddenInTabbedMode, true)
         XCTAssertEqual(fixture.node(4, in: workspaceId)?.isHiddenInTabbedMode, false)
 
