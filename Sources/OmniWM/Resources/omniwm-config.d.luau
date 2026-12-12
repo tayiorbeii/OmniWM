@@ -129,6 +129,7 @@ export type OmniWMSettings = {
     commandPalette: {
         disabledModes: { "windows" | "menu" | "clipboard" | "commands" | "applications" | "files" | "groups" | "recipes" }?,
         openExpanded: boolean?,
+        rememberLastMode: boolean?,
         searchedModes: { "windows" | "menu" | "clipboard" | "commands" | "applications" | "files" }?,
         unifiedSearch: boolean?,
     }?,

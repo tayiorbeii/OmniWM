@@ -74,6 +74,14 @@ final class CommandPaletteUnifiedSearchTests: XCTestCase {
         fixture.palette.dismiss(reason: .cancel)
         _ = try fixture.show()
         XCTAssertFalse(fixture.palette.isUnifiedSearch)
+        XCTAssertEqual(fixture.palette.selectedMode, .windows)
+
+        fixture.controller.settings.commandPalette.rememberLastMode = true
+        fixture.palette.dismiss(reason: .cancel)
+        _ = try fixture.show(mode: .clipboard)
+        fixture.palette.dismiss(reason: .cancel)
+        _ = try fixture.show()
+        XCTAssertFalse(fixture.palette.isUnifiedSearch)
         XCTAssertEqual(fixture.palette.selectedMode, .clipboard)
     }
 

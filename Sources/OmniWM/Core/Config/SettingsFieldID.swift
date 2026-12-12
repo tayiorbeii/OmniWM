@@ -44,6 +44,7 @@ enum SettingsFieldID: String, CaseIterable {
     case clipboardMaxTotalBytes = "clipboard.maxTotalBytes"
     case commandPaletteDisabledModes = "commandPalette.disabledModes"
     case commandPaletteOpenExpanded = "commandPalette.openExpanded"
+    case commandPaletteRememberLastMode = "commandPalette.rememberLastMode"
     case commandPaletteSearchedModes = "commandPalette.searchedModes"
     case commandPaletteUnifiedSearch = "commandPalette.unifiedSearch"
     case dwindleDefaultSplitRatio = "dwindle.defaultSplitRatio"

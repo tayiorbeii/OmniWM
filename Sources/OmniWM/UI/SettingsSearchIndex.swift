@@ -29,6 +29,7 @@ extension SettingsSearchIndex {
         setting("Shell", section: .launcher, anchor: "launcher-execution"),
         setting("Terminal", section: .launcher, anchor: "launcher-execution"),
         setting("Show Results on Open", section: .commandPalette),
+        setting("Remember Last Mode", section: .commandPalette),
         setting("Enable Unified Search", section: .commandPalette),
         setting("Searched Modes", section: .commandPalette),
         setting("Clear Pick History", section: .commandPalette),

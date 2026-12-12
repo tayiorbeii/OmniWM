@@ -12,6 +12,7 @@ extension SettingsExport {
         var unifiedSearch = false
         var searchedModes = CommandPalette.defaultSearchedModes
         var openExpanded = false
+        var rememberLastMode = false
     }
 }
 
@@ -27,6 +28,7 @@ extension SettingsExport.CommandPalette {
         searchedModes = try modes(.searchedModes, default: Self.defaultSearchedModes)
             .filter(CommandPaletteMode.unifiedSearchModes.contains)
         openExpanded = try container.decodeIfPresent(Bool.self, forKey: .openExpanded) ?? false
+        rememberLastMode = try container.decodeIfPresent(Bool.self, forKey: .rememberLastMode) ?? false
     }
 
     static func firstOccurrenceOfEachMode(_ modes: [CommandPaletteMode]) -> [CommandPaletteMode] {
@@ -78,12 +80,17 @@ final class CommandPaletteSettings {
         didSet { onChange?() }
     }
 
+    var rememberLastMode = CommandPaletteSettings.defaults.rememberLastMode {
+        didSet { onChange?() }
+    }
+
     func export() -> SettingsExport.CommandPalette {
         SettingsExport.CommandPalette(
             disabledModes: disabledModes,
             unifiedSearch: unifiedSearch,
             searchedModes: searchedModes,
-            openExpanded: openExpanded
+            openExpanded: openExpanded,
+            rememberLastMode: rememberLastMode
         )
     }
 
@@ -92,6 +99,7 @@ final class CommandPaletteSettings {
         unifiedSearch = values.unifiedSearch
         searchedModes = SettingsExport.CommandPalette.firstOccurrenceOfEachMode(values.searchedModes)
         openExpanded = values.openExpanded
+        rememberLastMode = values.rememberLastMode
     }
 
     func setMode(_ mode: CommandPaletteMode, searched: Bool) {

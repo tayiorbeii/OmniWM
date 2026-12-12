@@ -117,8 +117,7 @@ final class CommandPaletteFocusTests: XCTestCase {
         fixture.controller.settings.commandPalette.openExpanded = true
 
         for mode in [CommandPaletteMode.windows, .commands, .clipboard] {
-            fixture.controller.settings.commandPaletteLastMode = mode
-            _ = try fixture.show()
+            _ = try fixture.show(mode: mode)
             XCTAssertEqual(fixture.palette.selectedMode, mode)
             XCTAssertTrue(fixture.palette.isExpanded, "\(mode) opened collapsed")
             fixture.palette.toggle(wmController: fixture.controller)
@@ -150,8 +149,7 @@ final class CommandPaletteFocusTests: XCTestCase {
         XCTAssertFalse(fixture.controller.settings.commandPalette.openExpanded)
 
         for mode in CommandPaletteMode.allCases where mode != .menu {
-            fixture.controller.settings.commandPaletteLastMode = mode
-            _ = try fixture.show()
+            _ = try fixture.show(mode: mode)
             XCTAssertEqual(fixture.palette.selectedMode, mode)
             XCTAssertEqual(fixture.palette.isExpanded, mode == .applications || mode == .files, "\(mode)")
             fixture.palette.toggle(wmController: fixture.controller)
@@ -160,6 +158,63 @@ final class CommandPaletteFocusTests: XCTestCase {
         fixture.controller.settings.commandPalette.unifiedSearch = true
         _ = try fixture.show()
         XCTAssertFalse(fixture.palette.isExpanded, "unified search opened expanded")
+    }
+
+    func testPlainOpenAlwaysStartsOnWindowSearchByDefault() throws {
+        let fixture = CommandPaletteFocusFixture()
+        defer { fixture.cleanup() }
+        XCTAssertFalse(fixture.controller.settings.commandPalette.rememberLastMode)
+
+        _ = try fixture.show()
+        XCTAssertEqual(fixture.palette.selectedMode, .windows)
+
+        let nextTab = try CommandPaletteTestShortcuts.event(.nextGroup, characters: "\t")
+        XCTAssertTrue(fixture.palette.handleKeyDown(nextTab))
+        XCTAssertEqual(fixture.palette.selectedMode, .clipboard)
+
+        let prevTab = try CommandPaletteTestShortcuts.event(.previousGroup, characters: "\t")
+        XCTAssertTrue(fixture.palette.handleKeyDown(prevTab))
+        XCTAssertEqual(fixture.palette.selectedMode, .windows)
+
+        fixture.palette.selectedMode = .commands
+        fixture.palette.toggle(wmController: fixture.controller)
+        XCTAssertFalse(fixture.palette.isVisible)
+
+        fixture.palette.toggle(wmController: fixture.controller)
+        XCTAssertTrue(fixture.palette.isVisible)
+        XCTAssertEqual(fixture.palette.selectedMode, .windows)
+
+        fixture.palette.dismiss(reason: .cancel)
+        _ = try fixture.show(mode: .clipboard)
+        XCTAssertEqual(fixture.palette.selectedMode, .clipboard)
+        fixture.palette.dismiss(reason: .cancel)
+
+        _ = try fixture.show()
+        XCTAssertEqual(fixture.palette.selectedMode, .windows)
+    }
+
+    func testPlainOpenFallsBackFromWindowSearchWhenWindowsModeIsDisabled() throws {
+        let fixture = CommandPaletteFocusFixture()
+        defer { fixture.cleanup() }
+        fixture.controller.settings.commandPalette.disabledModes = [.windows]
+
+        _ = try fixture.show()
+        XCTAssertEqual(fixture.palette.selectedMode, .clipboard)
+    }
+
+    func testRememberLastModeRestoresPreviouslySelectedModeWhenEnabled() throws {
+        let fixture = CommandPaletteFocusFixture()
+        defer { fixture.cleanup() }
+        fixture.controller.settings.commandPalette.rememberLastMode = true
+
+        _ = try fixture.show()
+        XCTAssertEqual(fixture.palette.selectedMode, .windows)
+
+        fixture.palette.selectedMode = .commands
+        fixture.palette.dismiss(reason: .cancel)
+
+        _ = try fixture.show()
+        XCTAssertEqual(fixture.palette.selectedMode, .commands)
     }
 
     func testTypingExpandsCompactPaletteAndKeepsSearchEditable() async throws {
@@ -1596,6 +1651,9 @@ final class CommandPaletteFocusFixture {
             autosaveEnabled: false
         )
         settings.commandPaletteLastMode = initialMode
+        if initialMode != CommandPaletteMode.defaultOpeningMode {
+            settings.commandPalette.rememberLastMode = true
+        }
         controller = WMController(
             settings: settings,
             clipboardHistoryDirectory: root.appendingPathComponent("clipboard"),
