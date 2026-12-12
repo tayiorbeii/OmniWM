@@ -4,6 +4,11 @@
 import AppKit
 import Foundation
 
+struct SummonJoinOptions: Sendable {
+    var focusOrigin: ManagedFocusOrigin = .keyboardOrProgrammatic
+    var commitsFocus: Bool = true
+}
+
 extension WindowActionHandler {
     private struct SummonJoinTarget {
         let liveHandle: WindowHandle
@@ -12,14 +17,33 @@ extension WindowActionHandler {
         let adjacentColumn: NiriContainer?
     }
 
+    private struct SummonJoinExecutionRequest {
+        let controller: WMController
+        let side: WindowSummonSide
+        let anchorToken: WindowToken
+        let anchorWorkspaceId: WorkspaceDescriptor.ID
+        let options: SummonJoinOptions
+    }
+
+    private struct SummonJoinSnapshot {
+        let sourceWorkspaceId: WorkspaceDescriptor.ID
+        let previousViewport: ViewportState
+        let previousRememberedFocus: WindowToken?
+
+        func fallbackFocusToken(request: SummonJoinExecutionRequest) -> WindowToken? {
+            previousRememberedFocus
+                ?? (sourceWorkspaceId != request.anchorWorkspaceId ? request.anchorToken : nil)
+        }
+    }
+
     private struct SummonJoinColumnRequest {
         let controller: WMController
         let engine: NiriLayoutEngine
         let handle: WindowHandle
         let adjacentColumn: NiriContainer
-        let side: WindowSummonSide
         let workspaceId: WorkspaceDescriptor.ID
         let commitsFocus: Bool
+        let previousViewport: ViewportState
     }
 
     @discardableResult
@@ -48,8 +72,7 @@ extension WindowActionHandler {
         side: WindowSummonSide,
         anchorToken: WindowToken,
         anchorWorkspaceId: WorkspaceDescriptor.ID,
-        focusOrigin: ManagedFocusOrigin = .keyboardOrProgrammatic,
-        commitsFocus: Bool = true
+        options: SummonJoinOptions = .init()
     ) -> WindowSummonRightOutcome {
         guard let controller else { return .noAnchor }
         guard let target = validateSummonJoinTarget(
@@ -67,64 +90,111 @@ extension WindowActionHandler {
             )
         }
 
-        return applySummonJoinTarget(
-            target,
+        let request = SummonJoinExecutionRequest(
             controller: controller,
             side: side,
             anchorToken: anchorToken,
             anchorWorkspaceId: anchorWorkspaceId,
-            focusOrigin: focusOrigin,
-            commitsFocus: commitsFocus
+            options: options
         )
+        return applySummonJoinTarget(target, request: request)
     }
 
     private func applySummonJoinTarget(
         _ target: SummonJoinTarget,
-        controller: WMController,
-        side: WindowSummonSide,
-        anchorToken: WindowToken,
-        anchorWorkspaceId: WorkspaceDescriptor.ID,
-        focusOrigin: ManagedFocusOrigin,
-        commitsFocus: Bool
+        request: SummonJoinExecutionRequest
     ) -> WindowSummonRightOutcome {
-        if target.targetEntry.workspaceId == anchorWorkspaceId, let adjacentColumn = target.adjacentColumn {
-            let request = SummonJoinColumnRequest(
+        let controller = request.controller
+        let anchorWorkspaceId = request.anchorWorkspaceId
+        let commitsFocus = request.options.commitsFocus
+        let snapshot = SummonJoinSnapshot(
+            sourceWorkspaceId: target.targetEntry.workspaceId,
+            previousViewport: controller.workspaceManager.niriViewportState(for: anchorWorkspaceId),
+            previousRememberedFocus: controller.workspaceManager.lastFocusedToken(in: anchorWorkspaceId)
+        )
+
+        if snapshot.sourceWorkspaceId == anchorWorkspaceId, let adjacentColumn = target.adjacentColumn {
+            let joinRequest = SummonJoinColumnRequest(
                 controller: controller, engine: target.engine, handle: target.liveHandle,
-                adjacentColumn: adjacentColumn, side: side, workspaceId: anchorWorkspaceId,
-                commitsFocus: commitsFocus
+                adjacentColumn: adjacentColumn, workspaceId: anchorWorkspaceId,
+                commitsFocus: commitsFocus, previousViewport: snapshot.previousViewport
             )
-            guard joinTargetIntoSideColumn(request) else { return .actionFailed }
+            guard joinTargetIntoSideColumn(joinRequest) else { return .actionFailed }
+            if !commitsFocus {
+                restorePreservedRememberedFocus(snapshot.fallbackFocusToken(request: request), request: request)
+            }
             finishSummonJoinPresentation(
-                controller: controller, token: target.liveHandle.id, workspaceId: anchorWorkspaceId,
-                focusOrigin: focusOrigin, commitsFocus: commitsFocus
+                controller: controller, token: target.liveHandle.id,
+                workspaceId: anchorWorkspaceId, options: request.options
             )
             return .summoned
         }
 
         guard summonWindow(
-            handle: target.liveHandle, side: side, anchorToken: anchorToken,
-            anchorWorkspaceId: anchorWorkspaceId, focusOrigin: focusOrigin, commitsFocus: false
+            handle: target.liveHandle, side: request.side, anchorToken: request.anchorToken,
+            anchorWorkspaceId: anchorWorkspaceId, focusOrigin: request.options.focusOrigin, commitsFocus: false
         ) else {
             return .actionFailed
         }
+        return completeCrossWorkspaceSummonJoin(target: target, request: request, snapshot: snapshot)
+    }
 
-        if let adjacentColumn = target.adjacentColumn,
-           target.engine.columnIndex(of: adjacentColumn, in: anchorWorkspaceId) != nil
-        {
-            _ = joinTargetIntoSideColumn(SummonJoinColumnRequest(
-                controller: controller, engine: target.engine, handle: target.liveHandle,
-                adjacentColumn: adjacentColumn, side: side, workspaceId: anchorWorkspaceId,
-                commitsFocus: commitsFocus
-            ))
+    private func completeCrossWorkspaceSummonJoin(
+        target: SummonJoinTarget,
+        request: SummonJoinExecutionRequest,
+        snapshot: SummonJoinSnapshot
+    ) -> WindowSummonRightOutcome {
+        let controller = request.controller
+        let anchorWorkspaceId = request.anchorWorkspaceId
+        let commitsFocus = request.options.commitsFocus
+
+        if let adjacentColumn = target.adjacentColumn {
+            let canJoin = target.engine.columnIndex(of: adjacentColumn, in: anchorWorkspaceId) != nil
+                && joinTargetIntoSideColumn(SummonJoinColumnRequest(
+                    controller: controller, engine: target.engine, handle: target.liveHandle,
+                    adjacentColumn: adjacentColumn, workspaceId: anchorWorkspaceId,
+                    commitsFocus: commitsFocus, previousViewport: snapshot.previousViewport
+                ))
+            guard canJoin else {
+                rollbackFailedCrossWorkspaceJoin(target: target, request: request, snapshot: snapshot)
+                return .actionFailed
+            }
+            if !commitsFocus {
+                restorePreservedRememberedFocus(snapshot.fallbackFocusToken(request: request), request: request)
+            }
         } else {
             controller.niriLayoutHandler.resetWindowSecondarySpan(target: .window(target.liveHandle))
+            if !commitsFocus {
+                restorePreservedViewportState(snapshot: snapshot, request: request, engine: target.engine)
+            }
         }
 
         finishSummonJoinPresentation(
-            controller: controller, token: target.liveHandle.id, workspaceId: anchorWorkspaceId,
-            focusOrigin: focusOrigin, commitsFocus: commitsFocus
+            controller: controller, token: target.liveHandle.id,
+            workspaceId: anchorWorkspaceId, options: request.options
         )
         return .summoned
+    }
+
+    private func rollbackFailedCrossWorkspaceJoin(
+        target: SummonJoinTarget,
+        request: SummonJoinExecutionRequest,
+        snapshot: SummonJoinSnapshot
+    ) {
+        let controller = request.controller
+        let anchorWorkspaceId = request.anchorWorkspaceId
+        let sourceWorkspaceId = snapshot.sourceWorkspaceId
+        if sourceWorkspaceId != anchorWorkspaceId {
+            _ = controller.workspaceNavigationHandler.moveWindow(
+                handle: target.liveHandle,
+                toWorkspaceId: sourceWorkspaceId
+            )
+        }
+        restorePreservedViewportState(snapshot: snapshot, request: request, engine: target.engine)
+        let affectedWorkspaces: Set<WorkspaceDescriptor.ID> = sourceWorkspaceId == anchorWorkspaceId
+            ? [anchorWorkspaceId]
+            : [anchorWorkspaceId, sourceWorkspaceId]
+        controller.layoutRefreshController.requestLayoutCommandRelayout(affectedWorkspaceIds: affectedWorkspaces)
     }
 
     private func validateSummonJoinTarget(
@@ -136,6 +206,7 @@ extension WindowActionHandler {
     ) -> SummonJoinTarget? {
         guard let anchorEntry = controller.workspaceManager.entry(for: anchorToken),
               anchorEntry.workspaceId == anchorWorkspaceId,
+              controller.workspaceManager.monitor(for: anchorWorkspaceId) != nil,
               controller.workspaceManager.handle(for: anchorToken) != nil,
               !controller.workspaceManager.isAppHidden(pid: anchorEntry.pid),
               let targetEntry = controller.workspaceManager.entry(for: handle.id),
@@ -202,22 +273,35 @@ extension WindowActionHandler {
         return .actionFailed
     }
 
-    private func joinTargetIntoSideColumn(_ request: SummonJoinColumnRequest) -> Bool {
-        let workspaceId = request.workspaceId
-        guard let monitor = request.controller.workspaceManager.monitor(for: workspaceId) else { return false }
-        let geometry = request.controller.niriInteractionGeometry(for: monitor)
-        let orientation = request.controller.niriLayoutHandler.resolvedOrientation(
-            for: workspaceId,
-            monitor: monitor,
-            engine: request.engine
+    private func niriInteractionContext(
+        controller: WMController,
+        engine: NiriLayoutEngine,
+        workspaceId: WorkspaceDescriptor.ID
+    ) -> NiriInteractionContext? {
+        guard let monitor = controller.workspaceManager.monitor(for: workspaceId) else { return nil }
+        let geometry = controller.niriInteractionGeometry(for: monitor)
+        let orientation = controller.niriLayoutHandler.resolvedOrientation(
+            for: workspaceId, monitor: monitor, engine: engine
         )
-        let context = NiriInteractionContext(
+        return NiriInteractionContext(
             workspaceId: workspaceId,
-            motion: request.controller.motionPolicy.snapshot(),
+            motion: controller.motionPolicy.snapshot(),
             workingFrame: geometry.workingFrame,
             gaps: geometry.innerGap,
             orientation: orientation
         )
+    }
+
+    private func joinTargetIntoSideColumn(_ request: SummonJoinColumnRequest) -> Bool {
+        if let override = joinTargetIntoSideColumnOverride {
+            return override(request.handle, request.workspaceId)
+        }
+        let workspaceId = request.workspaceId
+        guard let context = niriInteractionContext(
+            controller: request.controller, engine: request.engine, workspaceId: workspaceId
+        ) else {
+            return false
+        }
         let joined = request.controller.workspaceManager.withNiriViewportState(
             for: workspaceId,
             committingIf: { $0 },
@@ -241,80 +325,78 @@ extension WindowActionHandler {
     ) -> Bool {
         let workspaceId = request.workspaceId
         let engine = request.engine
-        let adjacentColumn = request.adjacentColumn
         guard let targetNode = engine.findNode(for: request.handle, in: workspaceId),
               let currentColumn = engine.findColumn(containing: targetNode, in: workspaceId)
         else {
             return false
         }
-        let savedSelectedNodeId = state.selectedNodeId
-        if currentColumn.id == adjacentColumn.id {
+        if currentColumn.id == request.adjacentColumn.id {
             activateTargetInsideAdjacentColumn(
-                targetNode: targetNode, adjacentColumn: adjacentColumn,
-                engine: engine, context: context, state: &state
+                targetNode: targetNode,
+                request: request,
+                context: context,
+                state: &state
             )
         } else {
             guard consumeTargetIntoAdjacentColumn(
-                targetNode: targetNode, adjacentColumn: adjacentColumn,
-                enteringFrom: .down, engine: engine, context: context, state: &state
+                targetNode: targetNode, request: request, context: context, state: &state
             ) else {
                 return false
             }
         }
         if !request.commitsFocus {
-            state.selectedNodeId = savedSelectedNodeId
+            restorePreservedViewport(
+                request.previousViewport, in: workspaceId, engine: engine, context: context, state: &state
+            )
         }
         return true
     }
 
+    private func toggleTabbedWithoutAnimation(
+        _ column: NiriContainer, engine: NiriLayoutEngine, context: NiriInteractionContext
+    ) {
+        _ = engine.toggleColumnTabbed(
+            column, in: context.workspaceId, motion: context.motion,
+            orientation: context.orientation, animateWindowMovement: false
+        )
+    }
+
     private func activateTargetInsideAdjacentColumn(
         targetNode: NiriWindow,
-        adjacentColumn: NiriContainer,
-        engine: NiriLayoutEngine,
+        request: SummonJoinColumnRequest,
         context: NiriInteractionContext,
         state: inout ViewportState
     ) {
+        let engine = request.engine
+        let adjacentColumn = request.adjacentColumn
         if adjacentColumn.windowNodes.count > 1, !adjacentColumn.isTabbed {
-            _ = engine.toggleColumnTabbed(
-                adjacentColumn, in: context.workspaceId,
-                motion: context.motion, orientation: context.orientation,
-                animateWindowMovement: false
-            )
+            toggleTabbedWithoutAnimation(adjacentColumn, engine: engine, context: context)
         }
-        if let idx = adjacentColumn.windowNodes.firstIndex(where: { $0.id == targetNode.id }) {
-            adjacentColumn.setActiveTileIdx(idx)
-        }
+        engine.activateWindow(targetNode.id, in: context.workspaceId)
         engine.resetWindowSecondarySpan(targetNode, in: context.workspaceId, orientation: context.orientation)
-        state.selectedNodeId = targetNode.id
-        engine.ensureSelectionVisible(node: targetNode, context: context, state: &state)
+        if request.commitsFocus {
+            state.selectedNodeId = targetNode.id
+            engine.ensureSelectionVisible(node: targetNode, context: context, state: &state)
+        }
     }
 
     private func consumeTargetIntoAdjacentColumn(
         targetNode: NiriWindow,
-        adjacentColumn: NiriContainer,
-        enteringFrom: Direction,
-        engine: NiriLayoutEngine,
+        request: SummonJoinColumnRequest,
         context: NiriInteractionContext,
         state: inout ViewportState
     ) -> Bool {
+        let engine = request.engine
+        let adjacentColumn = request.adjacentColumn
         let wasTabbed = adjacentColumn.isTabbed
         if !wasTabbed {
-            _ = engine.toggleColumnTabbed(
-                adjacentColumn, in: context.workspaceId,
-                motion: context.motion, orientation: context.orientation,
-                animateWindowMovement: false
-            )
+            toggleTabbedWithoutAnimation(adjacentColumn, engine: engine, context: context)
         }
         guard engine.consumeWindow(
-            targetNode, into: adjacentColumn, enteringFrom: enteringFrom,
-            context: context, state: &state
+            targetNode, into: adjacentColumn, enteringFrom: .down, context: context, state: &state
         ) else {
             if !wasTabbed {
-                _ = engine.toggleColumnTabbed(
-                    adjacentColumn, in: context.workspaceId,
-                    motion: context.motion, orientation: context.orientation,
-                    animateWindowMovement: false
-                )
+                toggleTabbedWithoutAnimation(adjacentColumn, engine: engine, context: context)
             }
             return false
         }
@@ -322,30 +404,80 @@ extension WindowActionHandler {
         return true
     }
 
-    private func finishSummonJoinPresentation(
-        controller: WMController,
-        token: WindowToken,
-        workspaceId: WorkspaceDescriptor.ID,
-        focusOrigin: ManagedFocusOrigin,
-        commitsFocus: Bool
+    private func restorePreservedViewportState(
+        snapshot: SummonJoinSnapshot, request: SummonJoinExecutionRequest, engine: NiriLayoutEngine
     ) {
-        if commitsFocus {
-            _ = controller.workspaceManager.applySessionPatch(
-                .init(
-                    workspaceId: workspaceId,
-                    viewportState: nil,
-                    rememberedFocusToken: token,
-                    plannedSeq: controller.workspaceManager.worldSeq
-                )
+        let anchorWorkspaceId = request.anchorWorkspaceId
+        if let context = niriInteractionContext(
+            controller: request.controller,
+            engine: engine,
+            workspaceId: anchorWorkspaceId
+        ) {
+            request.controller.workspaceManager.withNiriViewportState(
+                for: anchorWorkspaceId,
+                committingIf: { _ in true },
+                { state in
+                    restorePreservedViewport(
+                        snapshot.previousViewport, in: anchorWorkspaceId, engine: engine, context: context,
+                        state: &state
+                    )
+                }
             )
+        }
+        restorePreservedRememberedFocus(snapshot.fallbackFocusToken(request: request), request: request)
+    }
+
+    private func restorePreservedViewport(
+        _ previousViewport: ViewportState, in workspaceId: WorkspaceDescriptor.ID,
+        engine: NiriLayoutEngine, context: NiriInteractionContext, state: inout ViewportState
+    ) {
+        state = previousViewport
+        if let preservedId = previousViewport.selectedNodeId,
+           let preservedNode = engine.findNode(by: preservedId, in: workspaceId) as? NiriWindow,
+           let preservedColumn = engine.findColumn(containing: preservedNode, in: workspaceId),
+           let preservedIndex = engine.columnIndex(of: preservedColumn, in: workspaceId)
+        {
+            state.selectedNodeId = preservedNode.id
+            state.activeColumnIndex = preservedIndex
+            engine.ensureSelectionVisible(node: preservedNode, context: context, state: &state)
+            return
+        }
+        let cols = engine.columns(in: workspaceId)
+        state.activeColumnIndex = cols.isEmpty ? 0 : max(0, min(previousViewport.activeColumnIndex, cols.count - 1))
+        state.selectedNodeId = cols.isEmpty ? nil : cols[state.activeColumnIndex].activeWindow?.id
+    }
+
+    private func restorePreservedRememberedFocus(
+        _ rememberedFocusToken: WindowToken?,
+        request: SummonJoinExecutionRequest
+    ) {
+        guard let rememberedFocusToken else { return }
+        _ = request.controller.workspaceManager.applySessionPatch(.init(
+            workspaceId: request.anchorWorkspaceId, viewportState: nil,
+            rememberedFocusToken: rememberedFocusToken, plannedSeq: request.controller.workspaceManager.worldSeq
+        ))
+    }
+
+    private func finishSummonJoinPresentation(
+        controller: WMController, token: WindowToken,
+        workspaceId: WorkspaceDescriptor.ID, options: SummonJoinOptions
+    ) {
+        if options.commitsFocus {
+            _ = controller.workspaceManager.applySessionPatch(.init(
+                workspaceId: workspaceId, viewportState: nil,
+                rememberedFocusToken: token, plannedSeq: controller.workspaceManager.worldSeq
+            ))
             controller.layoutRefreshController.requestLayoutCommandRelayout(
                 affectedWorkspaceIds: [workspaceId]
             ) { [weak controller] in
-                controller?.focusWindow(token, origin: focusOrigin)
+                controller?.focusWindow(token, origin: options.focusOrigin)
             }
+            controller.layoutRefreshController.startScrollAnimation(for: workspaceId)
         } else {
             controller.layoutRefreshController.requestLayoutCommandRelayout(affectedWorkspaceIds: [workspaceId])
+            if controller.workspaceManager.niriViewportState(for: workspaceId).hasPendingOffsetAnimation {
+                controller.layoutRefreshController.startScrollAnimation(for: workspaceId)
+            }
         }
-        controller.layoutRefreshController.startScrollAnimation(for: workspaceId)
     }
 }

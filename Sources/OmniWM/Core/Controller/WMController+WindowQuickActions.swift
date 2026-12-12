@@ -7,8 +7,23 @@ import Foundation
 struct WindowQuickActionAppChoice: Equatable {
     let displayName: String
     let bundleId: String?
+    let hostedAppId: String?
     let pid: pid_t
     let windowCount: Int
+
+    init(
+        displayName: String,
+        bundleId: String?,
+        hostedAppId: String? = nil,
+        pid: pid_t,
+        windowCount: Int
+    ) {
+        self.displayName = displayName
+        self.bundleId = bundleId
+        self.hostedAppId = hostedAppId
+        self.pid = pid
+        self.windowCount = windowCount
+    }
 }
 
 struct WindowQuickActionWindowChoice: Equatable {
@@ -16,6 +31,22 @@ struct WindowQuickActionWindowChoice: Equatable {
     let title: String
     let appName: String
     let workspaceName: String
+}
+
+private struct FocusedAppIdentity {
+    let bundleId: String?
+    let hostedAppId: String?
+    let pid: pid_t
+
+    var groupKey: String {
+        if let hostedAppId {
+            return "hosted:\(hostedAppId)"
+        }
+        if let bundleId {
+            return "bundle:\(bundleId)"
+        }
+        return "pid:\(pid)"
+    }
 }
 
 extension WMController {
@@ -27,17 +58,26 @@ extension WMController {
 
     func gatherFocusedAppWindows() -> ExternalCommandResult {
         guard let target = resolvedFocusedAppIdentity() else { return .notFound }
-        return gatherAppWindows(bundleId: target.bundleId, pid: target.pid)
+        return gatherAppWindows(
+            bundleId: target.bundleId,
+            hostedAppId: target.hostedAppId,
+            pid: target.pid
+        )
     }
 
-    func gatherAppWindows(bundleId: String? = nil, pid: pid_t? = nil) -> ExternalCommandResult {
-        guard bundleId != nil || pid != nil else { return .notFound }
+    func gatherAppWindows(
+        bundleId: String? = nil,
+        hostedAppId: String? = nil,
+        pid: pid_t? = nil
+    ) -> ExternalCommandResult {
+        guard bundleId != nil || hostedAppId != nil || pid != nil else { return .notFound }
         guard let destination = niriLayoutHandler.gatherDestination() else { return .notFound }
         guard workspaceManager.activeLayoutKind(for: destination.workspaceId) == .niri else {
             return .ignoredLayoutMismatch
         }
         let tokens = gatherEligibleTokens(
             matchingBundleId: bundleId,
+            hostedAppId: hostedAppId,
             pid: pid,
             destinationWorkspaceId: destination.workspaceId
         )
@@ -56,7 +96,7 @@ extension WMController {
     }
 
     func gatherableAppChoices() -> [WindowQuickActionAppChoice] {
-        let entries = workspaceManager.allEntries().filter { entry in
+        let entries = orderedAllEntries().filter { entry in
             workspaceManager.handle(for: entry.token) != nil
                 && niriLayoutHandler.gatherStateIssue(for: entry, manager: workspaceManager) == nil
         }
@@ -64,7 +104,11 @@ extension WMController {
     }
 
     func closeAllFocusedAppWindows(closeHandle: ((WindowHandle) -> Bool)? = nil) -> ExternalCommandResult {
-        guard let target = resolvedFocusedAppIdentity() else { return .notFound }
+        guard let target = resolvedFocusedAppIdentity(),
+              target.hostedAppId == nil
+        else {
+            return .notFound
+        }
         return closeAllAppWindows(bundleId: target.bundleId, pid: target.pid, closeHandle: closeHandle)
     }
 
@@ -88,14 +132,15 @@ extension WMController {
     }
 
     func closableAppChoices() -> [WindowQuickActionAppChoice] {
-        let entries = workspaceManager.allEntries().filter { entry in
+        let entries = orderedAllEntries().filter { entry in
             !isOwnProcessWindow(entry) && workspaceManager.handle(for: entry.token) != nil
         }
         return groupedAppChoices(from: entries)
     }
 
     func summonJoinWindowChoices(anchorToken: WindowToken) -> [WindowQuickActionWindowChoice] {
-        workspaceManager.allEntries().compactMap { entry in
+        let anchorWorkspaceId = workspaceManager.entry(for: anchorToken)?.workspaceId
+        return orderedAllEntries(prioritizing: anchorWorkspaceId).compactMap { entry in
             guard entry.token != anchorToken,
                   entry.layoutReason == .standard,
                   entry.mode == .tiling,
@@ -124,7 +169,7 @@ extension WMController {
         }
     }
 
-    private func resolvedFocusedAppIdentity() -> (bundleId: String?, pid: pid_t)? {
+    private func resolvedFocusedAppIdentity() -> FocusedAppIdentity? {
         if case let .external(identity) = workspaceManager.nativeFocusOwner {
             guard let resolvedPid = commandHandler.frontmostAppPidProvider?()
                 ?? identity.pid
@@ -135,35 +180,51 @@ extension WMController {
             }
             let bundleId = appInfoCache.bundleId(for: resolvedPid)
                 ?? NSRunningApplication(processIdentifier: resolvedPid)?.bundleIdentifier
-            return (bundleId, resolvedPid)
+            return FocusedAppIdentity(bundleId: bundleId, hostedAppId: nil, pid: resolvedPid)
         }
         if let token = focusedManagedTokenForCommand(),
            let entry = workspaceManager.entry(for: token),
            workspaceManager.monitors.isEmpty || workspaceManager.visibleWorkspaceIds().contains(entry.workspaceId)
         {
-            let bundleId = entry.target.hostedMetadata == nil
-                ? appInfoCache.bundleId(for: token.pid)
-                : nil
-            return (bundleId, token.pid)
+            if let hosted = entry.target.hostedMetadata {
+                return FocusedAppIdentity(bundleId: nil, hostedAppId: hosted.appId, pid: token.pid)
+            }
+            return FocusedAppIdentity(
+                bundleId: appInfoCache.bundleId(for: token.pid),
+                hostedAppId: nil,
+                pid: token.pid
+            )
         }
         if let pid = commandHandler.frontmostAppPidProvider?() {
             guard pid != ProcessInfo.processInfo.processIdentifier else { return nil }
             let bundleId = appInfoCache.bundleId(for: pid)
                 ?? NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
-            return (bundleId, pid)
+            return FocusedAppIdentity(bundleId: bundleId, hostedAppId: nil, pid: pid)
         }
         if let frontmost = NSWorkspace.shared.frontmostApplication,
            frontmost.processIdentifier != ProcessInfo.processInfo.processIdentifier
         {
             let pid = frontmost.processIdentifier
-            return (appInfoCache.bundleId(for: pid) ?? frontmost.bundleIdentifier, pid)
+            return FocusedAppIdentity(
+                bundleId: appInfoCache.bundleId(for: pid) ?? frontmost.bundleIdentifier,
+                hostedAppId: nil,
+                pid: pid
+            )
         }
         return nil
     }
 
-    private func entryMatchesApp(_ entry: WindowState, bundleId: String?, pid: pid_t?) -> Bool {
+    private func entryMatchesApp(
+        _ entry: WindowState,
+        bundleId: String?,
+        hostedAppId: String?,
+        pid: pid_t?
+    ) -> Bool {
+        if let hostedAppId {
+            return entry.target.hostedMetadata?.appId == hostedAppId
+        }
+        guard entry.target.hostedMetadata == nil else { return false }
         if let bundleId {
-            guard entry.target.hostedMetadata == nil else { return false }
             return appInfoCache.bundleId(for: entry.pid) == bundleId
         }
         return pid != nil && entry.pid == pid
@@ -182,28 +243,70 @@ extension WMController {
         return false
     }
 
+    private func orderedAllEntries(prioritizing firstWorkspaceId: WorkspaceDescriptor.ID? = nil) -> [WindowState] {
+        let grouped = Dictionary(grouping: workspaceManager.allEntries(), by: \.workspaceId)
+        return orderedWorkspaceIds(prioritizing: firstWorkspaceId, entriesByWorkspace: grouped).flatMap { workspaceId in
+            orderedEntries(in: workspaceId, entries: grouped[workspaceId] ?? [])
+        }
+    }
+
+    private func orderedWorkspaceIds(
+        prioritizing firstWorkspaceId: WorkspaceDescriptor.ID? = nil,
+        entriesByWorkspace: [WorkspaceDescriptor.ID: [WindowState]]
+    ) -> [WorkspaceDescriptor.ID] {
+        var orderedIds: [WorkspaceDescriptor.ID] = []
+        var seen: Set<WorkspaceDescriptor.ID> = []
+        if let firstWorkspaceId, entriesByWorkspace[firstWorkspaceId] != nil, seen.insert(firstWorkspaceId).inserted {
+            orderedIds.append(firstWorkspaceId)
+        }
+        for workspace in workspaceManager.workspaces where seen.insert(workspace.id).inserted {
+            orderedIds.append(workspace.id)
+        }
+        let remaining = entriesByWorkspace.keys
+            .filter { !seen.contains($0) }
+            .sorted { $0.uuidString < $1.uuidString }
+        orderedIds.append(contentsOf: remaining)
+        return orderedIds
+    }
+
+    private func orderedEntries(
+        in workspaceId: WorkspaceDescriptor.ID,
+        entries: [WindowState]
+    ) -> [WindowState] {
+        var rankByToken: [WindowToken: Int] = [:]
+        if workspaceManager.activeLayoutKind(for: workspaceId) == .niri,
+           let engine = niriEngine
+        {
+            for (index, node) in engine.columns(in: workspaceId).flatMap(\.windowNodes).enumerated() {
+                rankByToken[node.token] = index
+            }
+        }
+        return entries.sorted { lhs, rhs in
+            let lhsRank = rankByToken[lhs.token] ?? Int.max
+            let rhsRank = rankByToken[rhs.token] ?? Int.max
+            if lhsRank != rhsRank { return lhsRank < rhsRank }
+            if lhs.pid != rhs.pid { return lhs.pid < rhs.pid }
+            return lhs.windowId < rhs.windowId
+        }
+    }
+
     private func gatherEligibleTokens(
         matchingBundleId bundleId: String?,
+        hostedAppId: String?,
         pid: pid_t?,
         destinationWorkspaceId: WorkspaceDescriptor.ID
     ) -> [WindowToken] {
-        var workspaceOrder = [destinationWorkspaceId]
-        for workspace in workspaceManager.workspaces where workspace.id != destinationWorkspaceId {
-            workspaceOrder.append(workspace.id)
-        }
-        var groupedByWorkspace: [WorkspaceDescriptor.ID: [WindowToken]] = [:]
         var seen: Set<WindowToken> = []
-        for entry in workspaceManager.allEntries() {
-            guard entryMatchesApp(entry, bundleId: bundleId, pid: pid),
+        return orderedAllEntries(prioritizing: destinationWorkspaceId).compactMap { entry in
+            guard entryMatchesApp(entry, bundleId: bundleId, hostedAppId: hostedAppId, pid: pid),
                   workspaceManager.handle(for: entry.token) != nil,
                   niriLayoutHandler.gatherStateIssue(for: entry, manager: workspaceManager) == nil,
                   seen.insert(entry.token).inserted
             else {
-                continue
+                return nil
             }
-            groupedByWorkspace[entry.workspaceId, default: []].append(entry.token)
+            return entry.token
         }
-        return workspaceOrder.flatMap { groupedByWorkspace[$0] ?? [] }
     }
 
     private func closableHandles(matchingBundleId bundleId: String?, pid: pid_t?) -> [WindowHandle] {
@@ -214,9 +317,9 @@ extension WMController {
             return []
         }
         var seen: Set<WindowToken> = []
-        return workspaceManager.allEntries().compactMap { entry in
+        return orderedAllEntries().compactMap { entry in
             guard !isOwnProcessWindow(entry),
-                  entryMatchesApp(entry, bundleId: bundleId, pid: pid),
+                  entryMatchesApp(entry, bundleId: bundleId, hostedAppId: nil, pid: pid),
                   seen.insert(entry.token).inserted
             else {
                 return nil
@@ -226,43 +329,44 @@ extension WMController {
     }
 
     private func groupedAppChoices(from entries: [WindowState]) -> [WindowQuickActionAppChoice] {
-        let focused = resolvedFocusedAppIdentity()
-        struct Bucket {
-            let displayName: String
-            let bundleId: String?
-            let pid: pid_t
-            var count: Int
-        }
+        let focusedKey = resolvedFocusedAppIdentity()?.groupKey
         var order: [String] = []
-        var buckets: [String: Bucket] = [:]
+        var choicesByKey: [String: WindowQuickActionAppChoice] = [:]
         for entry in entries {
-            let bundleId = entry.target.hostedMetadata == nil ? appInfoCache.bundleId(for: entry.pid) : nil
-            let key = bundleId.map { "bundle:\($0)" } ?? "pid:\(entry.pid)"
-            if var existing = buckets[key] {
-                existing.count += 1
-                buckets[key] = existing
+            let hosted = entry.target.hostedMetadata
+            let bundleId = hosted == nil ? appInfoCache.bundleId(for: entry.pid) : nil
+            let identity = FocusedAppIdentity(bundleId: bundleId, hostedAppId: hosted?.appId, pid: entry.pid)
+            let key = identity.groupKey
+            if let existing = choicesByKey[key] {
+                choicesByKey[key] = WindowQuickActionAppChoice(
+                    displayName: existing.displayName, bundleId: existing.bundleId,
+                    hostedAppId: existing.hostedAppId, pid: existing.pid,
+                    windowCount: existing.windowCount + 1
+                )
                 continue
             }
-            let displayName = if let hosted = entry.target.hostedMetadata {
-                hosted.title
-            } else {
-                appInfoCache.name(for: entry.pid) ?? bundleId ?? "PID \(entry.pid)"
-            }
             order.append(key)
-            buckets[key] = Bucket(displayName: displayName, bundleId: bundleId, pid: entry.pid, count: 1)
+            choicesByKey[key] = WindowQuickActionAppChoice(
+                displayName: appDisplayName(for: entry, bundleId: bundleId),
+                bundleId: bundleId, hostedAppId: hosted?.appId, pid: entry.pid, windowCount: 1
+            )
         }
-        let focusedKey = focused.flatMap { $0.bundleId.map { "bundle:\($0)" } ?? "pid:\($0.pid)" }
-        return order.compactMap { key in
-            buckets[key].map {
-                (key: key, choice: WindowQuickActionAppChoice(
-                    displayName: $0.displayName, bundleId: $0.bundleId, pid: $0.pid, windowCount: $0.count
-                ))
-            }
-        }.sorted { lhs, rhs in
-            let lhsFocused = lhs.key == focusedKey
-            let rhsFocused = rhs.key == focusedKey
+        return order.compactMap { key in choicesByKey[key].map { (key, $0) } }.sorted { lhs, rhs in
+            let lhsFocused = lhs.0 == focusedKey
+            let rhsFocused = rhs.0 == focusedKey
             if lhsFocused != rhsFocused { return lhsFocused }
-            return lhs.choice.displayName.localizedCaseInsensitiveCompare(rhs.choice.displayName) == .orderedAscending
-        }.map(\.choice)
+            let nameOrder = lhs.1.displayName.localizedCaseInsensitiveCompare(rhs.1.displayName)
+            if nameOrder != .orderedSame { return nameOrder == .orderedAscending }
+            if lhs.0 != rhs.0 { return lhs.0 < rhs.0 }
+            return lhs.1.pid < rhs.1.pid
+        }.map(\.1)
+    }
+
+    private func appDisplayName(for entry: WindowState, bundleId: String?) -> String {
+        if let hosted = entry.target.hostedMetadata {
+            let trimmed = hosted.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? hosted.appId : trimmed
+        }
+        return appInfoCache.name(for: entry.pid) ?? bundleId ?? "PID \(entry.pid)"
     }
 }

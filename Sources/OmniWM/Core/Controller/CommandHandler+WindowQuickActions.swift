@@ -6,31 +6,55 @@ import Foundation
 
 @MainActor
 enum WindowQuickActionPrompt {
+    static func makeAppPicker(
+        title: String,
+        choices: [WindowQuickActionAppChoice]
+    ) -> NSPopUpButton {
+        makePicker(
+            frame: NSRect(x: 0, y: 0, width: 320, height: 24),
+            title: title,
+            labels: disambiguatedAppLabels(for: choices)
+        )
+    }
+
+    static func makeWindowPicker(
+        title: String,
+        choices: [WindowQuickActionWindowChoice]
+    ) -> NSPopUpButton {
+        makePicker(
+            frame: NSRect(x: 0, y: 0, width: 340, height: 24),
+            title: title,
+            labels: disambiguatedWindowLabels(for: choices)
+        )
+    }
+
+    static func selectedChoice<Choice>(
+        from picker: NSPopUpButton,
+        in choices: [Choice]
+    ) -> Choice? {
+        guard let index = (picker.selectedItem?.representedObject as? NSNumber)?.intValue,
+              choices.indices.contains(index)
+        else {
+            return nil
+        }
+        return choices[index]
+    }
+
     static func chooseApp(
         title: String,
         message: String,
         choices: [WindowQuickActionAppChoice]
     ) -> WindowQuickActionAppChoice? {
         guard !choices.isEmpty else { return nil }
-        let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
-        for choice in choices {
-            let suffix = choice.windowCount == 1 ? "1 window" : "\(choice.windowCount) windows"
-            picker.addItem(withTitle: "\(choice.displayName) (\(suffix))")
-        }
-        picker.setAccessibilityLabel(title)
-
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = message
-        alert.accessoryView = picker
-        alert.addButton(withTitle: "Choose")
-        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
-        alert.window.initialFirstResponder = picker
-
+        let picker = makeAppPicker(title: title, choices: choices)
+        let alert = makeAlert(
+            title: title,
+            message: message,
+            confirmTitle: "Choose",
+            picker: picker
+        )
         guard CommandPaletteMarkModal.run(alert) == .alertFirstButtonReturn else { return nil }
-        let index = picker.indexOfSelectedItem
-        guard choices.indices.contains(index) else { return nil }
-        return choices[index]
+        return selectedChoice(from: picker, in: choices)
     }
 
     static func chooseWindow(
@@ -40,25 +64,81 @@ enum WindowQuickActionPrompt {
         guard !choices.isEmpty else { return nil }
         let sideTitle = side == .left ? "Left" : "Right"
         let title = "Summon & Join Window to \(sideTitle) Column"
-        let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 340, height: 24))
-        for choice in choices {
-            picker.addItem(withTitle: "\(choice.appName) — \(choice.title) [\(choice.workspaceName)]")
+        let picker = makeWindowPicker(title: title, choices: choices)
+        let alert = makeAlert(
+            title: title,
+            message: "Choose a tiled window to summon and join into a full-height column on the \(sideTitle.lowercased()).",
+            confirmTitle: "Summon & Join",
+            picker: picker
+        )
+        guard CommandPaletteMarkModal.run(alert) == .alertFirstButtonReturn else { return nil }
+        return selectedChoice(from: picker, in: choices)
+    }
+
+    private static func makePicker(
+        frame: NSRect,
+        title: String,
+        labels: [String]
+    ) -> NSPopUpButton {
+        let picker = NSPopUpButton(frame: frame)
+        for (index, label) in labels.enumerated() {
+            let item = NSMenuItem(title: label, action: nil, keyEquivalent: "")
+            item.representedObject = NSNumber(value: index)
+            picker.menu?.addItem(item)
+        }
+        if picker.numberOfItems > 0 {
+            picker.selectItem(at: 0)
         }
         picker.setAccessibilityLabel(title)
+        return picker
+    }
 
+    private static func makeAlert(
+        title: String,
+        message: String,
+        confirmTitle: String,
+        picker: NSPopUpButton
+    ) -> NSAlert {
         let alert = NSAlert()
         alert.messageText = title
-        alert.informativeText =
-            "Choose a tiled window to summon and join into a full-height column on the \(sideTitle.lowercased())."
+        alert.informativeText = message
         alert.accessoryView = picker
-        alert.addButton(withTitle: "Summon & Join")
+        alert.addButton(withTitle: confirmTitle)
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
         alert.window.initialFirstResponder = picker
+        return alert
+    }
 
-        guard CommandPaletteMarkModal.run(alert) == .alertFirstButtonReturn else { return nil }
-        let index = picker.indexOfSelectedItem
-        guard choices.indices.contains(index) else { return nil }
-        return choices[index]
+    private static func disambiguatedAppLabels(for choices: [WindowQuickActionAppChoice]) -> [String] {
+        let baseLabels = choices.map { choice in
+            let suffix = choice.windowCount == 1 ? "1 window" : "\(choice.windowCount) windows"
+            return "\(choice.displayName) (\(suffix))"
+        }
+        let baseCounts = Dictionary(baseLabels.map { ($0, 1) }, uniquingKeysWith: +)
+        let pass1 = zip(choices, baseLabels).map { choice, base in
+            guard baseCounts[base, default: 0] > 1 else { return base }
+            if let hostedAppId = choice.hostedAppId {
+                return "\(base) — \(hostedAppId)"
+            }
+            if let bundleId = choice.bundleId {
+                return "\(base) — \(bundleId)"
+            }
+            return "\(base) — PID \(choice.pid)"
+        }
+        let pass1Counts = Dictionary(pass1.map { ($0, 1) }, uniquingKeysWith: +)
+        return zip(choices, pass1).map { choice, label in
+            guard pass1Counts[label, default: 0] > 1 else { return label }
+            return "\(label) (PID \(choice.pid))"
+        }
+    }
+
+    private static func disambiguatedWindowLabels(for choices: [WindowQuickActionWindowChoice]) -> [String] {
+        let baseLabels = choices.map { "\($0.appName) — \($0.title) [\($0.workspaceName)]" }
+        let baseCounts = Dictionary(baseLabels.map { ($0, 1) }, uniquingKeysWith: +)
+        return zip(choices, baseLabels).map { choice, base in
+            guard baseCounts[base, default: 0] > 1 else { return base }
+            return "\(base) (#\(choice.token.windowId))"
+        }
     }
 }
 
@@ -91,7 +171,11 @@ extension CommandHandler {
             ) else {
                 return .noChange
             }
-            return controller.gatherAppWindows(bundleId: choice.bundleId, pid: choice.pid)
+            return controller.gatherAppWindows(
+                bundleId: choice.bundleId,
+                hostedAppId: choice.hostedAppId,
+                pid: choice.pid
+            )
         case .toggleAccordionAll:
             return toggleAccordionAll()
         case .closeFocusedAppWindows:

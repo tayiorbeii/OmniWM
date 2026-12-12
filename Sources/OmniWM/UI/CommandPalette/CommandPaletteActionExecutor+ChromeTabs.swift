@@ -25,6 +25,14 @@ extension CommandPaletteActionExecutor {
                     fallbackToken: request.tab.windowToken,
                     in: controller
                 ) else {
+                    if request.trigger.joinsSideColumn {
+                        environment.presentCommandFailure(
+                            CommandPaletteController.summonJoinFeedback(
+                                for: .staleTarget,
+                                side: request.trigger.summonSide
+                            )
+                        )
+                    }
                     return
                 }
                 Self.completeChromeTabWindowPlacement(
@@ -74,6 +82,15 @@ extension CommandPaletteActionExecutor {
             environment.navigateToWindow(controller, handle)
             return
         }
+        if request.trigger.joinsSideColumn {
+            completeChromeTabSummonJoin(
+                handle: handle,
+                side: side,
+                request: request,
+                environment: environment
+            )
+            return
+        }
         if let workspaceId = request.emptyWorkspaceId {
             if !environment.moveWindowToWorkspace(controller, handle, workspaceId) {
                 environment.navigateToWindow(controller, handle)
@@ -83,11 +100,7 @@ extension CommandPaletteActionExecutor {
         if let summonAnchor = request.summonAnchor,
            controller.workspaceManager.entry(for: summonAnchor.token) != nil
         {
-            if request.trigger.joinsSideColumn {
-                _ = side == .left
-                    ? environment.summonJoinWindowLeftOutcome(controller, handle, summonAnchor)
-                    : environment.summonJoinWindowRightOutcome(controller, handle, summonAnchor)
-            } else if side == .left {
+            if side == .left {
                 environment.summonWindowLeft(controller, handle, summonAnchor.token, summonAnchor.workspaceId)
             } else {
                 environment.summonWindowRight(controller, handle, summonAnchor.token, summonAnchor.workspaceId)
@@ -95,5 +108,38 @@ extension CommandPaletteActionExecutor {
             return
         }
         environment.navigateToWindow(controller, handle)
+    }
+
+    private static func completeChromeTabSummonJoin(
+        handle: WindowHandle,
+        side: WindowSummonSide,
+        request: CommandPaletteChromeTabActionRequest,
+        environment: CommandPaletteEnvironment
+    ) {
+        let controller = request.controller
+        if let workspaceId = request.emptyWorkspaceId {
+            if !environment.moveWindowToWorkspace(controller, handle, workspaceId) {
+                environment.presentCommandFailure(
+                    CommandPaletteController.summonJoinFeedback(for: .moveFailed, side: side)
+                )
+            }
+            return
+        }
+        guard let summonAnchor = request.summonAnchor,
+              controller.workspaceManager.entry(for: summonAnchor.token) != nil
+        else {
+            environment.presentCommandFailure(
+                CommandPaletteController.summonJoinFeedback(for: .noAnchor, side: side)
+            )
+            return
+        }
+        let outcome = side == .left
+            ? environment.summonJoinWindowLeftOutcome(controller, handle, summonAnchor)
+            : environment.summonJoinWindowRightOutcome(controller, handle, summonAnchor)
+        if outcome != .summoned && outcome != .movedToWorkspace {
+            environment.presentCommandFailure(
+                CommandPaletteController.summonJoinFeedback(for: outcome, side: side)
+            )
+        }
     }
 }

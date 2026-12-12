@@ -132,11 +132,49 @@ extension CommandPaletteController {
         }
     }
 
+    static func summonJoinFeedback(
+        for outcome: WindowSummonRightOutcome,
+        side: WindowSummonSide? = nil
+    ) -> String {
+        switch outcome {
+        case .summoned:
+            side == .left ? "Window summoned and joined left." : "Window summoned and joined right."
+        case .movedToWorkspace:
+            "Window moved to the empty workspace."
+        case .moveFailed:
+            "Could not move this window into the empty workspace. Press Enter to focus it instead."
+        case .noAnchor:
+            "This workspace is not empty. Focus a managed window here before using Option-Shift-Enter."
+        case .selfSummon:
+            "A window cannot be summoned and joined beside itself. Choose a different window."
+        case .hiddenTarget:
+            "This app is hidden. Press Enter to unhide and focus it; Option-Shift-Enter cannot summon and join it."
+        case .staleTarget:
+            "This window is no longer available. Search again for a current result."
+        case .unsupportedLayout:
+            "Summon and join is only supported in Niri workspaces. Press Enter to focus this window instead."
+        case .actionFailed:
+            "Could not summon and join this window right now. Press Enter to focus it instead."
+        }
+    }
+
     func windowSelectionFeedback(
         for trigger: CommandPaletteSelectionTrigger,
         selectedItemID: CommandPaletteSelectionID?
     ) -> String {
-        guard case let .window(token)? = selectedItemID else {
+        let token: WindowToken
+        switch selectedItemID {
+        case let .window(selectedToken):
+            token = selectedToken
+        case let .browserTab(tabId):
+            guard let item = browserTabs.first(where: { $0.id == tabId }) else {
+                return "This Chrome tab is no longer available. Search again for a current result."
+            }
+            guard let linkedToken = item.windowToken else {
+                return "This Chrome tab is not linked to a managed window. Index Chrome windows or press Enter to focus it."
+            }
+            token = linkedToken
+        default:
             return "Select a current window result first."
         }
 
@@ -160,13 +198,19 @@ extension CommandPaletteController {
         }
 
         if wmController.workspaceManager.isAppHidden(pid: token.pid) {
-            return "This app is hidden. Press Enter to unhide and focus it; Shift-Enter cannot summon it."
+            return trigger.joinsSideColumn
+                ? "This app is hidden. Press Enter to unhide and focus it; Option-Shift-Enter cannot summon and join it."
+                : "This app is hidden. Press Enter to unhide and focus it; Shift-Enter cannot summon it."
         }
         guard let anchor = focusSession.summonAnchor,
               wmController.workspaceManager.entry(for: anchor.token) != nil
         else {
-            return "Summon right is unavailable. Focus a managed window in the active workspace first."
+            return trigger.joinsSideColumn
+                ? "Summon and join is unavailable. Focus a managed window in the active workspace first."
+                : "Summon right is unavailable. Focus a managed window in the active workspace first."
         }
-        return "This window cannot be summoned right now. Press Enter to focus it instead."
+        return trigger.joinsSideColumn
+            ? "This window cannot be summoned and joined right now. Press Enter to focus it instead."
+            : "This window cannot be summoned right now. Press Enter to focus it instead."
     }
 }

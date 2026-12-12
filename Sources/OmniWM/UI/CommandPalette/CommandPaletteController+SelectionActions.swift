@@ -65,8 +65,12 @@ extension CommandPaletteController {
         guard selectedItemID == previousSelectionID,
               let action = resolvedSelectionAction(for: trigger)
         else {
-            if case .window? = previousSelectionID {
+            switch previousSelectionID {
+            case .window?,
+                 .browserTab?:
                 actionFeedbackText = windowSelectionFeedback(for: trigger, selectedItemID: previousSelectionID)
+            default:
+                break
             }
             return
         }
@@ -75,30 +79,8 @@ extension CommandPaletteController {
     }
 
     private func performSelected(_ action: CommandPaletteActionExecutor.Action) {
-        if case .moveWindowToWorkspace = action {
-            let outcome = actionExecutor.perform(action) ?? .moveFailed
-            guard outcome == .movedToWorkspace else {
-                actionFeedbackText = markedSummonFeedback(for: outcome)
-                return
-            }
-            dismiss(reason: .selection)
+        if performSummonOrMoveSelection(action) {
             return
-        }
-
-        switch action {
-        case .summonMarkedWindowRight,
-             .summonMarkedWindowLeft,
-             .summonJoinWindowRight,
-             .summonJoinWindowLeft:
-            let outcome = actionExecutor.perform(action) ?? .actionFailed
-            guard outcome == .summoned else {
-                actionFeedbackText = markedSummonFeedback(for: outcome)
-                return
-            }
-            dismiss(reason: .selection)
-            return
-        default:
-            break
         }
         if case .command(_, .openCommandPalette, _) = action {
             dismiss(reason: .cancel)
@@ -118,6 +100,40 @@ extension CommandPaletteController {
         }
         dismiss(reason: .selection)
         actionExecutor.perform(action)
+    }
+
+    private func performSummonOrMoveSelection(_ action: CommandPaletteActionExecutor.Action) -> Bool {
+        switch action {
+        case .moveWindowToWorkspace:
+            let outcome = actionExecutor.perform(action) ?? .moveFailed
+            guard outcome == .movedToWorkspace else {
+                actionFeedbackText = markedSummonFeedback(for: outcome)
+                return true
+            }
+            dismiss(reason: .selection)
+            return true
+        case .summonMarkedWindowRight,
+             .summonMarkedWindowLeft:
+            let outcome = actionExecutor.perform(action) ?? .actionFailed
+            guard outcome == .summoned else {
+                actionFeedbackText = markedSummonFeedback(for: outcome)
+                return true
+            }
+            dismiss(reason: .selection)
+            return true
+        case .summonJoinWindowRight,
+             .summonJoinWindowLeft:
+            let side: WindowSummonSide = if case .summonJoinWindowLeft = action { .left } else { .right }
+            let outcome = actionExecutor.perform(action) ?? .actionFailed
+            guard outcome == .summoned else {
+                actionFeedbackText = Self.summonJoinFeedback(for: outcome, side: side)
+                return true
+            }
+            dismiss(reason: .selection)
+            return true
+        default:
+            return false
+        }
     }
 
     func pasteClipboardItem(_ id: UUID, withoutFormatting: Bool = false) {

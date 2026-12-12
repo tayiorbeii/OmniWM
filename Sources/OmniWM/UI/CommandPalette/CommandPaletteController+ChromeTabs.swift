@@ -136,6 +136,27 @@ extension CommandPaletteController {
         else {
             return nil
         }
+        if trigger.joinsSideColumn {
+            guard allowsBrowserTabAlternateAction(item) else { return nil }
+            let emptyWorkspaceId = isCurrentWorkspaceEmpty ? focusSession.workspaceId : nil
+            let summonAnchor = emptyWorkspaceId == nil ? focusSession.summonAnchor : nil
+            if emptyWorkspaceId == nil {
+                guard let anchor = summonAnchor,
+                      wmController.workspaceManager.entry(for: anchor.token) != nil
+                else {
+                    return nil
+                }
+            }
+            return .selectChromeTab(
+                CommandPaletteChromeTabActionRequest(
+                    controller: wmController,
+                    tab: item,
+                    trigger: trigger,
+                    summonAnchor: summonAnchor,
+                    emptyWorkspaceId: emptyWorkspaceId
+                )
+            )
+        }
         let effectiveTrigger: CommandPaletteSelectionTrigger = if trigger.summonSide != nil {
             allowsBrowserTabAlternateAction(item) ? trigger : .primary
         } else {
