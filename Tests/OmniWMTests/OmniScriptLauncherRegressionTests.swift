@@ -670,5 +670,116 @@ final class OmniScriptLauncherRegressionTests: XCTestCase {
         ]
         try Data(corruptBytes).write(to: corruptURL)
         XCTAssertEqual(OmniScriptMetadataParser.parse(fileURL: corruptURL), OmniScriptMetadata())
+
+        let invalidBoundaryPrefixes: [[UInt8]] = [
+            [0xE0, 0x80],
+            [0xED, 0xA0],
+            [0xF0, 0x80],
+            [0xF4, 0x90]
+        ]
+        for (index, invalidPrefix) in invalidBoundaryPrefixes.enumerated() {
+            let url = scriptsDir.appendingPathComponent("invalid-utf8-\(index).sh")
+            let prefixData = Data((headerPrefix + String(repeating: "a", count: padCount)).utf8)
+            XCTAssertEqual(prefixData.count, OmniScriptMetadataParser.maxHeaderBytes - 2)
+            var invalidData = prefixData
+            invalidData.append(contentsOf: invalidPrefix)
+            invalidData.append(contentsOf: [0x80, 0x0A])
+            try invalidData.write(to: url)
+            XCTAssertEqual(OmniScriptMetadataParser.parse(fileURL: url), OmniScriptMetadata())
+        }
+    }
+
+    func testExecutableCancellationDuringEnvironmentPreparationSkipsLaunchAndHistory() async throws {
+        let fixture = CommandPaletteFocusFixture()
+        defer { fixture.cleanup() }
+        let controller = fixture.controller
+        let scriptsDir = controller.omniScriptCatalog.defaultDirectoryURL
+        try FileManager.default.createDirectory(at: scriptsDir, withIntermediateDirectories: true)
+
+        let slowHelperURL = fixture.root.appendingPathComponent("slow-env-helper.sh")
+        try Data("""
+        #!/bin/sh
+        /bin/sleep 0.25
+        printf '%s\\0PATH=/usr/bin:/bin\\0' "$2"
+        """.utf8).write(to: slowHelperURL)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: slowHelperURL.path)
+
+        let markerURL = fixture.root.appendingPathComponent("should-not-exist.marker")
+        let targetScriptURL = scriptsDir.appendingPathComponent("slow-cancelled-exec.sh")
+        try Data("""
+        # Name: Slow Cancelled Exec
+        # Interpreter: /bin/sh
+        /usr/bin/touch '\(markerURL.path)'
+        """.utf8).write(to: targetScriptURL)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: targetScriptURL.path)
+
+        controller.omniScriptCatalog.refreshNow(extraFolders: [])
+        let script = try XCTUnwrap(controller.omniScriptCatalog.script(withID: "default/slow-cancelled-exec.sh"))
+
+        let previousZDOTDIR = ProcessInfo.processInfo.environment["ZDOTDIR"]
+        setenv("ZDOTDIR", fixture.root.path, 1)
+        defer {
+            if let previousZDOTDIR {
+                setenv("ZDOTDIR", previousZDOTDIR, 1)
+            } else {
+                unsetenv("ZDOTDIR")
+            }
+        }
+        controller.settings.launcher.shell = .zsh
+        controller.settings.launcher.shellExecutable = "/bin/zsh"
+        let slowCache = LauncherEnvironmentCache(helperExecutable: slowHelperURL)
+
+        let task = OmniScriptRunner.run(
+            script,
+            controller: controller,
+            query: "Cancelled Exec",
+            environmentCache: slowCache
+        )
+        try await Task.sleep(for: .milliseconds(40))
+        task.cancel()
+        let outcome = await task.value
+        XCTAssertEqual(outcome, .failed("Script execution was cancelled."))
+
+        try await Task.sleep(for: .milliseconds(350))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: markerURL.path))
+        XCTAssertNil(controller.settings.launcherShortcutTarget(for: "Cancelled Exec"))
+    }
+
+    func testCatalogRecoversNonExecutableShellScriptAfterDelayedInPlaceTruncateAndRewrite() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("omni-transient-\(UUID())")
+        let configDir = root.appendingPathComponent("config")
+        let scriptsDir = configDir.appendingPathComponent("scripts")
+        try FileManager.default.createDirectory(at: scriptsDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let shellURL = scriptsDir.appendingPathComponent("transient.sh")
+        try Data("# Name: Transient Initial\n# Interpreter: /bin/sh\necho ok\n".utf8).write(to: shellURL)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: shellURL.path)
+
+        let catalog = OmniScriptCatalog(configDirectory: configDir)
+        catalog.watchDebounceInterval = .milliseconds(25)
+        catalog.refreshNow(extraFolders: [])
+        XCTAssertEqual(catalog.script(withID: "default/transient.sh")?.title, "Transient Initial")
+
+        let canonicalShellPath = shellURL.resolvingSymlinksInPath().standardizedFileURL.path
+        let originalInode = try XCTUnwrap(OmniScriptCatalog.directoryIdentity(forPath: canonicalShellPath)?.inode)
+
+        let handle = try FileHandle(forUpdating: shellURL)
+        try handle.truncate(atOffset: 0)
+        try handle.synchronize()
+        try await waitUntil {
+            catalog.script(withID: "default/transient.sh") == nil
+        }
+
+        try handle.write(contentsOf: Data("# Name: Transient Recovered\n# Interpreter: /bin/sh\necho back\n".utf8))
+        try handle.synchronize()
+        try handle.close()
+        XCTAssertEqual(OmniScriptCatalog.directoryIdentity(forPath: canonicalShellPath)?.inode, originalInode)
+
+        try await waitUntil {
+            catalog.script(withID: "default/transient.sh")?.title == "Transient Recovered"
+                && catalog.script(withID: "default/transient.sh")?.metadata.interpreter == "/bin/sh"
+        }
+        catalog.stopWatching()
     }
 }

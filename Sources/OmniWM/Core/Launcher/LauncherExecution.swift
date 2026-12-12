@@ -22,49 +22,56 @@ struct LauncherLaunchRequest: Sendable {
         configuration: LauncherConfiguration,
         environmentCache: LauncherEnvironmentCache = .shared
     ) async throws -> Self {
+        try Task.checkCancellation()
         var configuration = configuration
         if entry.shell != .defaultShell || !entry.shellExecutable.isEmpty {
             configuration.shell = entry.shell
             configuration.shellExecutable = entry.shellExecutable
         }
         let environment = try await environmentCache.environment(for: configuration)
+        try Task.checkCancellation()
         let directory = entry.workingDirectory.isEmpty
             ? FileManager.default.homeDirectoryForCurrentUser.path : LauncherPaths.expanded(entry.workingDirectory)
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: directory, isDirectory: &isDirectory), isDirectory.boolValue else {
             throw LauncherFailure("The working directory does not exist: \(directory)")
         }
-        let executable: String
-        let arguments: [String]
+        let resolved = try resolveExecutableAndArguments(entry: entry, environment: environment)
+        return Self(
+            executable: resolved.executable,
+            arguments: resolved.arguments,
+            directory: directory,
+            environment: environment.values
+        )
+    }
+
+    private static func resolveExecutableAndArguments(
+        entry: LauncherEntry,
+        environment: LauncherEnvironment
+    ) throws -> (executable: String, arguments: [String]) {
         switch entry.kind {
         case .command:
             guard !entry.command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 throw LauncherFailure("Enter a command to run.")
             }
-            executable = environment.executable
-            arguments = environment.shell.commandArguments(entry.command, interactive: false)
+            return (environment.executable, environment.shell.commandArguments(entry.command, interactive: false))
         case .script,
              .executable:
             let path = LauncherPaths.expanded(entry.path)
             guard FileManager.default.fileExists(atPath: path) else {
                 throw LauncherFailure("The selected file does not exist: \(path)")
             }
-            if !entry.interpreter.isEmpty {
-                executable = LauncherPaths.expanded(entry.interpreter)
-                arguments = [path] + entry.arguments
-            } else {
-                executable = path
-                arguments = entry.arguments
-            }
+            let executable = entry.interpreter.isEmpty ? path : LauncherPaths.expanded(entry.interpreter)
+            let arguments = entry.interpreter.isEmpty ? entry.arguments : [path] + entry.arguments
             guard FileManager.default.isExecutableFile(atPath: executable) else {
                 throw LauncherFailure(
                     "The file is not executable. Choose an interpreter or an executable script."
                 )
             }
+            return (executable, arguments)
         case .application:
             throw LauncherFailure("Applications use the application launcher.")
         }
-        return Self(executable: executable, arguments: arguments, directory: directory, environment: environment.values)
     }
 }
 
@@ -149,11 +156,13 @@ final class LauncherExecution {
             }
             defer { self.running[runID] = nil }
             do {
+                try Task.checkCancellation()
                 let request = try await LauncherLaunchRequest.prepare(
                     entry: entry,
                     configuration: configuration,
                     environmentCache: environmentCache
                 )
+                try Task.checkCancellation()
                 let context = RunContext(
                     entry: entry,
                     configuration: configuration,
@@ -164,6 +173,14 @@ final class LauncherExecution {
                 )
                 return try await executePreparedRun(context, controller: controller)
             } catch {
+                if error is CancellationError || Task.isCancelled {
+                    return Outcome(
+                        name: entry.name,
+                        message: "Script execution was cancelled.",
+                        output: "",
+                        failed: true
+                    )
+                }
                 let failure = Outcome(name: entry.name, message: error.localizedDescription, output: "", failed: true)
                 outcome = failure
                 if presentSettingsOnFailure {
@@ -175,6 +192,7 @@ final class LauncherExecution {
     }
 
     private func executePreparedRun(_ context: RunContext, controller: WMController) async throws -> Outcome {
+        try Task.checkCancellation()
         let terminal = context.entry.terminal == .defaultTerminal
             ? context.configuration.terminal
             : context.entry.terminal
@@ -185,6 +203,7 @@ final class LauncherExecution {
                 environment: context.request.environment,
                 directory: context.request.directory
             )
+            try Task.checkCancellation()
             var output = String(decoding: result.output, as: UTF8.self)
             if result.truncated { output += "\n" + "Output truncated." }
             let runOutcome = Outcome(
@@ -208,6 +227,7 @@ final class LauncherExecution {
             return runOutcome
         }
         try await launchTerminal(terminal, request: context.request, controller: controller)
+        try Task.checkCancellation()
         controller.settings.recordLauncherLaunch(
             targetID: context.recordedTargetID,
             query: context.query,

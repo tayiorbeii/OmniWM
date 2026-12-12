@@ -73,7 +73,7 @@ extension OmniScriptCatalog {
         return ScanOutcome(
             scripts: sorted,
             watchDirectories: state.watchDirectories,
-            watchFiles: state.watchFiles,
+            watchFiles: state.mergedWatchFiles(),
             missingRoots: state.missingRoots,
             collisions: state.collisions,
             visitedEntries: state.visitedEntries
@@ -106,6 +106,8 @@ extension OmniScriptCatalog {
         var seenWatchDirectories: Set<String> = []
         var watchFiles: [WatchedDirectory] = []
         var seenWatchFiles: Set<String> = []
+        var candidateWatchFiles: [WatchedDirectory] = []
+        var seenCandidateWatchFiles: Set<String> = []
         var missingRoots: [MissingRootWatch] = []
         var seenIDs: Set<String> = []
         var results: [OmniScriptDefinition] = []
@@ -145,6 +147,32 @@ extension OmniScriptCatalog {
             }
             seenWatchFiles.insert(canonicalPath)
             watchFiles.append(identity)
+        }
+
+        mutating func addCandidateWatchFile(_ canonicalPath: String) {
+            guard candidateWatchFiles.count < OmniScriptCatalog.maxWatchedFiles,
+                  !seenWatchFiles.contains(canonicalPath),
+                  !seenCandidateWatchFiles.contains(canonicalPath),
+                  let identity = OmniScriptCatalog.directoryIdentity(forPath: canonicalPath)
+            else {
+                return
+            }
+            seenCandidateWatchFiles.insert(canonicalPath)
+            candidateWatchFiles.append(identity)
+        }
+
+        func mergedWatchFiles() -> [WatchedDirectory] {
+            guard watchFiles.count < OmniScriptCatalog.maxWatchedFiles,
+                  !candidateWatchFiles.isEmpty
+            else {
+                return watchFiles
+            }
+            var merged = watchFiles
+            for candidate in candidateWatchFiles where !seenWatchFiles.contains(candidate.path) {
+                guard merged.count < OmniScriptCatalog.maxWatchedFiles else { break }
+                merged.append(candidate)
+            }
+            return merged
         }
     }
 
@@ -307,7 +335,24 @@ extension OmniScriptCatalog {
                 state.collisions
                     .append("Duplicate script ID '\(definition.id)' ignored at \(definition.fileURL.path)")
             }
+        } else if isWatchableScriptCandidate(fileURL: entryURL, resolvedURL: resolvedURL) {
+            state.addCandidateWatchFile(resolvedURL.standardizedFileURL.path)
         }
+    }
+
+    private nonisolated static func isWatchableScriptCandidate(
+        fileURL: URL,
+        resolvedURL: URL
+    ) -> Bool {
+        guard let values = try? resolvedURL.resourceValues(forKeys: [.isRegularFileKey]),
+              values.isRegularFile == true
+        else {
+            return false
+        }
+        let ext = fileURL.pathExtension.lowercased()
+        return ext == "luau"
+            || scriptExtensions.contains(ext)
+            || FileManager.default.isExecutableFile(atPath: resolvedURL.path)
     }
 
     private nonisolated static func buildDefinition(

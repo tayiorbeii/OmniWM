@@ -51,10 +51,7 @@ enum OmniScriptMetadataParser {
         }
         for trim in 1 ... min(3, data.count - 1) {
             let suffix = data.suffix(trim)
-            guard let lead = suffix.first,
-                  let expectedLength = utf8LeadByteSequenceLength(lead),
-                  trim < expectedLength,
-                  suffix.dropFirst().allSatisfy({ ($0 & 0xC0) == 0x80 }),
+            guard isValidIncompleteUTF8Prefix(suffix),
                   let decoded = String(data: data.dropLast(trim), encoding: .utf8)
             else {
                 continue
@@ -62,6 +59,28 @@ enum OmniScriptMetadataParser {
             return decoded
         }
         return nil
+    }
+
+    private static func isValidIncompleteUTF8Prefix(_ suffix: Data.SubSequence) -> Bool {
+        guard let lead = suffix.first,
+              let expectedLength = utf8LeadByteSequenceLength(lead),
+              suffix.count < expectedLength
+        else {
+            return false
+        }
+        if suffix.count == 1 {
+            return true
+        }
+        let second = suffix[suffix.index(after: suffix.startIndex)]
+        let validSecond: Bool = switch lead {
+        case 0xE0: (0xA0 ... 0xBF).contains(second)
+        case 0xED: (0x80 ... 0x9F).contains(second)
+        case 0xF0: (0x90 ... 0xBF).contains(second)
+        case 0xF4: (0x80 ... 0x8F).contains(second)
+        default: (0x80 ... 0xBF).contains(second)
+        }
+        guard validSecond else { return false }
+        return suffix.dropFirst(2).allSatisfy { (0x80 ... 0xBF).contains($0) }
     }
 
     private static func utf8LeadByteSequenceLength(_ byte: UInt8) -> Int? {
