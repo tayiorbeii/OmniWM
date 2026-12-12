@@ -102,7 +102,10 @@ extension WindowActionHandler {
 
         guard summonWindow(
             handle: target.liveHandle, side: request.side, anchorToken: request.anchorToken,
-            anchorWorkspaceId: anchorWorkspaceId, focusOrigin: request.options.focusOrigin, commitsFocus: false
+            anchorWorkspaceId: anchorWorkspaceId,
+            options: SummonWindowOptions(
+                focusOrigin: request.options.focusOrigin, commitsFocus: false, recordsLayoutHistory: false
+            )
         ) else {
             return .actionFailed
         }
@@ -143,6 +146,11 @@ extension WindowActionHandler {
             }
         }
 
+        if let mixedHistoryCapture = snapshot.mixedHistoryCapture {
+            controller.workspaceManager.withEngineMutationScope {
+                controller.recordMixedLayoutTransfer(mixedHistoryCapture)
+            }
+        }
         finishSummonJoinPresentation(snapshot: snapshot, token: target.liveHandle.id, request: request)
         return .summoned
     }

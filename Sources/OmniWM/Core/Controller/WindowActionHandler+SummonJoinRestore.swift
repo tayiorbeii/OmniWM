@@ -51,6 +51,7 @@ extension WindowActionHandler {
         let anchorViewport: ViewportState
         let anchorFocusHistory: SummonJoinFocusHistory
         let sourcePlacement: SummonJoinSourcePlacement?
+        let mixedHistoryCapture: MixedLayoutHistoryCapture?
     }
 
     func captureSummonJoinSnapshot(
@@ -60,6 +61,16 @@ extension WindowActionHandler {
         let manager = request.controller.workspaceManager
         let anchorWorkspaceId = request.anchorWorkspaceId
         let sourceWorkspaceId = target.targetEntry.workspaceId
+        let mixedHistoryCapture: MixedLayoutHistoryCapture? =
+            if sourceWorkspaceId != anchorWorkspaceId,
+            manager.activeLayoutKind(for: sourceWorkspaceId) == .dwindle,
+            request.controller.dwindleEngine?.findNode(for: target.liveHandle.id, in: sourceWorkspaceId) != nil {
+                manager.withEngineMutationScope(in: sourceWorkspaceId) {
+                    request.controller.mixedLayoutHistoryStart(from: sourceWorkspaceId, to: anchorWorkspaceId)
+                }
+            } else {
+                nil
+            }
         let sourcePlacement: SummonJoinSourcePlacement? = if sourceWorkspaceId != anchorWorkspaceId {
             captureSourcePlacement(
                 token: target.liveHandle.id,
@@ -74,7 +85,8 @@ extension WindowActionHandler {
             sourceWorkspaceId: sourceWorkspaceId,
             anchorViewport: manager.niriViewportState(for: anchorWorkspaceId),
             anchorFocusHistory: SummonJoinFocusHistory(workspaceId: anchorWorkspaceId, manager: manager),
-            sourcePlacement: sourcePlacement
+            sourcePlacement: sourcePlacement,
+            mixedHistoryCapture: mixedHistoryCapture
         )
     }
 
@@ -161,7 +173,8 @@ extension WindowActionHandler {
                 handle: target.liveHandle,
                 toWorkspaceId: sourceWorkspaceId,
                 placement: nil,
-                focusUpdate: .none
+                focusUpdate: .none,
+                recordsLayoutHistory: false
             )
             if case .changed = outcome {
                 if let sourcePlacement = snapshot.sourcePlacement {
@@ -336,10 +349,7 @@ extension WindowActionHandler {
            let preservedColumn = engine.findColumn(containing: preservedNode, in: workspaceId),
            let preservedIndex = engine.columnIndex(of: preservedColumn, in: workspaceId)
         {
-            if preservedNode.isHiddenInTabbedMode {
-                engine.activateWindow(preservedNode.id, in: workspaceId)
-            }
-            if state.activeColumnIndex != preservedIndex {
+            if !cols.indices.contains(state.activeColumnIndex) {
                 state.activeColumnIndex = preservedIndex
             }
             return

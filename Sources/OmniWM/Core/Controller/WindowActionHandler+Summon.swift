@@ -4,6 +4,12 @@
 import AppKit
 import Foundation
 
+struct SummonWindowOptions: Sendable {
+    var focusOrigin: ManagedFocusOrigin = .keyboardOrProgrammatic
+    var commitsFocus: Bool = true
+    var recordsLayoutHistory: Bool = true
+}
+
 enum WindowSummonSide: Equatable, Sendable {
     case left
     case right
@@ -61,6 +67,23 @@ extension WindowActionHandler {
         focusOrigin: ManagedFocusOrigin = .keyboardOrProgrammatic,
         commitsFocus: Bool = true
     ) -> Bool {
+        summonWindow(
+            handle: handle,
+            side: side,
+            anchorToken: anchorToken,
+            anchorWorkspaceId: anchorWorkspaceId,
+            options: SummonWindowOptions(focusOrigin: focusOrigin, commitsFocus: commitsFocus)
+        )
+    }
+
+    @discardableResult
+    func summonWindow(
+        handle: WindowHandle,
+        side: WindowSummonSide,
+        anchorToken: WindowToken,
+        anchorWorkspaceId: WorkspaceDescriptor.ID,
+        options: SummonWindowOptions
+    ) -> Bool {
         guard let controller,
               let anchorEntry = controller.workspaceManager.entry(for: anchorToken),
               anchorEntry.workspaceId == anchorWorkspaceId,
@@ -82,7 +105,8 @@ extension WindowActionHandler {
             sourceWorkspaceId: targetEntry.workspaceId,
             targetWorkspaceId: targetWorkspaceId,
             focusedToken: anchorToken,
-            focusOrigin: commitsFocus ? focusOrigin : nil
+            focusOrigin: options.commitsFocus ? options.focusOrigin : nil,
+            recordsLayoutHistory: options.recordsLayoutHistory
         )
         switch layoutType(for: targetWorkspaceId) {
         case .dwindle:
@@ -100,6 +124,7 @@ extension WindowActionHandler {
         let targetWorkspaceId: WorkspaceDescriptor.ID
         let focusedToken: WindowToken
         let focusOrigin: ManagedFocusOrigin?
+        let recordsLayoutHistory: Bool
     }
 
     @discardableResult
@@ -134,7 +159,8 @@ extension WindowActionHandler {
               controller.workspaceNavigationHandler.moveWindow(
                   handle: handle, toWorkspaceId: request.targetWorkspaceId,
                   placement: .position(focusedSlot.index + sideOffset),
-                  focusUpdate: request.focusOrigin == nil ? .sourceOnly : .all
+                  focusUpdate: request.focusOrigin == nil ? .sourceOnly : .all,
+                  recordsLayoutHistory: request.recordsLayoutHistory
               ).didMutate
         else {
             return false

@@ -275,6 +275,11 @@ extension NiriLayoutEngine {
         }
     }
 
+    func layoutHistoryCounts(in workspaceId: WorkspaceDescriptor.ID) -> (undo: Int, redo: Int) {
+        guard let history = states[workspaceId]?.layoutHistory else { return (0, 0) }
+        return (history.undoSnapshots.count, history.redoSnapshots.count)
+    }
+
     func recordLayoutChange(
         in workspaceId: WorkspaceDescriptor.ID,
         since before: NiriLayoutSnapshot?,

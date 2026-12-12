@@ -55,7 +55,8 @@ extension WorkspaceNavigationHandler {
         token: WindowToken,
         from sourceWsId: WorkspaceDescriptor.ID?,
         to targetWsId: WorkspaceDescriptor.ID,
-        placement: NiriColumnPlacement?
+        placement: NiriColumnPlacement?,
+        recordsLayoutHistory: Bool = true
     ) -> WindowTransferResult {
         guard let controller else { return WindowTransferResult(succeeded: false, newSourceFocusToken: nil) }
         let transfer = WindowEngineTransfer(
@@ -79,7 +80,8 @@ extension WorkspaceNavigationHandler {
         }
         if transfer.sourceIsDwindle != transfer.targetIsDwindle, let sourceWsId {
             return transferMixedWindow(
-                token, from: sourceWsId, to: targetWsId, placement: placement, controller: controller
+                token, from: sourceWsId, to: targetWsId, placement: placement,
+                controller: controller, recordsLayoutHistory: recordsLayoutHistory
             )
         }
         transferNiriWindow(transfer, controller: controller, progress: &progress)
@@ -184,7 +186,8 @@ extension WorkspaceNavigationHandler {
         handle: WindowHandle,
         toWorkspaceId targetWsId: WorkspaceDescriptor.ID,
         placement: NiriColumnPlacement? = nil,
-        focusUpdate: WindowTransferFocusUpdate = .all
+        focusUpdate: WindowTransferFocusUpdate = .all,
+        recordsLayoutHistory: Bool = true
     ) -> StructuralMutationOutcome {
         guard let controller,
               controller.workspaceManager.descriptor(for: targetWsId) != nil,
@@ -207,7 +210,8 @@ extension WorkspaceNavigationHandler {
             token: token, workspaceId: currentWorkspaceId, manager: controller.workspaceManager
         )
         let transferResult = transferWindowFromSourceEngine(
-            token: token, from: currentWorkspaceId, to: targetWsId, placement: placement
+            token: token, from: currentWorkspaceId, to: targetWsId,
+            placement: placement, recordsLayoutHistory: recordsLayoutHistory
         )
         guard transferResult.succeeded else { return .unchanged }
 

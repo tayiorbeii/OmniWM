@@ -65,14 +65,18 @@ extension NiriLayoutEngine {
         cancelInteractions(for: Set([window.id]), in: sourceWorkspaceId)
         let sizing = containerSizingState(for: sourceColumn)
 
+        sourceColumn.adjustActiveTileIdxForRemoval(of: window)
         window.detach()
+        window.isHiddenInTabbedMode = false
         sourceWorkspaceState.unindex(window)
 
         let sourceColumnIndex = columnIndex(of: sourceColumn, in: sourceWorkspaceId)
         cleanupEmptyColumn(sourceColumn, in: sourceWorkspaceId, state: &sourceState)
-        if let sourceColumnIndex,
-           sourceColumn.parent == nil,
-           sourceColumnIndex < sourceState.activeColumnIndex
+        if sourceColumn.parent != nil {
+            sourceColumn.clampActiveTileIdx()
+            updateTabbedColumnVisibility(column: sourceColumn)
+        } else if let sourceColumnIndex,
+                  sourceColumnIndex < sourceState.activeColumnIndex
         {
             sourceState.activeColumnIndex -= 1
         }
