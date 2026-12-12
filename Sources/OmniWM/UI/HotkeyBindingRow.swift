@@ -17,6 +17,7 @@ struct HotkeyBindingRow: View {
     let showsModeKey: Bool
     let pausedDuringSecureInput: Bool
     var resolvedDefaultLabel: String?
+    var titleOverride: String?
     var shortcutNotes: [String] = []
     var scriptOverrides: [ConfigScriptShortcutOverride.Field] = []
     let isHyperActive: () -> Bool
@@ -44,7 +45,7 @@ struct HotkeyBindingRow: View {
                 HotkeyBindingControl(
                     binding: displayedTrigger,
                     resolvedDefaultLabel: resolvedDefaultLabel,
-                    commandName: binding.command.displayName,
+                    commandName: displayTitle,
                     isRecordingChord: recordingTarget == .chord(binding.id),
                     isPresentationLocal: binding.command.isPresentationLocal,
                     isHyperActive: isHyperActive,
@@ -69,7 +70,7 @@ struct HotkeyBindingRow: View {
                 if showsModeKey {
                     HotkeyModeKeyControl(
                         modeKey: binding.modeKey,
-                        commandName: binding.command.displayName,
+                        commandName: displayTitle,
                         isRecording: recordingTarget == .modeKey(binding.id),
                         onStart: { recordingTarget = .modeKey(binding.id) },
                         onCaptured: { onModeKeyCaptured(binding.id, $0) },
@@ -79,7 +80,7 @@ struct HotkeyBindingRow: View {
                     .settingsField(.hotkeys, row: binding.id, leaf: "modeKey")
                 }
 
-                ResetIconButton(title: "Reset \(binding.command.displayName) to default") {
+                ResetIconButton(title: "Reset \(displayTitle) to default") {
                     recordingTarget = nil
                     onResetBindings(binding.id)
                 }
@@ -87,7 +88,7 @@ struct HotkeyBindingRow: View {
             }
         } label: {
             VStack(alignment: .leading, spacing: 4) {
-                Text(binding.command.displayName)
+                Text(displayTitle)
                     .font(.body)
 
                 HStack(spacing: 6) {
@@ -134,6 +135,10 @@ struct HotkeyBindingRow: View {
             guard recordingTarget == .chord(binding.id) || recordingTarget == .modeKey(binding.id) else { return }
             onCancelRecording()
         }
+    }
+
+    private var displayTitle: String {
+        titleOverride ?? binding.command.displayName
     }
 
     private var displayedTrigger: HotkeyTrigger {

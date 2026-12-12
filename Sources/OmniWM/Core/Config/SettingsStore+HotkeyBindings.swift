@@ -1,13 +1,43 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 OmniNull — https://github.com/OmniNull/OmniWM
 
+import Foundation
+
 extension SettingsStore {
     func isCommandFeatureEnabled(_ command: HotkeyCommand) -> Bool {
         switch command {
-        case .presentation(.overview): overview.enabled
-        case .presentation(.quakeTerminal): quakeTerminal.enabled
-        default: true
+        case .presentation(.overview): return overview.enabled
+        case .presentation(.quakeTerminal): return quakeTerminal.enabled
+        case let .runLauncherEntry(entryID):
+            return launcher.entries.contains { $0.id.uuidString == entryID }
+        case let .runScriptCommand(name):
+            return (liveScriptCommandNamesForHotkeys?() ?? []).contains(name)
+        case let .applyLayoutRecipe(key):
+            guard let targetName = ActionCatalog.decodeLayoutRecipeKey(key) else { return false }
+            let targetBytes = Array(targetName.utf8)
+            return layoutRecipes.contains {
+                SavedWindowGroup.normalizedName($0.name).map { Array($0.utf8) } == targetBytes
+            }
+        default: return true
         }
+    }
+
+    func enabledAssignedDynamicHotkeyIDs(in bindings: [HotkeyBinding]) -> Set<String> {
+        Set(bindings.compactMap { row in
+            switch row.command {
+            case .runLauncherEntry,
+                 .runScriptCommand,
+                 .applyLayoutRecipe:
+                guard !row.binding.isUnassigned || row.modeKey != nil,
+                      isCommandFeatureEnabled(row.command)
+                else {
+                    return nil
+                }
+                return row.id
+            default:
+                return nil
+            }
+        })
     }
 
     func updateBinding(for commandId: String, newBinding: KeyBinding) {
@@ -22,12 +52,14 @@ extension SettingsStore {
             trigger: newTrigger,
             modeKey: hotkeyBindings[index].modeKey
         )
+        lastEnabledAssignedDynamicIDs = enabledAssignedDynamicHotkeyIDs(in: hotkeyBindings)
     }
 
     func updateModeKey(for commandId: String, newModeKey: KeyBinding?) {
         guard let index = hotkeyBindings.firstIndex(where: { $0.id == commandId }) else { return }
         guard !hotkeyBindings[index].command.isPresentationLocal else { return }
         hotkeyBindings[index].modeKey = HotkeyBindingRegistry.canonicalizeModeKey(newModeKey)
+        lastEnabledAssignedDynamicIDs = enabledAssignedDynamicHotkeyIDs(in: hotkeyBindings)
     }
 
     func clearBinding(for commandId: String) {
@@ -56,12 +88,16 @@ struct DynamicHotkeyInputs: Equatable {
     let workspaceNames: Set<String>
     let shellNames: Set<String>
     let bundleIDs: Set<String>
+    let launcherEntryIDs: Set<UUID>
+    let scriptCommandNames: Set<String>
+    let layoutRecipeKeys: Set<String>
 }
 
 extension SettingsStore {
     func resetHotkeysToDefaults() {
         hyperKeyModifiers = SettingsStore.defaultExport.hyperKeyModifiers
         hotkeyBindings = withDynamicHotkeys(HotkeyBindingRegistry.defaults())
+        lastEnabledAssignedDynamicIDs = enabledAssignedDynamicHotkeyIDs(in: hotkeyBindings)
         systemHyperTrigger = SettingsStore.defaultExport.systemHyperTrigger
     }
 
@@ -69,19 +105,35 @@ extension SettingsStore {
         let workspaceNames = workspaces.configuredNames() + (liveWorkspaceNamesForHotkeys?() ?? [])
         let shellNames = liveShellNamesForHotkeys?() ?? []
         let bundleIDs = launcher.entries.compactMap(\.bundleIdentifier)
+        let launcherEntryIDs = launcher.entries.filter { $0.bundleIdentifier == nil }.map(\.id)
+        let scriptCommandNames = liveScriptCommandNamesForHotkeys?() ?? []
+        let layoutRecipeNames = layoutRecipes.compactMap { SavedWindowGroup.normalizedName($0.name) }
+        let layoutRecipeKeys = layoutRecipeNames.compactMap { ActionCatalog.layoutRecipeKey(forName: $0) }
         let inputs = DynamicHotkeyInputs(
             bindings: bindings,
             workspaceNames: Set(workspaceNames),
             shellNames: Set(shellNames),
-            bundleIDs: Set(bundleIDs)
+            bundleIDs: Set(bundleIDs),
+            launcherEntryIDs: Set(launcherEntryIDs),
+            scriptCommandNames: Set(scriptCommandNames),
+            layoutRecipeKeys: Set(layoutRecipeKeys)
         )
         if let lastDynamicHotkeys, lastDynamicHotkeys.inputs == inputs { return lastDynamicHotkeys.result }
-        let result = HotkeyBindingRegistry.reconcilingOpenAppBindings(
+        let afterOpenApp = HotkeyBindingRegistry.reconcilingOpenAppBindings(
             HotkeyBindingRegistry.reconcilingShellToggleBindings(
                 HotkeyBindingRegistry.reconcilingWorkspaceNumberBindings(bindings, workspaceNames: workspaceNames),
                 names: shellNames
             ),
             bundleIDs: bundleIDs
+        )
+        let afterLauncher = HotkeyBindingRegistry.reconcilingLauncherEntryBindings(
+            afterOpenApp, entryIDs: launcherEntryIDs
+        )
+        let afterScripts = HotkeyBindingRegistry.reconcilingScriptCommandBindings(
+            afterLauncher, names: scriptCommandNames
+        )
+        let result = HotkeyBindingRegistry.reconcilingLayoutRecipeBindings(
+            afterScripts, names: layoutRecipeNames
         )
         lastDynamicHotkeys = (inputs, result)
         return result
@@ -94,11 +146,15 @@ extension SettingsStore {
 
     func reconcileDynamicHotkeys() {
         let reconciled = withDynamicHotkeys(hotkeyBindings)
-        if reconciled != hotkeyBindings {
+        let bindingsChanged = reconciled != hotkeyBindings
+        if bindingsChanged {
             hotkeyBindings = reconciled
-            if !isApplyingExport {
-                onDynamicHotkeysChanged?()
-            }
+        }
+        let enabledAssigned = enabledAssignedDynamicHotkeyIDs(in: hotkeyBindings)
+        let availabilityChanged = enabledAssigned != lastEnabledAssignedDynamicIDs
+        lastEnabledAssignedDynamicIDs = enabledAssigned
+        if (bindingsChanged || availabilityChanged), !isApplyingExport {
+            onDynamicHotkeysChanged?()
         }
     }
 }

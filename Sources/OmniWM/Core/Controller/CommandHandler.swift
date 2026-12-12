@@ -145,6 +145,9 @@ final class CommandHandler {
         case let .shellAppNewWindow(appID):
             return controller.shellAppWindowManager.newWindow(appID) ? .executed : .notFound
         case let .openApp(bundleID): return handler.openApp(bundleID, controller: controller)
+        case let .runLauncherEntry(entryID): return handler.runLauncherEntry(entryID, controller: controller)
+        case let .runScriptCommand(name): return handler.runScriptCommand(name, controller: controller)
+        case let .applyLayoutRecipe(name): return handler.applyLayoutRecipe(name, controller: controller)
         case let .runProgram(argv): handler.runProgram(argv)
         case let .showNotice(text): handler.scriptNotice.showTransient(text, at: controller.currentMouseLocation())
         }

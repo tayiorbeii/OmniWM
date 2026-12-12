@@ -306,6 +306,33 @@ extension CommandPaletteMode {
             self = .applications
         case .files:
             self = .files
+        case .groups:
+            self = .groups
+        case .recipes:
+            self = .recipes
+        }
+    }
+}
+
+extension IPCCommandPaletteMode {
+    init(mode: CommandPaletteMode) {
+        switch mode {
+        case .windows:
+            self = .windows
+        case .menu:
+            self = .menu
+        case .clipboard:
+            self = .clipboard
+        case .commands:
+            self = .commands
+        case .applications:
+            self = .applications
+        case .files:
+            self = .files
+        case .groups:
+            self = .groups
+        case .recipes:
+            self = .recipes
         }
     }
 }

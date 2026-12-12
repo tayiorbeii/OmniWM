@@ -223,6 +223,9 @@ extension WMController {
         }
         script.onDiagnosticChanged = { [weak self] diagnostic in self?.configScriptDiagnostic = diagnostic }
         script.onRulesChanged = { [weak self] in self?.updateAppRules() }
+        settings.liveScriptCommandNamesForHotkeys = { [weak self] in
+            self?.configScript?.acceptedCommands.map(\.name) ?? []
+        }
         configScript = script
         script.start()
     }
@@ -230,6 +233,8 @@ extension WMController {
     func stopConfigScript() {
         configScript?.stop()
         configScript = nil
+        settings.liveScriptCommandNamesForHotkeys = nil
+        settings.reconcileDynamicHotkeys()
     }
 
     func stopConfigScriptForQuit() async {
