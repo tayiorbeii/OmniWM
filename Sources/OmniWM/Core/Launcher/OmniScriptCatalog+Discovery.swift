@@ -19,6 +19,7 @@ extension OmniScriptCatalog {
     struct ScanOutcome: Sendable {
         let scripts: [OmniScriptDefinition]
         let watchDirectories: [WatchedDirectory]
+        let watchFiles: [WatchedDirectory]
         let missingRoots: [MissingRootWatch]
         let collisions: [String]
         let visitedEntries: Int
@@ -72,6 +73,7 @@ extension OmniScriptCatalog {
         return ScanOutcome(
             scripts: sorted,
             watchDirectories: state.watchDirectories,
+            watchFiles: state.watchFiles,
             missingRoots: state.missingRoots,
             collisions: state.collisions,
             visitedEntries: state.visitedEntries
@@ -102,6 +104,8 @@ extension OmniScriptCatalog {
         var visitedEntries = 0
         var watchDirectories: [WatchedDirectory] = []
         var seenWatchDirectories: Set<String> = []
+        var watchFiles: [WatchedDirectory] = []
+        var seenWatchFiles: Set<String> = []
         var missingRoots: [MissingRootWatch] = []
         var seenIDs: Set<String> = []
         var results: [OmniScriptDefinition] = []
@@ -130,6 +134,17 @@ extension OmniScriptCatalog {
                 return
             }
             addWatchDirectory(identity)
+        }
+
+        mutating func addWatchFile(_ canonicalPath: String) {
+            guard watchFiles.count < OmniScriptCatalog.maxWatchedFiles,
+                  !seenWatchFiles.contains(canonicalPath),
+                  let identity = OmniScriptCatalog.directoryIdentity(forPath: canonicalPath)
+            else {
+                return
+            }
+            seenWatchFiles.insert(canonicalPath)
+            watchFiles.append(identity)
         }
     }
 
@@ -287,6 +302,7 @@ extension OmniScriptCatalog {
         ) {
             if state.seenIDs.insert(definition.id).inserted {
                 state.results.append(definition)
+                state.addWatchFile(resolvedURL.standardizedFileURL.path)
             } else {
                 state.collisions
                     .append("Duplicate script ID '\(definition.id)' ignored at \(definition.fileURL.path)")

@@ -424,11 +424,32 @@ final class OmniScriptLauncherRegressionTests: XCTestCase {
 
         // 4. Updating the script on disk before focus restoration finishes runs the live updated definition.
         XCTAssertTrue(controller.workspaceNavigationHandler.switchWorkspace(rawWorkspaceID: "1"))
+        let staleCopyURL = controller.omniScriptCatalog.defaultDirectoryURL
+            .deletingLastPathComponent()
+            .appendingPathComponent("stale-copy.luau")
+        try Data("-- Name: Stale Cached Focus Title\nomniwm.dispatch(omniwm.cmd.switchWorkspace(2))\n".utf8)
+            .write(to: staleCopyURL)
+        let staleScript = OmniScriptDefinition(
+            id: script.id,
+            fileURL: staleCopyURL,
+            folderURL: script.folderURL,
+            isDefaultFolder: script.isDefaultFolder,
+            relativePath: script.relativePath,
+            kind: .luau,
+            title: "Stale Cached Focus Title",
+            subtitle: script.subtitle,
+            symbol: script.symbol,
+            metadata: OmniScriptMetadata(),
+            modifiedAt: nil
+        )
         frontmostApp = nil
-        executor.perform(.runOmniScript(controller, script, "Switch Focus Updated", target))
+        executor.perform(.runOmniScript(controller, staleScript, "Switch Focus Updated", target))
         try Data("""
-        -- Name: Switch Focus Target Script
-        omniwm.dispatch(omniwm.cmd.switchWorkspace(3))
+        -- Name: Live Updated Focus Title
+        -- Reads: workspaces
+        if ctx.workspaces and #ctx.workspaces >= 3 then
+            omniwm.dispatch(omniwm.cmd.switchWorkspace(3))
+        end
         """.utf8).write(to: scriptsDir.appendingPathComponent("focus-switch.luau"))
         controller.omniScriptCatalog.refreshNow(extraFolders: [])
         frontmostApp = app
@@ -436,6 +457,8 @@ final class OmniScriptLauncherRegressionTests: XCTestCase {
         try await waitUntil {
             controller.activeWorkspace()?.id == ws3
                 && controller.settings.launcherShortcutTarget(for: "Switch Focus Updated") == script.actionID
+                && controller.settings.launcherShortcutDisplayName(for: "Switch Focus Updated")
+                == "Live Updated Focus Title"
         }
         XCTAssertTrue(presentedMessages.isEmpty)
 
@@ -465,5 +488,187 @@ final class OmniScriptLauncherRegressionTests: XCTestCase {
 
         fixture.palette.selectedMode = .scripts
         XCTAssertTrue(fixture.palette.scriptBrowser.items.contains { $0.title == "Lazy Check" })
+    }
+
+    func testCatalogDiscoversLateFileCreatedInExistingDirectoryDuringWatchInstall() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("omni-existing-late-\(UUID())")
+        let configDir = root.appendingPathComponent("config")
+        let defaultScripts = configDir.appendingPathComponent("scripts")
+        try FileManager.default.createDirectory(at: defaultScripts, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        try Data("-- Name: Existing First\nreturn\n".utf8)
+            .write(to: defaultScripts.appendingPathComponent("existing.luau"))
+        let canonicalScriptsDir = defaultScripts.resolvingSymlinksInPath().standardizedFileURL.path
+        let originalInode = try XCTUnwrap(OmniScriptCatalog.directoryIdentity(forPath: canonicalScriptsDir)?.inode)
+
+        let catalog = OmniScriptCatalog(configDirectory: configDir)
+        catalog.watchDebounceInterval = .milliseconds(25)
+        var didCreateLateFile = false
+        catalog.beforeWatchInstallHook = { [weak catalog] in
+            guard !didCreateLateFile else { return }
+            didCreateLateFile = true
+            catalog?.beforeWatchInstallHook = nil
+            try? Data("-- Name: Late Existing Dir Script\nreturn\n".utf8)
+                .write(to: defaultScripts.appendingPathComponent("late.luau"))
+        }
+        catalog.refreshNow(extraFolders: [])
+        XCTAssertTrue(didCreateLateFile)
+        XCTAssertEqual(OmniScriptCatalog.directoryIdentity(forPath: canonicalScriptsDir)?.inode, originalInode)
+        try await waitUntil {
+            catalog.scripts.contains { $0.id == "default/late.luau" && $0.title == "Late Existing Dir Script" }
+        }
+        catalog.stopWatching()
+    }
+
+    func testInPlaceFileHandleEditsTriggerCatalogWatchAndRunnerMetadataRevalidation() async throws {
+        let fixture = CommandPaletteFocusFixture()
+        defer { fixture.cleanup() }
+        let controller = fixture.controller
+        let catalog = controller.omniScriptCatalog
+        catalog.watchDebounceInterval = .milliseconds(25)
+        let scriptsDir = catalog.defaultDirectoryURL
+        try FileManager.default.createDirectory(at: scriptsDir, withIntermediateDirectories: true)
+
+        let ws1 = try XCTUnwrap(controller.workspaceManager.workspaceId(for: "1", createIfMissing: true))
+        let ws2 = try XCTUnwrap(controller.workspaceManager.workspaceId(for: "2", createIfMissing: true))
+        let tok1 = WindowToken(pid: 96_301, windowId: 96_351)
+        _ = WindowAdmissionTestSupport.track(tok1, in: ws1, controller: controller)
+        _ = WindowAdmissionTestSupport.track(
+            WindowToken(pid: 96_302, windowId: 96_352),
+            in: ws2,
+            controller: controller
+        )
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(controller)
+        _ = controller.workspaceManager.setManagedFocus(tok1, in: ws1)
+
+        let luauURL = scriptsDir.appendingPathComponent("inplace.luau")
+        try Data("-- Name: Stale Luau\nreturn\n".utf8).write(to: luauURL)
+        let shellURL = scriptsDir.appendingPathComponent("inplace.sh")
+        try Data("# Name: Stale Shell\n# Interpreter: /usr/bin/false\nexit 1\n".utf8).write(to: shellURL)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: shellURL.path)
+
+        catalog.refreshNow(extraFolders: [])
+        let staleCachedLuau = try XCTUnwrap(catalog.script(withID: "default/inplace.luau"))
+        let staleCachedShell = try XCTUnwrap(catalog.script(withID: "default/inplace.sh"))
+        let originalLuauInode = try XCTUnwrap(
+            OmniScriptCatalog.directoryIdentity(forPath: luauURL.resolvingSymlinksInPath().standardizedFileURL.path)?
+                .inode
+        )
+        let originalShellInode = try XCTUnwrap(
+            OmniScriptCatalog.directoryIdentity(forPath: shellURL.resolvingSymlinksInPath().standardizedFileURL.path)?
+                .inode
+        )
+
+        let updatedLuauHandle = try FileHandle(forUpdating: luauURL)
+        try updatedLuauHandle.truncate(atOffset: 0)
+        try updatedLuauHandle.write(contentsOf: Data("""
+        -- Name: In Place Luau
+        -- Reads: workspaces
+        if ctx.workspaces and #ctx.workspaces >= 2 then
+            omniwm.dispatch(omniwm.cmd.switchWorkspace(2))
+        end
+        """.utf8))
+        try updatedLuauHandle.synchronize()
+        try updatedLuauHandle.close()
+        XCTAssertEqual(
+            OmniScriptCatalog.directoryIdentity(forPath: luauURL.resolvingSymlinksInPath().standardizedFileURL.path)?
+                .inode,
+            originalLuauInode
+        )
+
+        let luauOutcome = await OmniScriptRunner.run(
+            staleCachedLuau,
+            controller: controller,
+            query: "In Place Luau Query"
+        ).value
+        XCTAssertEqual(luauOutcome, .executed)
+        XCTAssertEqual(controller.activeWorkspace()?.id, ws2)
+        XCTAssertEqual(
+            controller.settings.launcherShortcutDisplayName(for: "In Place Luau Query"),
+            "In Place Luau"
+        )
+
+        let updatedShellHandle = try FileHandle(forUpdating: shellURL)
+        try updatedShellHandle.truncate(atOffset: 0)
+        try updatedShellHandle.write(contentsOf: Data("""
+        # Name: In Place Shell
+        # Interpreter: /bin/sh
+        echo ok
+        """.utf8))
+        try updatedShellHandle.synchronize()
+        try updatedShellHandle.close()
+        XCTAssertEqual(
+            OmniScriptCatalog.directoryIdentity(forPath: shellURL.resolvingSymlinksInPath().standardizedFileURL.path)?
+                .inode,
+            originalShellInode
+        )
+
+        let previousZDOTDIR = ProcessInfo.processInfo.environment["ZDOTDIR"]
+        setenv("ZDOTDIR", fixture.root.path, 1)
+        defer {
+            if let previousZDOTDIR {
+                setenv("ZDOTDIR", previousZDOTDIR, 1)
+            } else {
+                unsetenv("ZDOTDIR")
+            }
+        }
+        controller.settings.launcher.shell = .zsh
+        controller.settings.launcher.shellExecutable = "/bin/zsh"
+        let envCache = LauncherEnvironmentCache(helperExecutable: try LauncherHelperTestSupport.executable)
+
+        let shellOutcome = await OmniScriptRunner.run(
+            staleCachedShell,
+            controller: controller,
+            query: "In Place Shell Query",
+            environmentCache: envCache
+        ).value
+        XCTAssertEqual(shellOutcome, .executed)
+        XCTAssertEqual(
+            controller.settings.launcherShortcutDisplayName(for: "In Place Shell Query"),
+            "In Place Shell"
+        )
+
+        try await waitUntil {
+            catalog.script(withID: "default/inplace.luau")?.title == "In Place Luau"
+                && catalog.script(withID: "default/inplace.luau")?.metadata.reads == ["workspaces"]
+                && catalog.script(withID: "default/inplace.sh")?.title == "In Place Shell"
+                && catalog.script(withID: "default/inplace.sh")?.metadata.interpreter == "/bin/sh"
+        }
+        catalog.stopWatching()
+    }
+
+    func testMetadataParserHandlesMultibyteUTF8AcrossHeaderBoundaryAndRejectsInvalidUTF8() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("omni-utf8-header-\(UUID())")
+        let scriptsDir = root.appendingPathComponent("scripts")
+        try FileManager.default.createDirectory(at: scriptsDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let boundaryURL = scriptsDir.appendingPathComponent("utf8-boundary.sh")
+        let headerPrefix = "# Name: Multibyte Boundary\n# Interpreter: /bin/sh\n# "
+        let targetByteOffset = OmniScriptMetadataParser.maxHeaderBytes - 2
+        let padCount = targetByteOffset - headerPrefix.utf8.count
+        let content = headerPrefix + String(repeating: "a", count: padCount) + "\u{2014}\necho ok\n"
+        let data = Data(content.utf8)
+        XCTAssertEqual(data[OmniScriptMetadataParser.maxHeaderBytes - 2], 0xE2)
+        XCTAssertEqual(data[OmniScriptMetadataParser.maxHeaderBytes], 0x94)
+        try data.write(to: boundaryURL)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: boundaryURL.path)
+
+        let parsed = OmniScriptMetadataParser.parse(fileURL: boundaryURL)
+        XCTAssertEqual(parsed.name, "Multibyte Boundary")
+        XCTAssertEqual(parsed.interpreter, "/bin/sh")
+
+        let discovered = OmniScriptCatalog.scan(defaultDirectory: scriptsDir, extraFolders: [])
+        XCTAssertTrue(
+            discovered.contains { $0.id == "default/utf8-boundary.sh" && $0.title == "Multibyte Boundary" }
+        )
+
+        let corruptURL = scriptsDir.appendingPathComponent("corrupt.sh")
+        let corruptBytes: [UInt8] = [
+            0x23, 0x20, 0x4E, 0x61, 0x6D, 0x65, 0x3A, 0x20, 0x42, 0x61, 0x64, 0x0A, 0xFF, 0xFE
+        ]
+        try Data(corruptBytes).write(to: corruptURL)
+        XCTAssertEqual(OmniScriptMetadataParser.parse(fileURL: corruptURL), OmniScriptMetadata())
     }
 }

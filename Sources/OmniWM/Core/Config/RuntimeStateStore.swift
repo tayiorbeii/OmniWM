@@ -441,4 +441,8 @@ extension RuntimeStateStore {
         state.unifiedSearchPickHistory = nil
         scheduleSave()
     }
+
+    func launcherShortcutDisplayName(for query: String) -> String? {
+        state.launcherShortcuts?[query.localizedLowercase]?.displayName
+    }
 }

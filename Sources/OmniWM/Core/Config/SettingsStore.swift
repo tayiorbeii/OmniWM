@@ -404,6 +404,10 @@ extension SettingsStore {
         runtimeState.launcherShortcutTarget(for: query)
     }
 
+    func launcherShortcutDisplayName(for query: String) -> String? {
+        runtimeState.launcherShortcutDisplayName(for: query)
+    }
+
     func launcherLaunches(for targetID: String) -> [LauncherLaunch] {
         runtimeState.launcherLaunches(for: targetID)
     }

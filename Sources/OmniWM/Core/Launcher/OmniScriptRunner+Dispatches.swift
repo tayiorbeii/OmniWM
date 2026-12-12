@@ -221,8 +221,10 @@ extension OmniScriptRunner {
         message: String,
         line: Int?,
         source: String?,
-        controller: WMController
+        controller: WMController,
+        titleOverride: String? = nil
     ) -> RunResult {
+        let title = titleOverride ?? script.title
         let formatted: String = if let line {
             if let source, source != script.fileURL.lastPathComponent {
                 "\(source):\(line): \(message)"
@@ -234,13 +236,13 @@ extension OmniScriptRunner {
         }
         Log.config.error("OmniScript \(script.relativePath): \(formatted)")
         LauncherExecution.shared.outcome = LauncherExecution.Outcome(
-            name: script.title,
+            name: title,
             message: formatted,
             output: "",
             failed: true
         )
         controller.commandHandler.scriptNotice.showTransient(
-            "\(script.title): \(formatted)",
+            "\(title): \(formatted)",
             at: controller.currentMouseLocation()
         )
         return .failed(formatted)

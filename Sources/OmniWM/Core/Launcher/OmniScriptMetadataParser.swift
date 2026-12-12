@@ -35,11 +35,42 @@ enum OmniScriptMetadataParser {
         guard let data = try? handle.read(upToCount: maxHeaderBytes),
               !data.isEmpty,
               !data.contains(0),
-              let text = String(data: data, encoding: .utf8)
+              let text = decodeHeaderPrefix(data)
         else {
             return OmniScriptMetadata()
         }
         return parse(text: text)
+    }
+
+    private static func decodeHeaderPrefix(_ data: Data) -> String? {
+        if let exact = String(data: data, encoding: .utf8) {
+            return exact
+        }
+        guard data.count == maxHeaderBytes, data.count > 1 else {
+            return nil
+        }
+        for trim in 1 ... min(3, data.count - 1) {
+            let suffix = data.suffix(trim)
+            guard let lead = suffix.first,
+                  let expectedLength = utf8LeadByteSequenceLength(lead),
+                  trim < expectedLength,
+                  suffix.dropFirst().allSatisfy({ ($0 & 0xC0) == 0x80 }),
+                  let decoded = String(data: data.dropLast(trim), encoding: .utf8)
+            else {
+                continue
+            }
+            return decoded
+        }
+        return nil
+    }
+
+    private static func utf8LeadByteSequenceLength(_ byte: UInt8) -> Int? {
+        switch byte {
+        case 0xC2 ... 0xDF: 2
+        case 0xE0 ... 0xEF: 3
+        case 0xF0 ... 0xF4: 4
+        default: nil
+        }
     }
 
     static func stripUTF8BOM(_ text: String) -> String {

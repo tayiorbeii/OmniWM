@@ -14,8 +14,22 @@ enum OmniScriptRunner {
         let script: OmniScriptDefinition
         let fileURL: URL
         let normalizedBody: String
+        let metadata: OmniScriptMetadata
+        let title: String
         let hyperMask: UInt32
         let target: ConfigScriptTarget
+    }
+
+    private struct LoadedLuauSource: Sendable {
+        let normalizedBody: String
+        let canonicalURL: URL
+        let metadata: OmniScriptMetadata
+        let title: String
+    }
+
+    private struct FreshExecutableMetadata: Sendable {
+        let metadata: OmniScriptMetadata
+        let title: String
     }
 
     private struct LuauExecutionResult {
@@ -35,34 +49,16 @@ enum OmniScriptRunner {
         environmentCache: LauncherEnvironmentCache = .shared
     ) -> Task<RunResult, Never> {
         if script.kind == .executable {
-            let entry = LauncherEntry(
-                name: script.title,
-                kind: .script,
-                path: script.fileURL.path,
-                workingDirectory: script.metadata.workingDirectory ?? "",
-                interpreter: script.metadata.interpreter ?? "",
-                terminal: script.metadata.terminal ?? .background
-            )
-            let task = LauncherExecution.shared.run(
-                entry,
-                controller: controller,
-                query: query,
-                targetID: script.actionID,
-                presentSettingsOnFailure: false,
-                environmentCache: environmentCache
-            )
             return Task { @MainActor [weak controller] in
-                let runOutcome = await task.value
-                if !runOutcome.failed {
-                    return .executed
+                guard let controller else {
+                    return .failed("Workspace controller is unavailable.")
                 }
-                if let controller {
-                    controller.commandHandler.scriptNotice.showTransient(
-                        "\(script.title): \(runOutcome.message)",
-                        at: controller.currentMouseLocation()
-                    )
-                }
-                return .failed(runOutcome.message)
+                return await executeExecutable(
+                    script,
+                    controller: controller,
+                    query: query,
+                    environmentCache: environmentCache
+                )
             }
         }
         return Task { @MainActor in
@@ -75,9 +71,11 @@ enum OmniScriptRunner {
         controller: WMController,
         query: String = ""
     ) async -> RunResult {
+        var resolvedTitle = script.title
         do {
             try Task.checkCancellation()
             let context = try await loadLuauContext(for: script, controller: controller)
+            resolvedTitle = context.title
             let execution = try await invokeLuauScript(context, controller: controller)
             try Task.checkCancellation()
             try await applyExecutionDispatches(
@@ -90,17 +88,64 @@ enum OmniScriptRunner {
             controller.settings.recordLauncherLaunch(
                 targetID: script.actionID,
                 query: query,
-                displayName: script.title
+                displayName: context.title
             )
             return .executed
         } catch {
-            return handleLuauExecutionFailure(error, script: script, controller: controller)
+            return handleLuauExecutionFailure(error, script: script, title: resolvedTitle, controller: controller)
         }
     }
 }
 
 @MainActor
 extension OmniScriptRunner {
+    private static func executeExecutable(
+        _ script: OmniScriptDefinition,
+        controller: WMController,
+        query: String,
+        environmentCache: LauncherEnvironmentCache
+    ) async -> RunResult {
+        guard !Task.isCancelled else { return .failed("Script execution was cancelled.") }
+        let fileURL = script.fileURL
+        let fresh = await Task.detached(priority: .userInitiated) {
+            let resolved = fileURL.resolvingSymlinksInPath()
+            let metadata = OmniScriptMetadataParser.parse(fileURL: resolved)
+            let title = metadata.name ?? OmniScriptMetadataParser.humanizedTitle(from: fileURL)
+            return FreshExecutableMetadata(metadata: metadata, title: title)
+        }.value
+        guard !Task.isCancelled else { return .failed("Script execution was cancelled.") }
+        let entry = LauncherEntry(
+            name: fresh.title,
+            kind: .script,
+            path: fileURL.path,
+            workingDirectory: fresh.metadata.workingDirectory ?? "",
+            interpreter: fresh.metadata.interpreter ?? "",
+            terminal: fresh.metadata.terminal ?? .background
+        )
+        let executionTask = LauncherExecution.shared.run(
+            entry,
+            controller: controller,
+            query: query,
+            targetID: script.actionID,
+            presentSettingsOnFailure: false,
+            environmentCache: environmentCache
+        )
+        let runOutcome = await withTaskCancellationHandler {
+            await executionTask.value
+        } onCancel: {
+            executionTask.cancel()
+        }
+        guard !Task.isCancelled else { return .failed("Script execution was cancelled.") }
+        if !runOutcome.failed {
+            return .executed
+        }
+        controller.commandHandler.scriptNotice.showTransient(
+            "\(fresh.title): \(runOutcome.message)",
+            at: controller.currentMouseLocation()
+        )
+        return .failed(runOutcome.message)
+    }
+
     private static func loadLuauContext(
         for script: OmniScriptDefinition,
         controller: WMController
@@ -109,15 +154,17 @@ extension OmniScriptRunner {
         let hyperMask = controller.settings.hyperKeyModifiers.carbonMask
         let fileURL = script.fileURL
         let maximumBytes = ConfigScriptLoader.sourceLimit
-        let (normalizedBody, canonicalURL) = try await Task.detached(priority: .userInitiated) {
+        let loaded = try await Task.detached(priority: .userInitiated) {
             try Task.checkCancellation()
             return try Self.readNormalizedLuauSource(at: fileURL, maximumBytes: maximumBytes)
         }.value
         try Task.checkCancellation()
         return LuauInvocationContext(
             script: script,
-            fileURL: canonicalURL,
-            normalizedBody: normalizedBody,
+            fileURL: loaded.canonicalURL,
+            normalizedBody: loaded.normalizedBody,
+            metadata: loaded.metadata,
+            title: loaded.title,
             hyperMask: hyperMask,
             target: target
         )
@@ -126,6 +173,7 @@ extension OmniScriptRunner {
     private static func handleLuauExecutionFailure(
         _ error: Error,
         script: OmniScriptDefinition,
+        title: String,
         controller: WMController
     ) -> RunResult {
         if error is CancellationError || Task.isCancelled {
@@ -137,7 +185,8 @@ extension OmniScriptRunner {
                 message: scriptError.message,
                 line: scriptError.line,
                 source: scriptError.source,
-                controller: controller
+                controller: controller,
+                titleOverride: title
             )
         }
         return reportFailure(
@@ -145,7 +194,8 @@ extension OmniScriptRunner {
             message: error.localizedDescription,
             line: nil,
             source: nil,
-            controller: controller
+            controller: controller,
+            titleOverride: title
         )
     }
 
@@ -183,14 +233,21 @@ extension OmniScriptRunner {
     private nonisolated static func readNormalizedLuauSource(
         at fileURL: URL,
         maximumBytes: Int
-    ) throws -> (String, URL) {
+    ) throws -> LoadedLuauSource {
         let targetURL = try SettingsFileAccess.settingsTarget(for: fileURL)
         let canonical = try SettingsFileAccess.canonicalURL(for: targetURL)
         let contents = try SettingsFileAccess.readContents(at: canonical, maximumBytes: maximumBytes)
         guard let rawText = String(data: contents.data, encoding: .utf8) else {
             throw ConfigScriptError(line: nil, message: "Luau scripts must be valid UTF-8.")
         }
-        return (OmniScriptMetadataParser.normalizeLuauSourceText(rawText), canonical)
+        let metadata = OmniScriptMetadataParser.parse(text: rawText)
+        let title = metadata.name ?? OmniScriptMetadataParser.humanizedTitle(from: fileURL)
+        return LoadedLuauSource(
+            normalizedBody: OmniScriptMetadataParser.normalizeLuauSourceText(rawText),
+            canonicalURL: canonical,
+            metadata: metadata,
+            title: title
+        )
     }
 
     private static func invokeLuauScript(
@@ -198,7 +255,7 @@ extension OmniScriptRunner {
         controller: WMController
     ) async throws -> LuauExecutionResult {
         let callbackOffset = 2
-        let wrappedData = try wrappedCallbackLuauSource(context.normalizedBody, reads: context.script.metadata.reads)
+        let wrappedData = try wrappedCallbackLuauSource(context.normalizedBody, reads: context.metadata.reads)
         let wrappedGeneration = controller.configScriptLoader.makeGeneration()
         let fileName = context.fileURL.lastPathComponent
         do {
@@ -240,7 +297,7 @@ extension OmniScriptRunner {
         let generation = controller.configScriptLoader.makeGeneration()
         let wrappedData = try wrappedDeclarationLuauSource(
             context.normalizedBody,
-            reads: context.script.metadata.reads
+            reads: context.metadata.reads
         )
         let fileName = context.fileURL.lastPathComponent
         do {
@@ -249,7 +306,7 @@ extension OmniScriptRunner {
                 source: wrappedData,
                 hyperMask: context.hyperMask
             )
-            let preferredName = context.script.metadata.name
+            let preferredName = context.metadata.name
             let command = preferredName.flatMap { name in evaluation.namedCommands.first { $0.name == name } }
                 ?? evaluation.namedCommands.first { $0.name != "__omni_script__" }
                 ?? evaluation.namedCommands.first
