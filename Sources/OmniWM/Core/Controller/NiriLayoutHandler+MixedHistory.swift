@@ -47,12 +47,13 @@ extension NiriLayoutHandler {
                     isExcluded: isExcluded
                 )
             }
-            requestLayoutCommandRelayout(in: other)
             reconcileRememberedFocusAfterHistoryReplay(
                 in: other,
                 engine: engine,
-                controller: controller
+                controller: controller,
+                preservesRememberedSelection: true
             )
+            requestLayoutCommandRelayout(in: other)
         }
         if stepped,
            let followed,
@@ -130,7 +131,8 @@ extension NiriLayoutHandler {
     func reconcileRememberedFocusAfterHistoryReplay(
         in workspaceId: WorkspaceDescriptor.ID,
         engine: NiriLayoutEngine,
-        controller: WMController
+        controller: WMController,
+        preservesRememberedSelection: Bool = false
     ) {
         let manager = controller.workspaceManager
         guard manager.activeLayoutKind(for: workspaceId) == .niri else { return }
@@ -146,9 +148,29 @@ extension NiriLayoutHandler {
             engine: engine,
             manager: manager
         )
+        if preservesRememberedSelection {
+            syncViewportSelectionWithReconciledFocus(desired, in: workspaceId, engine: engine, manager: manager)
+        }
         normalizeTransientHiddenStateForFocusResolution(desired.primary, in: workspaceId, manager: manager)
         normalizeTransientHiddenStateForFocusResolution(desired.tiled, in: workspaceId, manager: manager)
         applyReconciledRememberedFocus(desired, in: workspaceId, manager: manager)
+    }
+
+    private func syncViewportSelectionWithReconciledFocus(
+        _ desired: ReconciledRememberedFocus,
+        in workspaceId: WorkspaceDescriptor.ID,
+        engine: NiriLayoutEngine,
+        manager: WorkspaceManager
+    ) {
+        let preferredToken = desired.primary.flatMap {
+            isValidRememberedTiledToken($0, in: workspaceId, engine: engine, manager: manager) ? $0 : nil
+        } ?? desired.tiled
+        let preferredNodeId = preferredToken.flatMap { engine.findNode(for: $0, in: workspaceId)?.id }
+        guard manager.niriViewportState(for: workspaceId).selectedNodeId != preferredNodeId else { return }
+
+        manager.withNiriViewportState(for: workspaceId) { state in
+            state.selectedNodeId = preferredNodeId
+        }
     }
 
     private func resolvedRememberedFocus(

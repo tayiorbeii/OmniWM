@@ -70,7 +70,8 @@ extension WMController {
                 niriLayoutHandler.reconcileRememberedFocusAfterHistoryReplay(
                     in: niriId,
                     engine: niriEngine,
-                    controller: self
+                    controller: self,
+                    preservesRememberedSelection: niriId != workspaceId
                 )
             }
         }
