@@ -52,7 +52,7 @@ extension AXEventHandler {
               departingEntry.mode == .floating,
               let monitorId = controller.workspaceManager.monitorId(for: departingEntry.workspaceId),
               controller.workspaceManager.activeWorkspace(on: monitorId)?.id == departingEntry.workspaceId,
-              let preferredTiledToken = controller.workspaceManager.preferredFocusToken(
+              let preferredTiledToken = controller.workspaceManager.preferredVisibleTiledFocusToken(
                   in: departingEntry.workspaceId
               ),
               preferredTiledToken != departingToken,
@@ -96,7 +96,7 @@ extension AXEventHandler {
               departingToken.pid == pid,
               let departingEntry = controller.workspaceManager.entry(for: departingToken),
               departingEntry.mode == .floating,
-              let preferredTiledToken = controller.workspaceManager.preferredFocusToken(
+              let preferredTiledToken = controller.workspaceManager.preferredVisibleTiledFocusToken(
                   in: departingEntry.workspaceId
               ),
               preferredTiledToken != departingToken,
