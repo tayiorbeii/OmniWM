@@ -53,11 +53,20 @@ final class PaletteItemHotkeyTests: XCTestCase {
         XCTAssertEqual(ActionCatalog.spec(for: .applyLayoutRecipe(recipeName)), recipeSpec)
         XCTAssertEqual(ActionCatalog.layoutRecipeName(for: recipeActionID), recipeName)
 
-        for badSuffix in ["", "   ", " leading", "trailing ", "line1\nline2"] {
-            XCTAssertNil(ActionCatalog.scriptCommandSpec(name: badSuffix))
-            XCTAssertNil(ActionCatalog.layoutRecipeSpec(name: badSuffix))
-            XCTAssertNil(ActionCatalog.spec(for: ActionCatalog.scriptCommandPrefix + badSuffix))
-            XCTAssertNil(ActionCatalog.spec(for: ActionCatalog.layoutRecipePrefix + badSuffix))
+        for badName in ["", "   ", "line1\nline2", "\u{0007}"] {
+            XCTAssertNil(ActionCatalog.scriptCommandSpec(name: badName))
+            XCTAssertNil(ActionCatalog.layoutRecipeSpec(name: badName))
+            XCTAssertNil(ActionCatalog.spec(for: ActionCatalog.scriptCommandPrefix + badName))
+            XCTAssertNil(ActionCatalog.spec(for: ActionCatalog.layoutRecipePrefix + badName))
+        }
+        for untrimmed in [" leading", "trailing "] {
+            XCTAssertNil(ActionCatalog.scriptCommandSpec(name: untrimmed))
+            XCTAssertNil(ActionCatalog.spec(for: ActionCatalog.scriptCommandPrefix + untrimmed))
+            XCTAssertEqual(
+                ActionCatalog.layoutRecipeSpec(name: untrimmed)?.id,
+                ActionCatalog.layoutRecipePrefix + untrimmed.trimmingCharacters(in: .whitespaces)
+            )
+            XCTAssertNil(ActionCatalog.spec(for: ActionCatalog.layoutRecipePrefix + untrimmed))
         }
     }
 
@@ -329,6 +338,245 @@ final class PaletteItemHotkeyTests: XCTestCase {
             navigation.route,
             SettingsRoute(section: .hotkeys, itemID: ActionCatalog.shortcutActionID(for: entry))
         )
+    }
+
+    func testRemovedScriptCommandAndRecipeStopLiveRegistrationWhilePreservingSavedRow() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let controller = makeController(root)
+        let settings = controller.settings
+        settings.onDynamicHotkeysChanged = { [weak controller] in
+            guard let controller else { return }
+            controller.updateHotkeyBindings(controller.settings.hotkeyBindings)
+        }
+
+        let script = ConfigScriptController(
+            fileURL: root.appendingPathComponent("init.luau"),
+            settings: settings
+        ) { [weak controller] resolution in
+            controller?.updateHotkeyBindings(settings.hotkeyBindings, scriptResolution: resolution)
+        }
+        controller.configScript = script
+        settings.liveScriptCommandNamesForHotkeys = { [weak controller] in
+            controller?.configScript?.acceptedCommands.map(\.name) ?? []
+        }
+
+        let mask = HyperKeyModifiers.default.carbonMask
+        let withCommand = try await ConfigScriptLoader().evaluate(
+            Data("omniwm.command('Quick Ping', function() end)".utf8),
+            hyperMask: mask
+        )
+        XCTAssertTrue(script.apply(ConfigScriptLoad(versions: [:], result: .success(withCommand)), hyperMask: mask))
+        settings.layoutRecipes = [SavedLayoutRecipe(name: "Morning", group: "Work", action: .summon)]
+
+        let scriptActionID = ActionCatalog.scriptCommandPrefix + "Quick Ping"
+        let recipeActionID = ActionCatalog.layoutRecipePrefix + "Morning"
+        let recipeChord = HotkeyTrigger.chord(
+            KeyBinding(keyCode: UInt32(kVK_ANSI_L), modifiers: UInt32(optionKey | shiftKey))
+        )
+        settings.updateTrigger(for: scriptActionID, newTrigger: sampleChord)
+        settings.updateTrigger(for: recipeActionID, newTrigger: recipeChord)
+        controller.updateHotkeyBindings(settings.hotkeyBindings)
+
+        XCTAssertTrue(controller.hotkeys.configuration.bindings.contains { $0.id == scriptActionID })
+        XCTAssertTrue(controller.hotkeys.configuration.bindings.contains { $0.id == recipeActionID })
+
+        let withoutCommand = try await ConfigScriptLoader().evaluate(Data(), hyperMask: mask)
+        XCTAssertTrue(
+            script.apply(ConfigScriptLoad(versions: [:], result: .success(withoutCommand)), hyperMask: mask)
+        )
+        settings.layoutRecipes = []
+
+        XCTAssertEqual(settings.hotkeyBindings.first { $0.id == scriptActionID }?.binding, sampleChord)
+        XCTAssertEqual(settings.hotkeyBindings.first { $0.id == recipeActionID }?.binding, recipeChord)
+        XCTAssertFalse(controller.hotkeys.configuration.bindings.contains { $0.id == scriptActionID })
+        XCTAssertFalse(controller.hotkeys.configuration.bindings.contains { $0.id == recipeActionID })
+
+        settings.layoutRecipes = [SavedLayoutRecipe(name: "Morning", group: "Work", action: .summon)]
+        XCTAssertTrue(script.apply(ConfigScriptLoad(versions: [:], result: .success(withCommand)), hyperMask: mask))
+        XCTAssertTrue(controller.hotkeys.configuration.bindings.contains { $0.id == scriptActionID })
+        XCTAssertTrue(controller.hotkeys.configuration.bindings.contains { $0.id == recipeActionID })
+    }
+
+    func testRemovingAppEntryGainingBundleIDClearsBothUUIDAndBundleShortcuts() throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        var warnings: [Bool] = []
+        var opened: [URL] = []
+        var environment = CommandPaletteEnvironment()
+        environment.runningApplicationForResult = { _ in nil }
+        environment.openApplication = { url, completion in
+            opened.append(url)
+            completion(nil)
+        }
+        environment.recordLauncherLaunch = { _, _, _, _ in }
+        environment.confirmLauncherEntryRemoval = { _, clearsShortcut, _, reply in
+            warnings.append(clearsShortcut)
+            reply(true)
+        }
+        let controller = makeController(root, environment: environment)
+        let settings = controller.settings
+
+        let bundleID = "org.omniwm.tests.later-gained"
+        let bundleURL = root.appendingPathComponent("Later Gained.app", isDirectory: true)
+        var entry = LauncherEntry()
+        entry.name = "Later Gained"
+        entry.kind = .application
+        entry.path = bundleURL.path
+        settings.launcher.entries = [entry]
+
+        let uuidActionID = ActionCatalog.launcherEntryPrefix + entry.id.uuidString
+        let bundleActionID = ActionCatalog.openAppPrefix + bundleID
+        settings.updateTrigger(for: uuidActionID, newTrigger: sampleChord)
+
+        let contents = bundleURL.appendingPathComponent("Contents", isDirectory: true)
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+        try PropertyListSerialization.data(
+            fromPropertyList: ["CFBundleIdentifier": bundleID, "CFBundlePackageType": "APPL"],
+            format: .xml, options: 0
+        ).write(to: contents.appendingPathComponent("Info.plist"))
+        settings.reconcileDynamicHotkeys()
+
+        XCTAssertEqual(ActionCatalog.shortcutActionID(for: entry, in: settings.hotkeyBindings), uuidActionID)
+        XCTAssertEqual(
+            controller.commandHandler.handleHotkeyInvocation(
+                HotkeyInvocation(command: .runLauncherEntry(entry.id.uuidString))
+            ),
+            .executed
+        )
+        XCTAssertEqual(opened, [bundleURL])
+
+        let secondChord = HotkeyTrigger.chord(
+            KeyBinding(keyCode: UInt32(kVK_ANSI_B), modifiers: UInt32(optionKey | shiftKey))
+        )
+        settings.updateTrigger(for: bundleActionID, newTrigger: secondChord)
+
+        controller.commandPaletteController.removeLauncherEntry(entry.id, settings: settings)
+        XCTAssertEqual(warnings, [true])
+        XCTAssertFalse(settings.hotkeyBindings.contains { $0.id == uuidActionID })
+        XCTAssertFalse(settings.hotkeyBindings.contains { $0.id == bundleActionID })
+    }
+
+    func testRecipeShortcutIDsTrimWhitespaceAndDistinguishCanonicalBytes() throws {
+        let nfc = "Caf\u{00E9}"
+        let nfd = "Cafe\u{0301}"
+        XCTAssertNotEqual(Array(nfc.utf8), Array(nfd.utf8))
+
+        let paddedSpec = try XCTUnwrap(ActionCatalog.layoutRecipeSpec(name: "  \(nfc)  "))
+        let nfdSpec = try XCTUnwrap(ActionCatalog.layoutRecipeSpec(name: nfd))
+        XCTAssertEqual(paddedSpec.id, ActionCatalog.layoutRecipePrefix + nfc)
+        XCTAssertNotEqual(paddedSpec.id, nfdSpec.id)
+        XCTAssertNotEqual(paddedSpec.command, nfdSpec.command)
+        XCTAssertEqual(ActionCatalog.layoutRecipeName(for: paddedSpec.id).map { Array($0.utf8) }, Array(nfc.utf8))
+        XCTAssertEqual(ActionCatalog.layoutRecipeName(for: nfdSpec.id).map { Array($0.utf8) }, Array(nfd.utf8))
+        XCTAssertNil(ActionCatalog.spec(for: ActionCatalog.layoutRecipePrefix + nfd))
+
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let settings = makeSettings(root)
+        settings.layoutRecipes = [
+            SavedLayoutRecipe(name: "  \(nfc)  ", group: "MissingNFC", action: .summon),
+            SavedLayoutRecipe(name: nfd, group: "MissingNFD", action: .summon)
+        ]
+
+        let resolved = try HotkeyBindingRegistry.resolve([
+            PersistedHotkeyBinding(id: paddedSpec.id, trigger: sampleChord),
+            PersistedHotkeyBinding(id: nfdSpec.id, trigger: sampleChord)
+        ])
+        XCTAssertEqual(resolved.filter { $0.id == paddedSpec.id || $0.id == nfdSpec.id }.count, 2)
+        XCTAssertEqual(Set(settings.hotkeyBindings.map(\.id)).intersection([paddedSpec.id, nfdSpec.id]), [
+            paddedSpec.id,
+            nfdSpec.id
+        ])
+        XCTAssertTrue(settings.isCommandFeatureEnabled(paddedSpec.command))
+        XCTAssertTrue(settings.isCommandFeatureEnabled(nfdSpec.command))
+    }
+
+    func testFocusedActionIDSelectsExactDuplicateNamedLauncherEntry() throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let settings = makeSettings(root)
+
+        var first = LauncherEntry()
+        first.name = "Backup"
+        first.kind = .script
+        first.path = "/tmp/backup-a.sh"
+
+        var second = LauncherEntry()
+        second.name = "Backup"
+        second.kind = .script
+        second.path = "/tmp/backup-b.sh"
+
+        settings.launcher.entries = [first, second]
+        let firstID = ActionCatalog.shortcutActionID(for: first)
+        let secondID = ActionCatalog.shortcutActionID(for: second)
+
+        let focused = HotkeySettingsDisplayModel.search(
+            "",
+            bindings: settings.hotkeyBindings,
+            focusedActionID: secondID
+        )
+        XCTAssertEqual(focused.flatMap(\.bindings).map(\.id), [secondID])
+
+        let searched = HotkeySettingsDisplayModel.search(
+            "Backup",
+            bindings: settings.hotkeyBindings,
+            focusedActionID: secondID,
+            titleResolver: { binding in
+                if case let .runLauncherEntry(id) = binding.command,
+                   let entry = settings.launcher.entries.first(where: { $0.id.uuidString == id })
+                {
+                    return "Run \(entry.name)"
+                }
+                return binding.command.displayName
+            }
+        )
+        XCTAssertEqual(Set(searched.flatMap(\.bindings).map(\.id)), Set([firstID, secondID]))
+    }
+
+    func testCommandsPaletteDisplaysAndSearchesConfiguredScriptCommandShortcuts() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let controller = makeController(root)
+        let script = ConfigScriptController(
+            fileURL: root.appendingPathComponent("init.luau"),
+            settings: controller.settings
+        ) { _ in }
+        controller.configScript = script
+        controller.settings.liveScriptCommandNamesForHotkeys = { [weak controller] in
+            controller?.configScript?.acceptedCommands.map(\.name) ?? []
+        }
+
+        let mask = HyperKeyModifiers.default.carbonMask
+        let evaluation = try await ConfigScriptLoader().evaluate(
+            Data("omniwm.command('Arrange Windows', function() end)".utf8),
+            hyperMask: mask
+        )
+        XCTAssertTrue(script.apply(ConfigScriptLoad(versions: [:], result: .success(evaluation)), hyperMask: mask))
+
+        let scriptActionID = ActionCatalog.scriptCommandPrefix + "Arrange Windows"
+        var initialItem = try XCTUnwrap(
+            CommandPaletteSearch.buildCommandItems(from: controller).first { $0.id == scriptActionID }
+        )
+        XCTAssertEqual(initialItem.shortcut, "Unassigned")
+        XCTAssertFalse(initialItem.hasShortcut)
+
+        controller.settings.updateTrigger(for: scriptActionID, newTrigger: sampleChord)
+        let assignedItem = try XCTUnwrap(
+            CommandPaletteSearch.buildCommandItems(from: controller).first { $0.id == scriptActionID }
+        )
+        XCTAssertTrue(assignedItem.hasShortcut)
+        XCTAssertEqual(assignedItem.shortcut, sampleChord.displayString)
+        let chordTerm = try XCTUnwrap(sampleChord.chordBinding?.humanReadableString)
+        XCTAssertTrue(
+            assignedItem.shortcutSearchTerms.contains(ActionCatalog.normalizedSearchTerm(chordTerm)),
+            "\(assignedItem.shortcutSearchTerms)"
+        )
+        guard case .configFunction = assignedItem.spec.command else {
+            return XCTFail("Expected Commands palette item to retain configFunction execution")
+        }
+        initialItem = assignedItem
+        XCTAssertEqual(initialItem.id, scriptActionID)
     }
 
     private func recipeGroupEnvironment() -> CommandPaletteEnvironment {

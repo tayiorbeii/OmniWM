@@ -6,10 +6,38 @@ import Foundation
 extension SettingsStore {
     func isCommandFeatureEnabled(_ command: HotkeyCommand) -> Bool {
         switch command {
-        case .presentation(.overview): overview.enabled
-        case .presentation(.quakeTerminal): quakeTerminal.enabled
-        default: true
+        case .presentation(.overview): return overview.enabled
+        case .presentation(.quakeTerminal): return quakeTerminal.enabled
+        case let .runLauncherEntry(entryID):
+            return launcher.entries.contains { $0.id.uuidString == entryID }
+        case let .runScriptCommand(name):
+            return (liveScriptCommandNamesForHotkeys?() ?? []).contains(name)
+        case let .applyLayoutRecipe(key):
+            guard let targetName = ActionCatalog.decodeLayoutRecipeKey(key) else { return false }
+            let targetBytes = Array(targetName.utf8)
+            return layoutRecipes.contains {
+                SavedWindowGroup.normalizedName($0.name).map { Array($0.utf8) } == targetBytes
+            }
+        default: return true
         }
+    }
+
+    func enabledAssignedDynamicHotkeyIDs(in bindings: [HotkeyBinding]) -> Set<String> {
+        Set(bindings.compactMap { row in
+            switch row.command {
+            case .runLauncherEntry,
+                 .runScriptCommand,
+                 .applyLayoutRecipe:
+                guard !row.binding.isUnassigned || row.modeKey != nil,
+                      isCommandFeatureEnabled(row.command)
+                else {
+                    return nil
+                }
+                return row.id
+            default:
+                return nil
+            }
+        })
     }
 
     func updateBinding(for commandId: String, newBinding: KeyBinding) {
@@ -24,12 +52,14 @@ extension SettingsStore {
             trigger: newTrigger,
             modeKey: hotkeyBindings[index].modeKey
         )
+        lastEnabledAssignedDynamicIDs = enabledAssignedDynamicHotkeyIDs(in: hotkeyBindings)
     }
 
     func updateModeKey(for commandId: String, newModeKey: KeyBinding?) {
         guard let index = hotkeyBindings.firstIndex(where: { $0.id == commandId }) else { return }
         guard !hotkeyBindings[index].command.isPresentationLocal else { return }
         hotkeyBindings[index].modeKey = HotkeyBindingRegistry.canonicalizeModeKey(newModeKey)
+        lastEnabledAssignedDynamicIDs = enabledAssignedDynamicHotkeyIDs(in: hotkeyBindings)
     }
 
     func clearBinding(for commandId: String) {
@@ -60,13 +90,14 @@ struct DynamicHotkeyInputs: Equatable {
     let bundleIDs: Set<String>
     let launcherEntryIDs: Set<UUID>
     let scriptCommandNames: Set<String>
-    let layoutRecipeNames: Set<String>
+    let layoutRecipeKeys: Set<String>
 }
 
 extension SettingsStore {
     func resetHotkeysToDefaults() {
         hyperKeyModifiers = SettingsStore.defaultExport.hyperKeyModifiers
         hotkeyBindings = withDynamicHotkeys(HotkeyBindingRegistry.defaults())
+        lastEnabledAssignedDynamicIDs = enabledAssignedDynamicHotkeyIDs(in: hotkeyBindings)
         systemHyperTrigger = SettingsStore.defaultExport.systemHyperTrigger
     }
 
@@ -76,7 +107,8 @@ extension SettingsStore {
         let bundleIDs = launcher.entries.compactMap(\.bundleIdentifier)
         let launcherEntryIDs = launcher.entries.filter { $0.bundleIdentifier == nil }.map(\.id)
         let scriptCommandNames = liveScriptCommandNamesForHotkeys?() ?? []
-        let layoutRecipeNames = layoutRecipes.map(\.name).filter(ActionCatalog.isValidPaletteItemName)
+        let layoutRecipeNames = layoutRecipes.compactMap { SavedWindowGroup.normalizedName($0.name) }
+        let layoutRecipeKeys = layoutRecipeNames.compactMap { ActionCatalog.layoutRecipeKey(forName: $0) }
         let inputs = DynamicHotkeyInputs(
             bindings: bindings,
             workspaceNames: Set(workspaceNames),
@@ -84,7 +116,7 @@ extension SettingsStore {
             bundleIDs: Set(bundleIDs),
             launcherEntryIDs: Set(launcherEntryIDs),
             scriptCommandNames: Set(scriptCommandNames),
-            layoutRecipeNames: Set(layoutRecipeNames)
+            layoutRecipeKeys: Set(layoutRecipeKeys)
         )
         if let lastDynamicHotkeys, lastDynamicHotkeys.inputs == inputs { return lastDynamicHotkeys.result }
         let afterOpenApp = HotkeyBindingRegistry.reconcilingOpenAppBindings(
@@ -114,11 +146,15 @@ extension SettingsStore {
 
     func reconcileDynamicHotkeys() {
         let reconciled = withDynamicHotkeys(hotkeyBindings)
-        if reconciled != hotkeyBindings {
+        let bindingsChanged = reconciled != hotkeyBindings
+        if bindingsChanged {
             hotkeyBindings = reconciled
-            if !isApplyingExport {
-                onDynamicHotkeysChanged?()
-            }
+        }
+        let enabledAssigned = enabledAssignedDynamicHotkeyIDs(in: hotkeyBindings)
+        let availabilityChanged = enabledAssigned != lastEnabledAssignedDynamicIDs
+        lastEnabledAssignedDynamicIDs = enabledAssigned
+        if (bindingsChanged || availabilityChanged), !isApplyingExport {
+            onDynamicHotkeysChanged?()
         }
     }
 }

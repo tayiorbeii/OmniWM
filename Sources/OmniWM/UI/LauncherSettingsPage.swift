@@ -22,7 +22,7 @@ struct LauncherSettingsPage: View {
         Form {
             Section("Saved Entries") {
                 ForEach(settings.launcher.entries) { entry in
-                    let actionID = ActionCatalog.shortcutActionID(for: entry)
+                    let actionID = ActionCatalog.shortcutActionID(for: entry, in: settings.hotkeyBindings)
                     HStack {
                         Label(entry.name, systemImage: entry.symbol)
                         Spacer()
@@ -150,7 +150,8 @@ struct LauncherSettingsPage: View {
 
     func configureShortcut(for entry: LauncherEntry) {
         settings.reconcileDynamicHotkeys()
-        navigation.request(SettingsRoute(section: .hotkeys, itemID: ActionCatalog.shortcutActionID(for: entry)))
+        let actionID = ActionCatalog.shortcutActionID(for: entry, in: settings.hotkeyBindings)
+        navigation.request(SettingsRoute(section: .hotkeys, itemID: actionID))
     }
 
     func configureShortcut(bundleID: String) {

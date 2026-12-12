@@ -13,6 +13,7 @@ struct HotkeySettingsView: View {
     @State private var captureRejection: String?
     @State private var hyperTriggerError: String?
     @State private var searchText: String = ""
+    @State private var focusedActionID: String?
     @State private var confirmsResetToDefaults = false
     @State private var inputMonitoringStatus = HotkeyInputMonitoringStatus(
         granted: HotkeyCenter.inputMonitoringAccessGranted()
@@ -24,14 +25,17 @@ struct HotkeySettingsView: View {
         let groups = HotkeySettingsDisplayModel.search(
             searchText,
             bindings: settings.hotkeyBindings,
+            focusedActionID: focusedActionID,
             presentationShortcuts: presentationShortcuts,
             titleResolver: resolvedDisplayTitle,
             extraSearchTerms: dynamicSearchTerms
         )
-        let scriptBindings = HotkeySettingsDisplayModel.search(
-            searchText,
-            scriptBindings: controller.configScript?.acceptedBindings ?? []
-        )
+        let scriptBindings = focusedActionID == nil
+            ? HotkeySettingsDisplayModel.search(
+                searchText,
+                scriptBindings: controller.configScript?.acceptedBindings ?? []
+            )
+            : []
         let shiftedCharacters = SecureInputShortcutRisk.currentLayoutShiftedCharacters()
         let hotkeyMouseButtons = OverviewInputSettingsValidation.hotkeyMouseButtons(settings.hotkeyBindings)
         let modeKeyFailures = KeyboardModeTable(
@@ -161,6 +165,25 @@ struct HotkeySettingsView: View {
                 )
                 SettingsCaption(HotkeyBindingRow.secureInputTip)
 
+                if let focusedID = focusedActionID, searchText.isEmpty {
+                    let focusedLabel = settings.hotkeyBindings.first(where: { $0.id == focusedID })
+                        .map(resolvedDisplayTitle)
+                        ?? ActionCatalog.spec(for: focusedID)?.title
+                        ?? focusedID
+                    LabeledContent("Focused Shortcut") {
+                        HStack(spacing: 8) {
+                            Text(focusedLabel)
+                                .foregroundStyle(.secondary)
+                            Button("Show All") {
+                                focusedActionID = nil
+                                if navigation.route.section == .hotkeys, navigation.route.itemID == focusedID {
+                                    navigation.request(SettingsRoute(section: .hotkeys))
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if groups.isEmpty, scriptBindings.isEmpty {
                     Text("No matching hotkeys.")
                         .foregroundStyle(.secondary)
@@ -219,10 +242,12 @@ struct HotkeySettingsView: View {
         .onChange(of: navigation.route, initial: true) { _, route in
             guard route.section == .hotkeys, let id = route.itemID else { return }
             settings.reconcileDynamicHotkeys()
-            if let binding = settings.hotkeyBindings.first(where: { $0.id == id }) {
-                searchText = resolvedDisplayTitle(binding)
-            } else if let spec = ActionCatalog.spec(for: id) {
-                searchText = spec.title
+            focusedActionID = id
+            searchText = ""
+        }
+        .onChange(of: searchText) { _, newValue in
+            if !newValue.isEmpty {
+                focusedActionID = nil
             }
         }
         .onAppear {
@@ -478,8 +503,10 @@ extension HotkeySettingsView {
                 return []
             }
             return [name, command.sourceLocation, HotkeyCategory.script.rawValue]
-        case let .applyLayoutRecipe(name):
-            guard let recipe = settings.layoutRecipes.first(where: { $0.name == name }) else { return [] }
+        case let .applyLayoutRecipe(key):
+            guard let recipe = matchingLayoutRecipe(forKey: key),
+                  let name = ActionCatalog.decodeLayoutRecipeKey(key)
+            else { return [] }
             return [name, recipe.group]
         default:
             return []
@@ -488,18 +515,30 @@ extension HotkeySettingsView {
 
     private func dynamicShortcutNotes(for binding: HotkeyBinding) -> [String] {
         switch binding.command {
+        case let .runLauncherEntry(entryID):
+            guard let entry = settings.launcher.entries.first(where: { $0.id.uuidString == entryID }) else { return [] }
+            let detail = entry.command.isEmpty ? entry.path : entry.command
+            return detail.isEmpty ? [entry.kind.title] : ["\(entry.kind.title): \(detail)"]
         case let .runScriptCommand(name):
             guard let command = controller.configScript?.acceptedCommands.first(where: { $0.name == name }) else {
                 return []
             }
             return ["Defined in \(command.sourceLocation)"]
-        case let .applyLayoutRecipe(name):
-            guard let recipe = settings.layoutRecipes.first(where: { $0.name == name }),
+        case let .applyLayoutRecipe(key):
+            guard let recipe = matchingLayoutRecipe(forKey: key),
                   !recipe.group.isEmpty
             else { return [] }
             return ["Group: \(recipe.group)"]
         default:
             return []
+        }
+    }
+
+    private func matchingLayoutRecipe(forKey key: String) -> SavedLayoutRecipe? {
+        guard let targetName = ActionCatalog.decodeLayoutRecipeKey(key) else { return nil }
+        let targetBytes = Array(targetName.utf8)
+        return settings.layoutRecipes.first {
+            SavedWindowGroup.normalizedName($0.name).map { Array($0.utf8) } == targetBytes
         }
     }
 }

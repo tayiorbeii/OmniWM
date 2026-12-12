@@ -138,13 +138,16 @@ enum HotkeySettingsDisplayModel {
     static func search(
         _ query: String,
         bindings: [HotkeyBinding],
+        focusedActionID: String? = nil,
         presentationShortcuts: PresentationShortcuts? = nil,
         titleResolver: ((HotkeyBinding) -> String)? = nil,
         extraSearchTerms: ((HotkeyBinding) -> [String])? = nil
     ) -> [Group] {
         let normalizedQuery = ActionCatalog.normalizedSearchTerm(query)
+        let activeFocusID = normalizedQuery.isEmpty ? focusedActionID : nil
         var bindingsByCategory: [HotkeyCategory: [HotkeyBinding]] = [:]
         for binding in bindings {
+            if let activeFocusID, binding.id != activeFocusID { continue }
             guard ActionCatalog.visibility(for: binding.id).map({ ![.unassignable, .niriSettings].contains($0) })
                 ?? true,
                 matchesSearch(

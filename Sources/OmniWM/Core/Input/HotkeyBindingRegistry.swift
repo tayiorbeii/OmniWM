@@ -53,7 +53,7 @@ enum HotkeyBindingRegistry {
                 || ActionCatalog.shellAppSpec(for: $0.id) != nil
                 || ActionCatalog.launcherEntryID(for: $0.id) != nil
                 || ActionCatalog.scriptCommandName(for: $0.id) != nil
-                || ActionCatalog.layoutRecipeName(for: $0.id) != nil
+                || ActionCatalog.layoutRecipeKey(forActionID: $0.id) != nil
         }
         let groups = Dictionary(grouping: workspaceBindings) { rowGroup(of: $0.id) }
         let insertions = groups.map { group, rows in
@@ -101,7 +101,7 @@ enum HotkeyBindingRegistry {
         reconcilingDynamicBindings(
             bindings,
             specs: names.compactMap(ActionCatalog.layoutRecipeSpec(name:)),
-            isMember: { ActionCatalog.layoutRecipeName(for: $0) != nil }
+            isMember: { ActionCatalog.layoutRecipeKey(forActionID: $0) != nil }
         )
     }
 

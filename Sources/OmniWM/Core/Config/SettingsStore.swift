@@ -44,6 +44,7 @@ final class SettingsStore {
     var liveShellNamesForHotkeys: (@MainActor () -> [String])?
     var liveScriptCommandNamesForHotkeys: (@MainActor () -> [String])?
     @ObservationIgnored var lastDynamicHotkeys: (inputs: DynamicHotkeyInputs, result: [HotkeyBinding])?
+    @ObservationIgnored var lastEnabledAssignedDynamicIDs: Set<String> = []
     private(set) var configNotice: SettingsConfigNotice?
     var tomlImportNotice: TOMLImportNotice?
     @ObservationIgnored var configScriptCallbackError: String?
@@ -500,6 +501,7 @@ extension SettingsStore {
         gaps.monitorOverrides = export.monitorGapSettings.filter(\.hasOverrides)
 
         applyServiceSettings(export)
+        lastEnabledAssignedDynamicIDs = enabledAssignedDynamicHotkeyIDs(in: hotkeyBindings)
     }
 
     private func pointerSettingsDidChange() {
