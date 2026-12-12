@@ -97,6 +97,7 @@ struct NiriLayoutAway {
     let tokens: [WindowToken]
     let snapshot: NiriLayoutSnapshot
     var columnRestores: [NiriDepartedColumnRestore] = []
+    var postDepartureActiveTokens: [NodeId: WindowToken] = [:]
 }
 
 struct NiriForeignTransfer {

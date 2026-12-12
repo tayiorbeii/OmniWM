@@ -123,6 +123,51 @@ extension NiriLayoutEngine {
         applyColumnRestores(restores, targetColumn: \.afterColumn)
     }
 
+    func visibleRestoredWindow(
+        for window: NiriWindow,
+        in workspaceId: WorkspaceDescriptor.ID
+    ) -> NiriWindow {
+        guard let column = findColumn(containing: window, in: workspaceId),
+              column.displayMode == .tabbed,
+              let activeWindow = column.activeWindow
+        else { return window }
+        return activeWindow
+    }
+
+    func validateVisibleSelection(
+        _ selectedNodeId: NodeId?,
+        in workspaceId: WorkspaceDescriptor.ID
+    ) -> NodeId? {
+        guard let validId = validateSelection(selectedNodeId, in: workspaceId) else { return nil }
+        guard let window = findNode(by: validId, in: workspaceId) as? NiriWindow else { return validId }
+        return visibleRestoredWindow(for: window, in: workspaceId).id
+    }
+
+    func tabbedActiveTokens(in snapshot: NiriLayoutSnapshot) -> [NodeId: WindowToken] {
+        snapshot.columns.reduce(into: [:]) { tokens, column in
+            if let token = activeToken(of: column) {
+                tokens[column.id] = token
+            }
+        }
+    }
+
+    func tabbedActiveTokens(in workspaceId: WorkspaceDescriptor.ID) -> [NodeId: WindowToken] {
+        guard let columns = root(for: workspaceId)?.columns else { return [:] }
+        return columns.reduce(into: [:]) { tokens, column in
+            if let token = activeToken(of: column) {
+                tokens[column.id] = token
+            }
+        }
+    }
+
+    func attachingPostDepartureActiveTokens(to awayList: [NiriLayoutAway]) -> [NiriLayoutAway] {
+        awayList.map { away in
+            var updated = away
+            updated.postDepartureActiveTokens = tabbedActiveTokens(in: away.workspaceId)
+            return updated
+        }
+    }
+
     private func departedColumnRestores(
         in workspaceId: WorkspaceDescriptor.ID,
         movedSet: Set<WindowToken>,
@@ -213,7 +258,7 @@ extension NiriLayoutEngine {
             .allSatisfy { NiriWindowSpans($0, in: column) == saved.sizing.windows[$0.token] }
     }
 
-    private func activeToken(of column: NiriLayoutSnapshot.Column) -> WindowToken? {
+    func activeToken(of column: NiriLayoutSnapshot.Column) -> WindowToken? {
         guard column.displayMode == .tabbed,
               column.windows.indices.contains(column.activeTile)
         else { return nil }
@@ -228,7 +273,7 @@ extension NiriLayoutEngine {
         return windows[column.activeTileIdx].token
     }
 
-    private func optionalSpansMatch(_ lhs: CGFloat?, _ rhs: CGFloat?) -> Bool {
+    func optionalSpansMatch(_ lhs: CGFloat?, _ rhs: CGFloat?) -> Bool {
         switch (lhs, rhs) {
         case (nil, nil): true
         case let (left?, right?): abs(left - right) <= 0.5

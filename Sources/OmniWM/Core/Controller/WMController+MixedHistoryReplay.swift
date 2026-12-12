@@ -101,7 +101,9 @@ extension WMController {
         let filtered = NiriLayoutAway(
             workspaceId: away.workspaceId,
             tokens: arrivals.map(\.token),
-            snapshot: away.snapshot
+            snapshot: away.snapshot,
+            columnRestores: away.columnRestores,
+            postDepartureActiveTokens: away.postDepartureActiveTokens
         )
         niriEngine?.restoreAwayColumns(filtered, in: away.workspaceId, arrivals: arrivals)
     }

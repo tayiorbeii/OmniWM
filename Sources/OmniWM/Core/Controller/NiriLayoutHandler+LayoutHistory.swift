@@ -177,11 +177,12 @@ extension NiriLayoutHandler {
         }
         for other in Set(transfers.sendAway.map(\.workspaceId) + transfers.bringIn.map(\.from)) {
             controller.workspaceManager.withNiriViewportState(for: other) { state in
-                state.selectedNodeId = engine.validateSelection(state.selectedNodeId, in: other)
+                state.selectedNodeId = engine.validateVisibleSelection(state.selectedNodeId, in: other)
             }
             requestLayoutCommandRelayout(in: other)
         }
-        if stepped, let followed, let window = engine.findNode(for: followed.token, in: followed.workspaceId) {
+        if stepped, let followed, let found = engine.findNode(for: followed.token, in: followed.workspaceId) {
+            let window = engine.visibleRestoredWindow(for: found, in: followed.workspaceId)
             controller.workspaceManager
                 .withNiriViewportState(for: followed.workspaceId) { $0.selectedNodeId = window.id }
             frontRestoredWindow(window, in: followed.workspaceId, controller: controller)
@@ -379,8 +380,9 @@ extension NiriLayoutHandler {
                 orientation: orientation
             )
             let kept = keepingFocus ? focused.flatMap { engine.findNode(for: $0, in: wsId) == nil ? nil : $0 } : nil
-            if let token = kept ?? step.focused ?? focused, let window = engine.findNode(for: token, in: wsId) {
-                if token != focused { fronted = window }
+            if let token = kept ?? step.focused ?? focused, let found = engine.findNode(for: token, in: wsId) {
+                let window = engine.visibleRestoredWindow(for: found, in: wsId)
+                if window.token != focused { fronted = window }
                 selectRestoredWindow(window, engine: engine, context: context, state: &state)
             }
             let anchor = state.selectedNodeId.flatMap { engine.findNode(by: $0, in: wsId) as? NiriWindow }

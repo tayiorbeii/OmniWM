@@ -53,7 +53,10 @@ extension WMController {
         }
         guard !niriDeparted.isEmpty || !dwindleDeparted.isEmpty else { return }
         let niriAway = niriDeparted.isEmpty ? nil : [NiriLayoutAway(
-            workspaceId: capture.niriWorkspaceId, tokens: niriDeparted, snapshot: capture.niri
+            workspaceId: capture.niriWorkspaceId,
+            tokens: niriDeparted,
+            snapshot: capture.niri,
+            postDepartureActiveTokens: niriEngine.tabbedActiveTokens(in: capture.niriWorkspaceId)
         )]
         let dwindleAway = dwindleDeparted.isEmpty ? [] : [DwindleLayoutAway(
             workspaceId: capture.dwindleWorkspaceId, tokens: dwindleDeparted, snapshot: capture.dwindle

@@ -102,10 +102,15 @@ struct DwindleLayoutHistoryEntry {
         _ columnRestores: NiriStepColumnRestores,
         using engine: NiriLayoutEngine?
     ) -> DwindleLayoutHistoryEntry {
-        guard !columnRestores.departed.isEmpty || !columnRestores.rejoin.isEmpty else { return self }
-        let updatedAway = engine.map {
+        guard !columnRestores.departed.isEmpty || !columnRestores.rejoin.isEmpty || transfer?.niriAway != nil else {
+            return self
+        }
+        let attachedAway = engine.map {
             $0.attachingColumnRestores(columnRestores.departed, to: transfer?.niriAway ?? [])
         } ?? transfer?.niriAway
+        let updatedAway = engine.map {
+            $0.attachingPostDepartureActiveTokens(to: attachedAway ?? [])
+        } ?? attachedAway
         let existingDeparted = transfer?.niriDepartedRestores ?? []
         let departedRestores = columnRestores.rejoin.isEmpty ? existingDeparted : columnRestores.rejoin
         return DwindleLayoutHistoryEntry(

@@ -45,7 +45,14 @@ extension NiriLayoutEngine {
             }
             var entry = previous
             entry.away = Dictionary(grouping: arrived) { origins[$0]! }.compactMap { origin, tokens in
-                before[origin].map { NiriLayoutAway(workspaceId: origin, tokens: tokens, snapshot: $0) }
+                before[origin].map {
+                    NiriLayoutAway(
+                        workspaceId: origin,
+                        tokens: tokens,
+                        snapshot: $0,
+                        postDepartureActiveTokens: afters[origin].map(tabbedActiveTokens(in:)) ?? [:]
+                    )
+                }
             }
             entry.departedRestores = departedTokens.isEmpty ? [] : departedColumnRestores(
                 departedTokens: departedTokens, before: before, after: afters, excluding: workspaceId
@@ -95,7 +102,8 @@ extension NiriLayoutEngine {
                         workspaceId: away.workspaceId,
                         tokens: tokens,
                         snapshot: away.snapshot,
-                        columnRestores: away.columnRestores
+                        columnRestores: away.columnRestores,
+                        postDepartureActiveTokens: away.postDepartureActiveTokens
                     )
             }
         )
@@ -143,6 +151,8 @@ extension NiriLayoutEngine {
         let moved = Set(away.tokens)
         let saved = away.snapshot.columns
         let root = workspace.root
+        let preRestoreWindowCount = root.allWindows.count { !moved.contains($0.token) }
+        var recreatedColumn = false
         for (index, column) in saved.enumerated() {
             let returning = column.windows.filter(moved.contains).compactMap { availableWindows[$0] }
             guard !returning.isEmpty else { continue }
@@ -151,20 +161,14 @@ extension NiriLayoutEngine {
             let container = hostColumn ?? NiriContainer()
             let preservedActiveWindow = hostColumn == nil ? nil : container.activeWindow
             if hostColumn == nil {
-                for (position, window) in returning.enumerated()
-                    where window.parent !== container
-                    || container.children.firstIndex(where: { $0 === window }) != position
-                {
-                    container.insertChild(window, at: position)
-                }
-                removeEmptiedNonPlaceholderColumns(in: root)
-                root.insertChild(
+                recreatedColumn = true
+                restoreRecreatedAwayColumn(
                     container,
-                    at: awayColumnIndex(index, in: root, saved: saved, moved: moved, windows: availableWindows)
+                    away: away,
+                    columnIndex: index,
+                    returning: returning,
+                    windows: availableWindows
                 )
-                column.sizing.restore(to: container, engine: self)
-                container.displayMode = column.displayMode
-                container.setActiveTileIdx(column.activeTile)
             } else {
                 insertReturningAwayWindows(
                     savedTokens: column.windows,
@@ -172,12 +176,50 @@ extension NiriLayoutEngine {
                     into: container,
                     windows: availableWindows
                 )
-                restoreReturningAwayWindows(returning, in: container, saved: column, active: preservedActiveWindow)
+                restoreReturningAwayWindows(
+                    returning,
+                    in: container,
+                    saved: column,
+                    active: preservedActiveWindow,
+                    postDepartureActiveToken: away.postDepartureActiveTokens[container.id]
+                )
             }
             updateTabbedColumnVisibility(column: container)
         }
         removeEmptiedNonPlaceholderColumns(in: root)
-        restoreAwayManualFittedSizing(from: away.snapshot, in: workspace)
+        restoreAwayManualFittedSizing(
+            from: away.snapshot,
+            in: workspace,
+            recreatedColumn: recreatedColumn,
+            wasSingleWindowBeforeReturn: preRestoreWindowCount == 1
+        )
+    }
+
+    private func restoreRecreatedAwayColumn(
+        _ container: NiriContainer,
+        away: NiriLayoutAway,
+        columnIndex: Int,
+        returning: [NiriWindow],
+        windows availableWindows: [WindowToken: NiriWindow]
+    ) {
+        let savedColumns = away.snapshot.columns
+        let savedColumn = savedColumns[columnIndex]
+        let moved = Set(away.tokens)
+        let root = ensureState(for: away.workspaceId).root
+        for (position, window) in returning.enumerated()
+            where window.parent !== container
+            || container.children.firstIndex(where: { $0 === window }) != position
+        {
+            container.insertChild(window, at: position)
+        }
+        removeEmptiedNonPlaceholderColumns(in: root)
+        root.insertChild(
+            container,
+            at: awayColumnIndex(columnIndex, in: root, saved: savedColumns, moved: moved, windows: availableWindows)
+        )
+        savedColumn.sizing.restore(to: container, engine: self)
+        container.displayMode = savedColumn.displayMode
+        container.setActiveTileIdx(savedColumn.activeTile)
     }
 
     private func insertReturningAwayWindows(
@@ -231,15 +273,28 @@ extension NiriLayoutEngine {
         _ returning: [NiriWindow],
         in container: NiriContainer,
         saved: NiriLayoutSnapshot.Column,
-        active preservedActiveWindow: NiriWindow?
+        active preservedActiveWindow: NiriWindow?,
+        postDepartureActiveToken: WindowToken?
     ) {
         for window in returning {
             saved.sizing.windows[window.token]?.restore(window, engine: self)
         }
-        if let preservedActiveWindow,
-           let preservedIndex = container.windowNodes.firstIndex(where: { $0 === preservedActiveWindow })
+        let targetActiveWindow: NiriWindow? = if container.displayMode == .tabbed,
+                                                 saved.displayMode == .tabbed,
+                                                 let expectedPostDeparture = postDepartureActiveToken,
+                                                 preservedActiveWindow?.token == expectedPostDeparture,
+                                                 let savedActiveToken = activeToken(of: saved),
+                                                 let restoredActive = container.windowNodes
+                                                     .first(where: { $0.token == savedActiveToken })
         {
-            container.setActiveTileIdx(preservedIndex)
+            restoredActive
+        } else {
+            preservedActiveWindow
+        }
+        if let targetActiveWindow,
+           let targetIndex = container.windowNodes.firstIndex(where: { $0 === targetActiveWindow })
+        {
+            container.setActiveTileIdx(targetIndex)
         }
     }
 
@@ -253,19 +308,30 @@ extension NiriLayoutEngine {
 
     private func restoreAwayManualFittedSizing(
         from snapshot: NiriLayoutSnapshot,
-        in workspace: NiriWorkspaceState
+        in workspace: NiriWorkspaceState,
+        recreatedColumn: Bool,
+        wasSingleWindowBeforeReturn: Bool
     ) {
-        guard snapshot.manualWidthColumnCount != nil || snapshot.manualHeightColumnCount != nil,
+        guard recreatedColumn || wasSingleWindowBeforeReturn,
+              snapshot.manualWidthColumnCount != nil || snapshot.manualHeightColumnCount != nil,
               workspace.shrinkToFitColumnIds.isEmpty
         else { return }
         let restoredColumns = workspace.root.columns.filter { !$0.windowNodes.isEmpty }
         guard hasMatchingUnmodifiedAwayColumns(restoredColumns, comparedTo: snapshot.columns) else { return }
         let pairs = Array(zip(restoredColumns, snapshot.columns))
         restoreManualPrimarySpanFitAxis(
-            .horizontal, savedCount: snapshot.manualWidthColumnCount, in: workspace, pairs: pairs
+            .horizontal,
+            savedCount: snapshot.manualWidthColumnCount,
+            in: workspace,
+            pairs: pairs,
+            allowsClearedManualCount: recreatedColumn
         )
         restoreManualPrimarySpanFitAxis(
-            .vertical, savedCount: snapshot.manualHeightColumnCount, in: workspace, pairs: pairs
+            .vertical,
+            savedCount: snapshot.manualHeightColumnCount,
+            in: workspace,
+            pairs: pairs,
+            allowsClearedManualCount: recreatedColumn
         )
     }
 
@@ -273,12 +339,14 @@ extension NiriLayoutEngine {
         _ orientation: Monitor.Orientation,
         savedCount: Int?,
         in workspace: NiriWorkspaceState,
-        pairs: [(NiriContainer, NiriLayoutSnapshot.Column)]
+        pairs: [(NiriContainer, NiriLayoutSnapshot.Column)],
+        allowsClearedManualCount: Bool
     ) {
         guard let savedCount else { return }
         switch orientation {
         case .horizontal:
-            guard workspace.manualWidthColumnCount == nil || workspace.manualWidthColumnCount == savedCount else {
+            let current = workspace.manualWidthColumnCount
+            guard allowsClearedManualCount ? (current == nil || current == savedCount) : (current == savedCount) else {
                 return
             }
             workspace.manualWidthColumnCount = savedCount
@@ -287,7 +355,8 @@ extension NiriLayoutEngine {
                 column.cachedWidth = 0
             }
         case .vertical:
-            guard workspace.manualHeightColumnCount == nil || workspace.manualHeightColumnCount == savedCount else {
+            let current = workspace.manualHeightColumnCount
+            guard allowsClearedManualCount ? (current == nil || current == savedCount) : (current == savedCount) else {
                 return
             }
             workspace.manualHeightColumnCount = savedCount
@@ -363,7 +432,9 @@ extension NiriLayoutEngine {
         if !entry.columns.isEmpty {
             restoreLayoutSnapshot(entry, in: workspaceId)
         }
-        workspace.layoutHistory.pushOpposite(of: direction, inverse)
+        var recordedInverse = inverse
+        recordedInverse.away = attachingPostDepartureActiveTokens(to: recordedInverse.away)
+        workspace.layoutHistory.pushOpposite(of: direction, recordedInverse)
         let present = Set(root(for: workspaceId)?.allWindows.map(\.token) ?? [])
         return NiriLayoutHistoryStep(focused: entry.focused.flatMap { present.contains($0) ? $0 : nil })
     }

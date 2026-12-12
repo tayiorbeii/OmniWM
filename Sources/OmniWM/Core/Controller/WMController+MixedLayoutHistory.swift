@@ -43,16 +43,23 @@ extension WMController {
                   let entry = takeMixedHistory(direction, in: workspaceId)
             else { return [] }
             let columnRestores = eligibleMixedColumnRestores(for: entry, moves: moves)
-            let finalInverse = withMixedInverseColumnRestores(consume inverse, columnRestores: columnRestores)
             let arrivals = detachMixedHistoryArrivals(moves, into: workspaceId, states: &states)
             let focused = arrivals.lastToken
             broughtBack = focused
             restoreMixedHistoryPeers(entry, moves: moves, states: &states)
             niriEngine?.applyStepColumnRestores(columnRestores)
+            let finalInverse = finalizeMixedHistoryInverse(consume inverse, columnRestores: columnRestores)
             let step = commitMixedHistory(
                 direction, in: workspaceId, entry: consume entry, inverse: consume finalInverse,
                 arrivals: consume arrivals
             )
+            for niriId in niriIds {
+                let currentSelection = states[niriId]?.selectedNodeId
+                states[niriId]?.selectedNodeId = niriEngine?.validateVisibleSelection(
+                    currentSelection,
+                    in: niriId
+                )
+            }
             result = MixedLayoutHistoryResult(changed: step != nil, focused: focused ?? step?.focused, followed: false)
             return moves.map { CrossWorkspaceDropAssignment(token: $0.token, workspaceId: $0.target) }
         }
@@ -141,15 +148,19 @@ extension WMController {
         return result
     }
 
-    private func withMixedInverseColumnRestores(
+    private func finalizeMixedHistoryInverse(
         _ entry: consuming MixedLayoutHistoryEntry,
         columnRestores: NiriStepColumnRestores
     ) -> MixedLayoutHistoryEntry {
-        guard !columnRestores.departed.isEmpty || !columnRestores.rejoin.isEmpty else { return entry }
         switch consume entry {
         case var .niri(snapshot):
-            if let niriEngine, !columnRestores.departed.isEmpty {
-                snapshot.away = niriEngine.attachingColumnRestores(columnRestores.departed, to: snapshot.away)
+            if let niriEngine {
+                if !columnRestores.departed.isEmpty {
+                    snapshot.away = niriEngine.attachingColumnRestores(columnRestores.departed, to: snapshot.away)
+                }
+                if !snapshot.away.isEmpty {
+                    snapshot.away = niriEngine.attachingPostDepartureActiveTokens(to: snapshot.away)
+                }
             }
             if !columnRestores.rejoin.isEmpty {
                 snapshot.departedRestores = columnRestores.rejoin
@@ -300,7 +311,8 @@ extension WMController {
         else { return false }
         if workspaceManager.activeLayoutKind(for: followed.target) == .dwindle {
             _ = dwindleLayoutHandler.activateWindow(followed.token, in: followed.target, focusAfterLayout: true)
-        } else if let window = niriEngine?.findNode(for: followed.token, in: followed.target) {
+        } else if let niriEngine, let found = niriEngine.findNode(for: followed.token, in: followed.target) {
+            let window = niriEngine.visibleRestoredWindow(for: found, in: followed.target)
             workspaceManager.withNiriViewportState(for: followed.target) { $0.selectedNodeId = window.id }
             niriLayoutHandler.frontRestoredWindow(window, in: followed.target, controller: self)
         }
