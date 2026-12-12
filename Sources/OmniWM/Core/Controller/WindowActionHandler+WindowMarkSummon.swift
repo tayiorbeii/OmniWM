@@ -74,19 +74,9 @@ extension WindowActionHandler {
         guard !controller.workspaceManager.isAppHidden(pid: targetEntry.pid) else { return .hiddenTarget }
         guard handle.id != anchorToken else { return .selfSummon }
 
-        let supportsSummon: (WorkspaceDescriptor.ID) -> Bool = { workspaceId in
-            guard let workspaceName = controller.workspaceManager.descriptor(for: workspaceId)?.name else {
-                return false
-            }
-            switch controller.settings.workspaces.layoutType(for: workspaceName) {
-            case .dwindle:
-                return controller.dwindleEngine != nil
-            case .niri,
-                 .defaultLayout:
-                return controller.niriEngine != nil
-            }
-        }
-        guard supportsSummon(targetEntry.workspaceId), supportsSummon(anchorWorkspaceId) else {
+        guard supportsSummon(workspaceId: targetEntry.workspaceId, controller: controller),
+              supportsSummon(workspaceId: anchorWorkspaceId, controller: controller)
+        else {
             return .unsupportedLayout
         }
 
@@ -97,5 +87,18 @@ extension WindowActionHandler {
             anchorWorkspaceId: anchorWorkspaceId,
             commitsFocus: commitsFocus
         ) ? .summoned : .actionFailed
+    }
+
+    private func supportsSummon(workspaceId: WorkspaceDescriptor.ID, controller: WMController) -> Bool {
+        guard let workspaceName = controller.workspaceManager.descriptor(for: workspaceId)?.name else {
+            return false
+        }
+        switch controller.settings.workspaces.layoutType(for: workspaceName) {
+        case .dwindle:
+            return controller.dwindleEngine != nil
+        case .niri,
+             .defaultLayout:
+            return controller.niriEngine != nil
+        }
     }
 }

@@ -91,14 +91,14 @@ MARK_COST_FIELDS = ("R", "L", "obj", "heap", "bR", "bL")
 MARK_COSTS = {
     "mark/set-changed": ((4, 6, 3, 5, 5, 10), (37, 43, 2, 2, 21, 24)),
     "mark/set-unchanged": ((4, 6, 3, 5, 5, 10), (35, 42, 1, 1, 19, 24)),
-    "mark/summon-refused": ((4, 6, 3, 6, 5, 10), (121, 158, 21, 25, 56, 108)),
+    "mark/summon-refused": ((4, 6, 3, 6, 5, 10), (121, 158, 21, 27, 56, 108)),
 }
 ROUTES.update(MARK_COSTS)
 WORKSPACE_ACTION_COST_FIELDS = MARK_COST_FIELDS
 WORKSPACE_ACTION_COSTS = {
     "workspace/focus-noop": ((3, 5, 2, 4, 5, 12), (11, 18, 0, 0, 7, 13)),
     "workspace/rename-unchanged": ((3, 5, 2, 4, 7, 18), (9, 16, 0, 0, 9, 16)),
-    "workspace/rename-changed": ((3, 5, 2, 4, 7, 18), (28, 40, 1, 3, 37, 47)),
+    "workspace/rename-changed": ((3, 5, 2, 4, 7, 18), (27, 37, 1, 3, 36, 46)),
     "workspace/move-refused": ((3, 5, 2, 5, 5, 13), (126, 176, 22, 27, 83, 129)),
     "workspace/scroll-accepted": ((3, 5, 2, 4, 5, 13), (105, 115, 6, 8, 76, 67)),
     "workspace/scroll-clamped": ((3, 5, 2, 4, 5, 13), (105, 115, 6, 8, 76, 67)),
@@ -1325,7 +1325,7 @@ def debugger_output(lldb, binary, fixture, option, commands):
 def check_workspace_result_reads(lldb, binary, fixture):
     output = debugger_output(lldb, binary, fixture, "--workspace-keys", (
         "settings set target.inline-breakpoint-strategy always",
-        f'breakpoint set -s {binary.name} -f CommandHandler+Actions.swift -m false -p "controller[.]activeWorkspace[(][)]" -G true',
+        f'breakpoint set -s {binary.name} -r "CommandHandler.*workspaceSwitchResult" -G true',
         "breakpoint set -s libScriptARC.dylib -n script_arc_end -G true",
         'breakpoint command add -o "breakpoint list 1" 2',
         "run",
@@ -1333,15 +1333,35 @@ def check_workspace_result_reads(lldb, binary, fixture):
     previous = 0
     samples = []
     checked = set()
+    report_hits = None
+    report_locations = 0
+
+    def flush_report():
+        nonlocal previous, report_hits, report_locations
+        if report_hits is None:
+            return
+        if report_locations == 0:
+            sys.exit("Unresolved non-inlined workspace result probe\n" + output)
+        samples.append(report_hits - previous)
+        previous = report_hits
+        report_hits = None
+        report_locations = 0
+
     for line in output.splitlines():
-        if hit := re.match(r"^1: source regex = .*?hit count = (\d+)", line):
-            count = int(hit[1])
-            samples.append(count - previous)
-            previous = count
+        if re.match(r"^1: (?:source )?regex = ", line):
+            flush_report()
+            report_hits = 0
+            report_locations = 0
             continue
+        if report_hits is not None and "[inlined]" not in line:
+            if hit := re.match(r"^\s+1\.\d+:.*?, resolved, hit count = (\d+)", line):
+                report_hits += int(hit[1])
+                report_locations += 1
+                continue
         fields = line.split()
         if len(fields) < 3 or fields[0] not in WORKSPACE_KEYS or fields[2] != "producer":
             continue
+        flush_report()
         route = fields[0]
         expected = int(route.endswith("-switch"))
         if not samples or any(reads != expected for reads in samples):

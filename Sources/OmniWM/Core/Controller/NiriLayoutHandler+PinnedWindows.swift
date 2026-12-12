@@ -4,11 +4,17 @@
 import Foundation
 
 extension NiriLayoutHandler {
+    @inline(__always)
     func reconcilePinnedWindows(pass: borrowing NiriLayoutPass, state: inout ViewportState) {
-        if pass.engine.states[pass.wsId]?.suspendedPinnedCanvas != nil {
+        if pass.engine.hasSuspendedPinnedCanvases,
+           pass.engine.states[pass.wsId]?.suspendedPinnedCanvas != nil
+        {
             pass.engine.restoreSuspendedPinnedCanvas(in: pass.wsId, state: &state)
         }
-        guard let pinnedFloats = controller?.pinnedFloats, !pinnedFloats.pendingTiledHandoffs.isEmpty else { return }
+        guard hasPendingPinnedTiledHandoffs,
+              let pinnedFloats = controller?.pinnedFloats,
+              !pinnedFloats.pendingTiledHandoffs.isEmpty
+        else { return }
         for token in pinnedFloats.pendingTiledHandoffs {
             guard let node = pass.engine.findNode(for: token, in: pass.wsId),
                   let column = pass.engine.column(of: node)

@@ -113,7 +113,15 @@ extension CommandHandler {
             )
         }
         guard let origin else { return .noChange }
-        return controller.activeWorkspace()?.id == origin.id ? .noChange : .executed
+        return workspaceSwitchResult(from: origin, controller: controller)
+    }
+
+    @inline(never)
+    private func workspaceSwitchResult(
+        from origin: WorkspaceNavigationHandler.SwitchOrigin,
+        controller: WMController
+    ) -> ExternalCommandResult {
+        controller.activeWorkspace()?.id == origin.id ? .noChange : .executed
     }
 
     private func switchRelative(

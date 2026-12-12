@@ -29,6 +29,7 @@ extension NiriLayoutEngine {
             workspace.suspendedPinnedCanvas = nil
         }
         hasPinnedCanvases = states.values.contains { $0.pinnedCanvas != nil }
+        hasSuspendedPinnedCanvases = states.values.contains { $0.suspendedPinnedCanvas != nil }
     }
 
     @inline(__always)
@@ -417,6 +418,7 @@ extension NiriLayoutEngine {
         )
         workspace.suspendedPinnedCanvas = nil
         hasPinnedCanvases = true
+        hasSuspendedPinnedCanvases = states.values.contains { $0.suspendedPinnedCanvas != nil }
         if currentIndex != 0 {
             if interactiveResize?.workspaceId == workspaceId { clearInteractiveResize() }
             root.insertChild(column, at: 0)

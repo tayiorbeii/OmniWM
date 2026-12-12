@@ -86,7 +86,17 @@ import QuartzCore
             ?? fastFrameProvider(token, axRef)
     }
 
-    private(set) lazy var niriHandler = NiriLayoutHandler(controller: controller)
+    private(set) lazy var niriHandler: NiriLayoutHandler = {
+        let handler = NiriLayoutHandler(controller: controller)
+        if let pinnedFloats = controller?.pinnedFloats {
+            handler.hasPendingPinnedTiledHandoffs = !pinnedFloats.pendingTiledHandoffs.isEmpty
+            pinnedFloats.onPendingTiledHandoffsChanged = { [weak handler] hasPending in
+                handler?.hasPendingPinnedTiledHandoffs = hasPending
+            }
+        }
+        return handler
+    }()
+
     lazy var workspaceSwipe = WorkspaceSwipePresentation(refreshController: self)
     private(set) lazy var dwindleHandler = DwindleLayoutHandler(controller: controller)
     private(set) lazy var diffExecutor = LayoutDiffExecutor(refreshController: self)
