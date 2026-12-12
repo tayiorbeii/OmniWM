@@ -169,8 +169,7 @@ extension WMController {
     ) -> Bool {
         guard let entry = workspaceManager.entry(for: token),
               let liveHandle = workspaceManager.handle(for: token),
-              expectedHandle == nil || liveHandle === expectedHandle,
-              entry.mode == .tiling
+              expectedHandle == nil || liveHandle === expectedHandle
         else {
             return false
         }
@@ -196,6 +195,7 @@ extension WMController {
     ) -> Bool {
         let token = entry.token
         guard entry.layoutReason == .standard,
+              entry.mode == .tiling,
               workspaceManager.nativeFullscreenRecord(for: token) == nil,
               entry.hiddenState?.isScratchpad != true,
               workspaceManager.scratchpadIndex(for: token) == nil,

@@ -139,11 +139,10 @@ extension WindowActionHandler {
         var reversed = true
 
         if sourceWorkspaceId != anchorWorkspaceId {
-            let placement = snapshot.sourcePlacement?.columnIndex.map { NiriColumnPlacement.position($0) }
             let outcome = controller.workspaceNavigationHandler.moveWindow(
                 handle: target.liveHandle,
                 toWorkspaceId: sourceWorkspaceId,
-                placement: placement,
+                placement: nil,
                 focusUpdate: .none
             )
             if case .changed = outcome {
@@ -230,6 +229,12 @@ extension WindowActionHandler {
             }
             targetColumn = survivingColumn
         } else {
+            if let root = engine.root(for: sourceWorkspaceId),
+               let durableIndex = placement.columnIndex,
+               engine.columnIndex(of: restoredColumn, in: sourceWorkspaceId) != durableIndex
+            {
+                root.insertChild(restoredColumn, at: durableIndex)
+            }
             targetColumn = restoredColumn
         }
         if let displayMode = placement.columnDisplayMode {
@@ -308,6 +313,9 @@ extension WindowActionHandler {
     ) {
         guard SummonJoinFocusHistory(workspaceId: workspaceId, manager: manager) != history else { return }
         manager.forgetRememberedFocus(in: workspaceId)
+        if let lastToken = history.lastToken {
+            _ = manager.rememberFocus(lastToken, in: workspaceId)
+        }
         for token in [history.tiledToken, history.floatingToken].compactMap(\.self) {
             _ = manager.applySessionPatch(.init(
                 workspaceId: workspaceId,
@@ -315,9 +323,6 @@ extension WindowActionHandler {
                 rememberedFocusToken: token,
                 plannedSeq: manager.worldSeq
             ))
-        }
-        if let lastToken = history.lastToken {
-            _ = manager.rememberFocus(lastToken, in: workspaceId)
         }
     }
 
@@ -328,6 +333,7 @@ extension WindowActionHandler {
     ) {
         let controller = request.controller
         let anchorWorkspaceId = request.anchorWorkspaceId
+        let focusOrigin = request.options.focusOrigin
         let affectedWorkspaces: Set<WorkspaceDescriptor.ID> = snapshot.sourceWorkspaceId == anchorWorkspaceId
             ? [anchorWorkspaceId]
             : [anchorWorkspaceId, snapshot.sourceWorkspaceId]
@@ -341,7 +347,7 @@ extension WindowActionHandler {
             controller.layoutRefreshController.requestLayoutCommandRelayout(
                 affectedWorkspaceIds: affectedWorkspaces
             ) { [weak controller] in
-                controller?.focusWindow(token, origin: request.options.focusOrigin)
+                controller?.focusWindow(token, origin: focusOrigin)
             }
             controller.layoutRefreshController.startScrollAnimation(for: anchorWorkspaceId)
         } else {

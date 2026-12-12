@@ -940,10 +940,11 @@ final class WindowQuickActionsTests: XCTestCase {
         let ws2 = fixture.workspace("2")
         XCTAssertTrue(fixture.manager.setActiveWorkspace(ws1, on: monitor.id))
         fixture.add([1], to: ws1)
-        fixture.add([2], to: ws2)
+        fixture.add([2, 3], to: ws2)
         fixture.select(1, in: ws1)
         await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
         XCTAssertNil(fixture.manager.lastFocusedToken(in: ws1))
+        XCTAssertNil(fixture.manager.lastFocusedToken(in: ws2))
 
         let handle2 = try XCTUnwrap(fixture.manager.handle(for: fixture.token(2)))
         XCTAssertEqual(
@@ -957,8 +958,11 @@ final class WindowQuickActionsTests: XCTestCase {
             .summoned
         )
         XCTAssertEqual(fixture.layout(ws1), [[2], [1]])
+        XCTAssertEqual(fixture.layout(ws2), [[3]])
         XCTAssertNil(fixture.manager.lastFocusedToken(in: ws1))
         XCTAssertNil(fixture.manager.focusSessionSnapshot.lastFocusedByWorkspace[ws1])
+        XCTAssertNil(fixture.manager.lastFocusedToken(in: ws2))
+        XCTAssertNil(fixture.manager.focusSessionSnapshot.lastFocusedByWorkspace[ws2])
     }
 
     func testCrossWorkspaceSummonJoinFailureReturnsActionFailedAndRollsBack() async throws {
@@ -978,6 +982,14 @@ final class WindowQuickActionsTests: XCTestCase {
         XCTAssertTrue(fixture.manager.setActiveWorkspace(ws1, on: monitor.id))
         fixture.add([1, 2], to: ws1)
         fixture.add([3, 4, 5], to: ws2)
+        let floatSrc = WindowToken(pid: 73_906, windowId: 73_906)
+        _ = fixture.manager.addWindow(
+            WindowAdmissionTestSupport.axRef(for: floatSrc),
+            pid: floatSrc.pid,
+            windowId: floatSrc.windowId,
+            to: ws2,
+            mode: .floating
+        )
         fixture.stack(4, onto: 3, in: ws2)
         fixture.manager.withEngineMutationScope {
             if let sourceCol0 = fixture.engine.columns(in: ws2).first {
@@ -986,15 +998,24 @@ final class WindowQuickActionsTests: XCTestCase {
                 fixture.engine.updateTabbedColumnVisibility(column: sourceCol0)
             }
             fixture.node(3, in: ws2)?.height = .fixed(240)
+            fixture.node(3, in: ws2)?.sizingMode = .maximized
         }
         _ = fixture.manager.setManagedFocus(fixture.token(5), in: ws2, onMonitor: monitor.id)
         fixture.select(5, in: ws2)
+        _ = fixture.manager.applySessionPatch(.init(
+            workspaceId: ws2, viewportState: nil,
+            rememberedFocusToken: fixture.token(4), plannedSeq: fixture.manager.worldSeq
+        ))
+        _ = fixture.manager.applySessionPatch(.init(
+            workspaceId: ws2, viewportState: nil,
+            rememberedFocusToken: floatSrc, plannedSeq: fixture.manager.worldSeq
+        ))
         _ = fixture.manager.setManagedFocus(fixture.token(1), in: ws1, onMonitor: monitor.id)
         fixture.select(1, in: ws1)
         await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
 
+        let expectedWs2Viewport = fixture.manager.niriViewportState(for: ws2)
         let anchorNodeId = try XCTUnwrap(fixture.node(1, in: ws1)?.id)
-        let ws2Node5Id = try XCTUnwrap(fixture.node(5, in: ws2)?.id)
         fixture.controller.windowActionHandler.joinTargetIntoSideColumnOverride = { _, _ in false }
         let handle3 = try XCTUnwrap(fixture.manager.handle(for: fixture.token(3)))
         XCTAssertEqual(
@@ -1013,11 +1034,69 @@ final class WindowQuickActionsTests: XCTestCase {
         XCTAssertEqual(restoredCol0.activeWindow?.token, fixture.token(3))
         XCTAssertEqual(restoredCol0.windowNodes.map(\.isHiddenInTabbedMode), [false, true])
         XCTAssertEqual(fixture.node(3, in: ws2)?.height, .fixed(240))
-        XCTAssertEqual(fixture.manager.niriViewportState(for: ws2).selectedNodeId, ws2Node5Id)
-        XCTAssertEqual(fixture.manager.lastFocusedToken(in: ws2), fixture.token(5))
+        XCTAssertEqual(fixture.node(3, in: ws2)?.sizingMode, .maximized)
+        XCTAssertEqual(fixture.manager.niriViewportState(for: ws2), expectedWs2Viewport)
+        XCTAssertEqual(fixture.manager.lastFocusedToken(in: ws2), fixture.token(4))
+        XCTAssertEqual(fixture.manager.lastFloatingFocusedToken(in: ws2), floatSrc)
+        XCTAssertEqual(fixture.manager.focusSessionSnapshot.lastFocusedByWorkspace[ws2], fixture.token(5))
         XCTAssertEqual(fixture.layout(ws1), [[1], [2]])
         XCTAssertEqual(fixture.manager.niriViewportState(for: ws1).selectedNodeId, anchorNodeId)
         XCTAssertEqual(fixture.manager.lastFocusedToken(in: ws1), fixture.token(1))
+    }
+
+    func testRollbackRestoresDurableColumnIndexAcrossSuppressedColumnAndReportsReversalFailure() async throws {
+        let monitor = NiriGatherFixture.monitor(displayId: 9119)
+        let fixture = try NiriGatherFixture(
+            prefix: "JoinDurableRollback",
+            monitors: [monitor],
+            workspaces: [
+                .init(name: "1", layoutType: .niri),
+                .init(name: "2", layoutType: .niri)
+            ]
+        )
+        defer { fixture.controller.layoutRefreshController.resetState() }
+
+        let ws1 = fixture.workspace("1")
+        let ws2 = fixture.workspace("2")
+        XCTAssertTrue(fixture.manager.setActiveWorkspace(ws1, on: monitor.id))
+        fixture.add([1, 2], to: ws1)
+        fixture.add([6, 3, 5], to: ws2)
+        XCTAssertTrue(fixture.manager.setWindowMinimized(true, token: fixture.token(6)))
+        _ = fixture.manager.setManagedFocus(fixture.token(1), in: ws1, onMonitor: monitor.id)
+        fixture.select(1, in: ws1)
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
+
+        fixture.controller.windowActionHandler.joinTargetIntoSideColumnOverride = { _, _ in false }
+        let handle3 = try XCTUnwrap(fixture.manager.handle(for: fixture.token(3)))
+        XCTAssertEqual(
+            fixture.controller.windowActionHandler.summonAndJoinSideColumnOutcome(
+                handle: handle3,
+                side: .right,
+                anchorToken: fixture.token(1),
+                anchorWorkspaceId: ws1
+            ),
+            .actionFailed
+        )
+        XCTAssertEqual(fixture.layout(ws2), [[6], [3], [5]])
+
+        let entry3 = try XCTUnwrap(fixture.manager.entry(for: fixture.token(3)))
+        let target = WindowActionHandler.SummonJoinTarget(
+            liveHandle: handle3, targetEntry: entry3, engine: fixture.engine, adjacentColumn: nil
+        )
+        let request = WindowActionHandler.SummonJoinExecutionRequest(
+            controller: fixture.controller, side: .right, anchorToken: fixture.token(1),
+            anchorWorkspaceId: ws1, options: .init()
+        )
+        let snapshot = fixture.controller.windowActionHandler.captureSummonJoinSnapshot(
+            target: target,
+            request: request
+        )
+        _ = fixture.manager.removeWindow(pid: fixture.token(3).pid, windowId: fixture.token(3).windowId)
+        XCTAssertFalse(
+            fixture.controller.windowActionHandler.rollbackFailedCrossWorkspaceJoin(
+                target: target, request: request, snapshot: snapshot
+            )
+        )
     }
 
     func testCrossMonitorSummonAndJoinRelayoutsBothMonitors() async throws {
@@ -1038,28 +1117,50 @@ final class WindowQuickActionsTests: XCTestCase {
         XCTAssertTrue(fixture.manager.setActiveWorkspace(ws1, on: monitorA.id))
         XCTAssertTrue(fixture.manager.setActiveWorkspace(ws2, on: monitorB.id))
         fixture.add([1, 2], to: ws1)
-        fixture.add([3, 4], to: ws2)
+        fixture.add([3, 4, 5], to: ws2)
         _ = fixture.manager.setManagedFocus(fixture.token(1), in: ws1, onMonitor: monitorA.id)
         fixture.select(1, in: ws1)
         await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
 
-        let initialWidth4 = try XCTUnwrap(fixture.node(4, in: ws2)?.frame?.width)
+        let anchorNodeId = try XCTUnwrap(fixture.node(1, in: ws1)?.id)
+        let initialWidth5 = try XCTUnwrap(fixture.node(5, in: ws2)?.frame?.width)
         let handle3 = try XCTUnwrap(fixture.manager.handle(for: fixture.token(3)))
         XCTAssertEqual(
             fixture.controller.windowActionHandler.summonAndJoinSideColumnOutcome(
                 handle: handle3,
                 side: .right,
                 anchorToken: fixture.token(1),
-                anchorWorkspaceId: ws1
+                anchorWorkspaceId: ws1,
+                options: .init(commitsFocus: false)
             ),
             .summoned
         )
         await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
 
         XCTAssertEqual(fixture.layout(ws1), [[1], [2, 3]])
-        XCTAssertEqual(fixture.layout(ws2), [[4]])
-        let relaidWidth4 = try XCTUnwrap(fixture.node(4, in: ws2)?.frame?.width)
-        XCTAssertGreaterThan(relaidWidth4, initialWidth4)
+        XCTAssertEqual(fixture.layout(ws2), [[4], [5]])
+        XCTAssertEqual(fixture.manager.niriViewportState(for: ws1).selectedNodeId, anchorNodeId)
+        XCTAssertEqual(fixture.manager.lastFocusedToken(in: ws1), fixture.token(1))
+        let midWidth5 = try XCTUnwrap(fixture.node(5, in: ws2)?.frame?.width)
+        XCTAssertGreaterThan(midWidth5, initialWidth5)
+
+        let handle4 = try XCTUnwrap(fixture.manager.handle(for: fixture.token(4)))
+        XCTAssertEqual(
+            fixture.controller.windowActionHandler.summonAndJoinSideColumnOutcome(
+                handle: handle4,
+                side: .right,
+                anchorToken: fixture.token(1),
+                anchorWorkspaceId: ws1,
+                options: .init(commitsFocus: true)
+            ),
+            .summoned
+        )
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
+
+        XCTAssertEqual(fixture.layout(ws1), [[1], [2, 3, 4]])
+        XCTAssertEqual(fixture.layout(ws2), [[5]])
+        let finalWidth5 = try XCTUnwrap(fixture.node(5, in: ws2)?.frame?.width)
+        XCTAssertGreaterThan(finalWidth5, midWidth5)
     }
 
     func testCommandPaletteSummonJoinFeedbackAndChromeTabFailureHandling() async throws {
@@ -1258,12 +1359,49 @@ final class WindowQuickActionsTests: XCTestCase {
             .notFound
         )
 
+        XCTAssertTrue(fixture.manager.setWindowMinimized(false, token: fixture.token(1)))
+        fixture.add([5], to: ws2)
+        XCTAssertTrue(fixture.manager.setWindowNativeWithdrawn(true, token: fixture.token(5)))
+        XCTAssertEqual(fixture.controller.summonJoinWindowChoices(anchorToken: fixture.token(1)).map(\.token), [
+            fixture.token(2)
+        ])
+        XCTAssertEqual(
+            fixture.controller.windowActionHandler.summonAndJoinSideColumnOutcome(
+                handle: try XCTUnwrap(fixture.manager.handle(for: fixture.token(5))),
+                side: .right,
+                anchorToken: fixture.token(1),
+                anchorWorkspaceId: ws1
+            ),
+            .actionFailed
+        )
+
+        let floatAnchor = WindowToken(pid: 73_950, windowId: 73_950)
+        _ = fixture.manager.addWindow(
+            WindowAdmissionTestSupport.axRef(for: floatAnchor),
+            pid: floatAnchor.pid,
+            windowId: floatAnchor.windowId,
+            to: ws1,
+            mode: .floating
+        )
+        XCTAssertFalse(fixture.controller.isSummonJoinAnchorEligible(floatAnchor, in: ws1))
+        XCTAssertEqual(
+            fixture.controller.windowActionHandler.summonAndJoinSideColumnOutcome(
+                handle: try XCTUnwrap(fixture.manager.handle(for: fixture.token(2))),
+                side: .right,
+                anchorToken: floatAnchor,
+                anchorWorkspaceId: ws1
+            ),
+            .noAnchor
+        )
+
         var movedTokens: [WindowToken] = []
         var presentedFailures: [String] = []
         let recorder = ChromeTabRecorder()
         let scratchToken = WindowToken(pid: 93_001, windowId: 93_101)
         let floatToken = WindowToken(pid: 93_002, windowId: 93_102)
         let tiledChromeToken = WindowToken(pid: 93_003, windowId: 93_103)
+        let tiledChromeToken2 = WindowToken(pid: 93_004, windowId: 93_104)
+        let floatAnchorToken = WindowToken(pid: 93_005, windowId: 93_105)
         let paletteFixture = CommandPaletteFocusFixture { environment in
             environment.moveWindowToWorkspace = { _, handle, _ in
                 movedTokens.append(handle.id)
@@ -1277,8 +1415,16 @@ final class WindowQuickActionsTests: XCTestCase {
                     _ = controller.workspaceManager.updateScratchpadMembership(
                         tiledChromeToken, to: 2, notify: false
                     )
+                } else if tabId == "tab-raced-dwindle" {
+                    controller.settings.workspaces.configurations.removeAll { $0.name == "1" }
+                    controller.settings.workspaces.configurations.append(
+                        WorkspaceConfiguration(name: "1", monitorAssignment: .main, layoutType: .dwindle)
+                    )
                 }
-                return ChromeTabSelectionResult(chromeWindowId: "884", tabId: tabId)
+                return ChromeTabSelectionResult(
+                    chromeWindowId: tabId == "tab-raced-dwindle" ? "885" : "884",
+                    tabId: tabId
+                )
             }
             environment.stopFileSearch = {}
             environment.stopApplicationSearch = {}
@@ -1290,6 +1436,9 @@ final class WindowQuickActionsTests: XCTestCase {
         )
         let remoteWs = try XCTUnwrap(
             paletteFixture.controller.workspaceManager.workspaceId(for: "2", createIfMissing: true)
+        )
+        let floatWs = try XCTUnwrap(
+            paletteFixture.controller.workspaceManager.workspaceId(for: "3", createIfMissing: true)
         )
         _ = paletteFixture.controller.workspaceManager.addWindow(
             WindowAdmissionTestSupport.axRef(for: scratchToken),
@@ -1315,20 +1464,38 @@ final class WindowQuickActionsTests: XCTestCase {
             to: remoteWs,
             mode: .tiling
         )
+        _ = paletteFixture.controller.workspaceManager.addWindow(
+            WindowAdmissionTestSupport.axRef(for: tiledChromeToken2),
+            pid: tiledChromeToken2.pid,
+            windowId: tiledChromeToken2.windowId,
+            to: remoteWs,
+            mode: .tiling
+        )
+        _ = paletteFixture.controller.workspaceManager.addWindow(
+            WindowAdmissionTestSupport.axRef(for: floatAnchorToken),
+            pid: floatAnchorToken.pid,
+            windowId: floatAnchorToken.windowId,
+            to: floatWs,
+            mode: .floating
+        )
         XCTAssertNotNil(paletteFixture.controller.workspaceManager.focusWorkspace(id: emptyWs))
-        registerApp(
-            paletteFixture.controller, token: floatToken, name: "Google Chrome",
-            bundleId: ChromeAppleScriptBridge.googleChromeBundleId
-        )
-        registerApp(
-            paletteFixture.controller, token: tiledChromeToken, name: "Google Chrome",
-            bundleId: ChromeAppleScriptBridge.googleChromeBundleId
-        )
+        for token in [floatToken, tiledChromeToken, tiledChromeToken2] {
+            registerApp(
+                paletteFixture.controller, token: token, name: "Google Chrome",
+                bundleId: ChromeAppleScriptBridge.googleChromeBundleId
+            )
+        }
         paletteFixture.controller.chromeTabRegistry.recordAssociation(token: tiledChromeToken, chromeWindowId: "884")
+        paletteFixture.controller.chromeTabRegistry.recordAssociation(token: tiledChromeToken2, chromeWindowId: "885")
         recorder.tabsToReturn = [
             ChromeTabEntry(
                 tabId: "tab-raced", chromeWindowId: "884", title: "Raced Tab",
                 url: "https://example.com/raced", profileName: nil, windowToken: tiledChromeToken, workspaceName: "2"
+            ),
+            ChromeTabEntry(
+                tabId: "tab-raced-dwindle", chromeWindowId: "885", title: "Dwindle Tab",
+                url: "https://example.com/dwindle", profileName: nil,
+                windowToken: tiledChromeToken2, workspaceName: "2"
             )
         ]
 
@@ -1350,6 +1517,38 @@ final class WindowQuickActionsTests: XCTestCase {
         await waitUntil { !presentedFailures.isEmpty }
         XCTAssertTrue(movedTokens.isEmpty)
         XCTAssertEqual(presentedFailures.last, "Could not summon and join this Chrome tab into the side column.")
+
+        presentedFailures.removeAll()
+        _ = try paletteFixture.show(mode: .windows)
+        paletteFixture.palette.searchText = "dwindle"
+        await waitUntil { !paletteFixture.palette.browserTabs.isEmpty }
+        paletteFixture.palette.selectedItemID = .browserTab("tab-raced-dwindle")
+        paletteFixture.palette.selectCurrent(trigger: .summonJoinRight)
+        await waitUntil { !presentedFailures.isEmpty }
+        XCTAssertTrue(movedTokens.isEmpty)
+        XCTAssertEqual(presentedFailures.last, "Summon and join is only supported in Niri workspaces.")
+
+        // Upfront Dwindle empty-workspace rejection
+        _ = try paletteFixture.show(mode: .windows)
+        paletteFixture.palette.expandResults()
+        paletteFixture.palette.selectedItemID = .window(tiledChromeToken2)
+        paletteFixture.palette.selectCurrent(trigger: .summonJoinRight)
+        XCTAssertTrue(paletteFixture.palette.isVisible)
+        XCTAssertEqual(
+            paletteFixture.palette.actionFeedbackText,
+            "Summon and join is only supported in Niri workspaces. Press Enter to focus this window instead."
+        )
+
+        // Floating anchor blocks Chrome tab summon-join preflight without invoking selectChromeTab
+        recorder.selectedTabIds.removeAll()
+        XCTAssertNotNil(paletteFixture.controller.workspaceManager.focusWorkspace(id: floatWs))
+        _ = paletteFixture.controller.workspaceManager.setManagedFocus(floatAnchorToken, in: floatWs, onMonitor: nil)
+        _ = try paletteFixture.show(mode: .windows)
+        paletteFixture.palette.searchText = "dwindle"
+        await waitUntil { !paletteFixture.palette.browserTabs.isEmpty }
+        paletteFixture.palette.selectedItemID = .browserTab("tab-raced-dwindle")
+        XCTAssertNil(paletteFixture.palette.resolvedSelectionAction(for: .summonJoinRight))
+        XCTAssertTrue(recorder.selectedTabIds.isEmpty)
     }
 
     func testGatherDistinguishesHostedAppsAndExcludesThemFromClose() async throws {

@@ -190,6 +190,10 @@ extension WorkspaceNavigationHandler {
         else {
             return .unchanged
         }
+        let sourceRememberedMovedToken =
+            controller.workspaceManager.lastFocusedToken(in: currentWorkspaceId) == token
+                || controller.workspaceManager.lastFloatingFocusedToken(in: currentWorkspaceId) == token
+                || controller.workspaceManager.focusSessionSnapshot.lastFocusedByWorkspace[currentWorkspaceId] == token
         let transferResult = transferWindowFromSourceEngine(
             token: token,
             from: currentWorkspaceId,
@@ -208,7 +212,7 @@ extension WorkspaceNavigationHandler {
             rememberedFocusToken: focusUpdate == .all ? token : nil
         )
 
-        if focusUpdate != .none {
+        if focusUpdate == .all || (focusUpdate == .sourceOnly && sourceRememberedMovedToken) {
             recoverSourceFocus(after: transferResult, from: currentWorkspaceId)
         }
 
