@@ -44,6 +44,9 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertTrue(
             SettingsSearchIndex.results(for: "Show Results on Open").contains { $0.route.section == .commandPalette }
         )
+        XCTAssertTrue(
+            SettingsSearchIndex.results(for: "Remember Last Mode").contains { $0.route.section == .commandPalette }
+        )
         XCTAssertTrue(SettingsSearchIndex.results(for: "zqvnomatch").isEmpty)
         XCTAssertTrue(SettingsSearchIndex.results(for: "  ").isEmpty)
     }

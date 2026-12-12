@@ -15,6 +15,11 @@ struct CommandPaletteSettingsTab: View {
                 SettingsCaption(
                     "The palette opens with its results showing, so you can pick one with the arrow keys without typing first."
                 )
+                Toggle("Remember Last Mode", isOn: Bindable(settings.commandPalette).rememberLastMode)
+                    .settingsField(.commandPaletteRememberLastMode)
+                SettingsCaption(
+                    "Reopen the last selected mode when opening the Command Palette. When off, Open Command Palette always starts on Windows."
+                )
             }
 
             Section("Available Modes") {

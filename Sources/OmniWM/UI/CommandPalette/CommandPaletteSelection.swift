@@ -83,7 +83,12 @@ extension CommandPaletteController {
         guard !wmController.settings.commandPalette.enabledModes.isEmpty else { return nil }
         self.wmController = wmController
         focusSession.begin(wmController: wmController)
-        if let mode = resolvedInitialMode(requestedMode ?? wmController.settings.commandPaletteLastMode) { return mode }
+        let preferredMode = requestedMode ?? (
+            wmController.settings.commandPalette.rememberLastMode
+                ? wmController.settings.commandPaletteLastMode
+                : CommandPaletteMode.defaultOpeningMode
+        )
+        if let mode = resolvedInitialMode(preferredMode) { return mode }
         focusSession.clear()
         self.wmController = nil
         return nil
