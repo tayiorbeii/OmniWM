@@ -81,8 +81,8 @@ final class WindowQuickActionsTests: XCTestCase {
             to: ws2,
             mode: .floating
         )
-        fixture.add([4], to: ws2)
-        for id in [2, 3] {
+        fixture.add([4, 5], to: ws2)
+        for id in [2, 3, 5] {
             registerApp(
                 fixture.controller,
                 token: fixture.token(id),
@@ -92,13 +92,14 @@ final class WindowQuickActionsTests: XCTestCase {
         }
         registerApp(fixture.controller, token: fixture.token(1), name: "Terminal", bundleId: "com.apple.Terminal")
         registerApp(fixture.controller, token: fixture.token(4), name: "Notes", bundleId: "com.apple.Notes")
+        fixture.select(1, in: ws1)
         await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
 
         XCTAssertEqual(
             fixture.controller.commandHandler.performCommand(.windowQuickAction(.gatherFinderWindows)),
             .executed
         )
-        XCTAssertEqual(fixture.layout(ws1), [[1, 2]])
+        XCTAssertEqual(fixture.layout(ws1), [[1], [2, 5]])
         XCTAssertEqual(fixture.layout(ws2), [[4]])
         XCTAssertEqual(fixture.manager.entry(for: floatingFinder)?.workspaceId, ws2)
 
@@ -108,8 +109,16 @@ final class WindowQuickActionsTests: XCTestCase {
         )
 
         XCTAssertTrue(fixture.manager.setActiveWorkspace(ws3, on: monitor.id))
+        fixture.controller.commandHandler.chooseAppForWindowQuickAction = { _, _, _ in
+            XCTFail("App picker should not run on an incompatible layout")
+            return nil
+        }
         XCTAssertEqual(
             fixture.controller.commandHandler.performCommand(.windowQuickAction(.gatherFinderWindows)),
+            .ignoredLayoutMismatch
+        )
+        XCTAssertEqual(
+            fixture.controller.commandHandler.performCommand(.windowQuickAction(.gatherAppWindows)),
             .ignoredLayoutMismatch
         )
     }
@@ -387,6 +396,16 @@ final class WindowQuickActionsTests: XCTestCase {
             ),
             .unsupportedLayout
         )
+        XCTAssertTrue(fixture.manager.updateScratchpadMembership(fixture.token(2), to: 1, notify: false))
+        XCTAssertEqual(
+            fixture.controller.windowActionHandler.summonAndJoinSideColumnOutcome(
+                handle: handle2,
+                side: .right,
+                anchorToken: fixture.token(1),
+                anchorWorkspaceId: ws1
+            ),
+            .actionFailed
+        )
     }
 
     func testSummonAndJoinWithoutAdjacentColumnCreatesFullHeightSideColumn() async throws {
@@ -534,14 +553,15 @@ final class WindowQuickActionsTests: XCTestCase {
 
         fixture.controller.settings.commandPalette.unifiedSearch = true
         fixture.controller.settings.commandPalette.searchedModes = [.windows, .clipboard]
-        _ = try fixture.show(mode: .windows)
+        _ = try fixture.show()
+        XCTAssertTrue(fixture.palette.isUnifiedSearch)
         let clipboard = try XCTUnwrap(fixture.palette.clipboardItems.first)
-        fixture.palette.selectedItemID = .clipboard(clipboard.id)
+        fixture.palette.highlightUnifiedRow(.clipboard(clipboard.id))
         XCTAssertNil(fixture.palette.resolvedSelectionAction(for: .summonJoinRight))
 
         fixture.palette.searchText = "omn"
-        await waitUntil { !fixture.palette.browserTabs.isEmpty }
-        fixture.palette.selectedItemID = .browserTab("tab-880")
+        await waitUntil { fixture.palette.unifiedSelectionList.contains(.browserTab("tab-880")) }
+        fixture.palette.highlightUnifiedRow(.browserTab("tab-880"))
         recorder.shiftSide = CommandPaletteShiftSideState(left: false, right: true)
         XCTAssertTrue(fixture.palette.handleKeyDown(try CommandPaletteTestShortcuts.event(.summonJoin)))
         await waitUntil { !recorder.summonJoinRightTargets.isEmpty }

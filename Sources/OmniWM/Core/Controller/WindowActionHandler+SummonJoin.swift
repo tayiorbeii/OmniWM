@@ -143,7 +143,10 @@ extension WindowActionHandler {
               liveHandle === handle,
               !controller.workspaceManager.isAppHidden(pid: targetEntry.pid),
               handle.id != anchorToken,
+              targetEntry.layoutReason == .standard,
               targetEntry.mode == .tiling,
+              targetEntry.hiddenState == nil,
+              controller.workspaceManager.scratchpadIndex(for: targetEntry.token) == nil,
               !controller.workspaceManager.isWindowSuppressedByMacOS(targetEntry.token),
               controller.workspaceManager.activeLayoutKind(for: anchorWorkspaceId) == .niri,
               let engine = controller.niriEngine,
@@ -251,10 +254,9 @@ extension WindowActionHandler {
                 engine: engine, context: context, state: &state
             )
         } else {
-            let enteringFrom: Direction = request.side == .left ? .right : .left
             guard consumeTargetIntoAdjacentColumn(
                 targetNode: targetNode, adjacentColumn: adjacentColumn,
-                enteringFrom: enteringFrom, engine: engine, context: context, state: &state
+                enteringFrom: .down, engine: engine, context: context, state: &state
             ) else {
                 return false
             }

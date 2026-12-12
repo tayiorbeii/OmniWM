@@ -78,6 +78,10 @@ extension CommandHandler {
         case .gatherFocusedAppWindows:
             return controller.gatherFocusedAppWindows()
         case .gatherAppWindows:
+            guard let destination = controller.niriLayoutHandler.gatherDestination() else { return .notFound }
+            guard controller.workspaceManager.activeLayoutKind(for: destination.workspaceId) == .niri else {
+                return .ignoredLayoutMismatch
+            }
             let choices = controller.gatherableAppChoices()
             guard !choices.isEmpty else { return .notFound }
             guard let choice = chooseAppForWindowQuickAction(
