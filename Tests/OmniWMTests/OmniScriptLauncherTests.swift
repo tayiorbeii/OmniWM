@@ -17,7 +17,22 @@ final class OmniScriptLauncherTests: XCTestCase {
         KeyBinding(keyCode: UInt32(kVK_ANSI_K), modifiers: UInt32(optionKey | shiftKey))
     )
 
-    func testMetadataParserParsesCommentStylesShebangAndHumanizesTitles() throws {
+    private func waitUntil(
+        timeout: Duration = .seconds(5),
+        condition: @MainActor () -> Bool
+    ) async throws {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: timeout)
+        while !condition() {
+            guard clock.now < deadline else {
+                XCTFail("Timed out waiting for async OmniScript state")
+                return
+            }
+            try await Task.sleep(for: .milliseconds(15))
+        }
+    }
+
+    func testMetadataParserParsesCommentStylesShebangBOMAndHumanizesTitles() throws {
         let luauSource = """
         -- SPDX-License-Identifier: GPL-2.0-only
         -- Copyright (C) 2026 OmniNull
@@ -38,6 +53,17 @@ final class OmniScriptLauncherTests: XCTestCase {
         XCTAssertEqual(luauMeta.symbol, "display")
         XCTAssertEqual(luauMeta.reads, ["workspaces", "monitors", "workspaceWindows"])
         XCTAssertEqual(luauMeta.shortcutHint, "alt+shift+m")
+
+        let bomShebangSource = "\u{FEFF}#!/usr/bin/env omni\n-- Name: BOM Header\n-- Reads: workspaces\nreturn\n"
+        let bomMeta = OmniScriptMetadataParser.parse(text: bomShebangSource)
+        XCTAssertEqual(bomMeta.name, "BOM Header")
+        XCTAssertEqual(bomMeta.reads, ["workspaces"])
+        let normalizedBom = OmniScriptMetadataParser.normalizeLuauSourceText(bomShebangSource)
+        XCTAssertTrue(normalizedBom.hasPrefix("--/usr/bin/env omni\n-- Name: BOM Header"))
+        XCTAssertEqual(
+            normalizedBom.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).count,
+            5
+        )
 
         let shellSource = """
         #!/usr/bin/env bash
@@ -80,20 +106,29 @@ final class OmniScriptLauncherTests: XCTestCase {
         XCTAssertEqual(OmniScriptMetadataParser.parse(fileURL: tempBinary), OmniScriptMetadata())
     }
 
-    func testCatalogDiscoversDeduplicatesAndDetectsLiveChanges() throws {
+    func testCatalogDiscoversDisjointNamespacesBoundsAndCoalescesAsyncRefreshes() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("omni-cat-\(UUID())")
         let configDir = root.appendingPathComponent("config")
         let defaultScripts = configDir.appendingPathComponent("scripts")
         let nestedDir = defaultScripts.appendingPathComponent("work")
         let customDir = root.appendingPathComponent("custom-scripts")
+        let canonicalCustomPath = try {
+            try FileManager.default.createDirectory(at: customDir, withIntermediateDirectories: true)
+            return customDir.resolvingSymlinksInPath().standardizedFileURL.path
+        }()
+        let customDigest = OmniScriptDefinition
+            .sha256Hex16Bytes(canonicalCustomPath.precomposedStringWithCanonicalMapping)
+        let nestedCollisionMimicDir = defaultScripts.appendingPathComponent("folder/\(customDigest)")
         let hiddenDir = defaultScripts.appendingPathComponent(".hidden-dir")
         let nodeModulesDir = defaultScripts.appendingPathComponent("node_modules")
+        let deepTooFarDir = defaultScripts.appendingPathComponent("d1/d2/d3/d4")
         let symlinkLoop = defaultScripts.appendingPathComponent("loop")
 
         try FileManager.default.createDirectory(at: nestedDir, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: customDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: nestedCollisionMimicDir, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: hiddenDir, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: nodeModulesDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: deepTooFarDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
 
         try Data("-- Name: Arrange Alpha\nreturn\n".utf8)
@@ -106,12 +141,24 @@ final class OmniScriptLauncherTests: XCTestCase {
         )
         try Data("# Interpreter: /usr/bin/python3\nprint('ok')\n".utf8)
             .write(to: customDir.appendingPathComponent("helper-gamma.py"))
+        try Data("-- Name: Default Folder Namespace Mimic\nreturn\n".utf8)
+            .write(to: nestedCollisionMimicDir.appendingPathComponent("helper-gamma.py"))
+        try Data("# Interpreter: /usr/bin/python3\nprint('extra')\n".utf8)
+            .write(to: customDir.appendingPathComponent("extra-match.luau"))
+        try Data("-- Name: Default Extra Match\nreturn\n".utf8)
+            .write(
+                to: defaultScripts.appendingPathComponent("folder")
+                    .appendingPathComponent(customDigest)
+                    .appendingPathComponent("extra-match.luau")
+            )
         try Data("print('excluded without interpreter or +x')\n".utf8)
             .write(to: customDir.appendingPathComponent("ignored.py"))
         try Data("-- Name: Hidden Ignored\n".utf8)
             .write(to: hiddenDir.appendingPathComponent("secret.luau"))
         try Data("-- Name: Node Modules Ignored\n".utf8)
             .write(to: nodeModulesDir.appendingPathComponent("nm.luau"))
+        try Data("-- Name: Too Deep Ignored\n".utf8)
+            .write(to: deepTooFarDir.appendingPathComponent("deep.luau"))
         try Data("-- Name: Dotfile Ignored\n".utf8)
             .write(to: defaultScripts.appendingPathComponent(".dot.luau"))
         try FileManager.default.createSymbolicLink(at: symlinkLoop, withDestinationURL: defaultScripts)
@@ -126,29 +173,101 @@ final class OmniScriptLauncherTests: XCTestCase {
 
         XCTAssertEqual(changes, 1)
         XCTAssertEqual(paletteChanges, 1)
-        XCTAssertEqual(catalog.scripts.map(\.title), ["Arrange Alpha", "Deploy Beta", "Helper Gamma"])
-        let arrange = try XCTUnwrap(catalog.scripts.first { $0.id == "arrange.luau" })
+        let arrange = try XCTUnwrap(catalog.scripts.first { $0.id == "default/arrange.luau" })
         XCTAssertEqual(arrange.kind, .luau)
         XCTAssertTrue(arrange.isDefaultFolder)
-        let deploy = try XCTUnwrap(catalog.scripts.first { $0.id == "work/deploy-beta.sh" })
+        let deploy = try XCTUnwrap(catalog.scripts.first { $0.id == "default/work/deploy-beta.sh" })
         XCTAssertEqual(deploy.kind, .executable)
-        let helper = try XCTUnwrap(catalog.scripts.first { $0.title == "Helper Gamma" })
-        XCTAssertFalse(helper.isDefaultFolder)
-        XCTAssertTrue(helper.id.hasPrefix("folder-"))
-        XCTAssertTrue(helper.id.hasSuffix("/helper-gamma.py"))
+        let helper = try XCTUnwrap(catalog.scripts.first {
+            $0.title == "Helper Gamma" && !$0.isDefaultFolder
+        })
+        XCTAssertEqual(helper.id, "folder/\(customDigest)/helper-gamma.py")
+        XCTAssertEqual(customDigest.count, 32)
+        XCTAssertTrue(catalog.scripts.contains {
+            $0.id == "default/folder/\(customDigest)/extra-match.luau" && $0.isDefaultFolder
+        })
+        XCTAssertTrue(catalog.scripts.contains {
+            $0.id == "folder/\(customDigest)/extra-match.luau" && !$0.isDefaultFolder
+        })
+        XCTAssertFalse(catalog.scripts.contains { $0.title == "Too Deep Ignored" })
 
-        catalog.refreshNow(extraFolders: [customDir.path])
-        XCTAssertEqual(changes, 1)
-
+        // Coalesced overlapping async refreshes settle to the latest disk state.
         try Data("-- Name: Delta Script\n".utf8)
             .write(to: defaultScripts.appendingPathComponent("delta.luau"))
-        catalog.refreshNow(extraFolders: [customDir.path])
-        XCTAssertEqual(changes, 2)
-        XCTAssertEqual(paletteChanges, 2)
-        XCTAssertTrue(catalog.scripts.contains { $0.id == "delta.luau" })
+        catalog.refresh(extraFolders: [customDir.path])
+        try Data("-- Name: Epsilon Script\n".utf8)
+            .write(to: defaultScripts.appendingPathComponent("epsilon.luau"))
+        catalog.refresh(extraFolders: [customDir.path])
+        try await waitUntil {
+            !catalog.isLoading && catalog.scripts.contains { $0.id == "default/epsilon.luau" }
+        }
+        XCTAssertTrue(catalog.scripts.contains { $0.id == "default/delta.luau" })
+        XCTAssertTrue(catalog.scripts.contains { $0.id == "default/epsilon.luau" })
+        catalog.stopWatching()
     }
 
-    func testRunnerExecutesTopLevelFunctionReturnStyleALuauDiagnosticsAndShellScripts() async throws {
+    func testCatalogLiveWatcherDetectsMissingRootCreationAndHonorsStopAndRestart() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("omni-watch-\(UUID())")
+        let configDir = root.appendingPathComponent("config")
+        let defaultScripts = configDir.appendingPathComponent("scripts")
+        try FileManager.default.createDirectory(at: configDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let canonicalConfig = configDir.resolvingSymlinksInPath().standardizedFileURL.path
+        let catalog = OmniScriptCatalog(configDirectory: configDir)
+        catalog.watchDebounceInterval = .milliseconds(35)
+        var changes = 0
+        catalog.onScriptsChanged = { changes += 1 }
+
+        // Missing default scripts folder installs an ancestor watcher on configDir.
+        catalog.refreshNow(extraFolders: [])
+        XCTAssertEqual(catalog.activeWatchedPaths, [canonicalConfig])
+
+        try FileManager.default.createDirectory(at: defaultScripts, withIntermediateDirectories: true)
+        let canonicalScripts = defaultScripts.resolvingSymlinksInPath().standardizedFileURL.path
+        try Data("-- Name: Live Alpha\nreturn\n".utf8)
+            .write(to: defaultScripts.appendingPathComponent("live-alpha.luau"))
+
+        try await waitUntil {
+            catalog.scripts.contains { $0.id == "default/live-alpha.luau" }
+                && catalog.activeWatchedPaths.contains(canonicalScripts)
+        }
+
+        // Write a second script inside the newly created folder and confirm live watcher picks it up.
+        try Data("-- Name: Live Beta\nreturn\n".utf8)
+            .write(to: defaultScripts.appendingPathComponent("live-beta.luau"))
+        try await waitUntil {
+            catalog.scripts.contains { $0.id == "default/live-beta.luau" }
+        }
+
+        // Stop watching clears active watched paths and ignores filesystem mutations until restarted.
+        let countBeforeStop = changes
+        catalog.stopWatching()
+        XCTAssertTrue(catalog.activeWatchedPaths.isEmpty)
+
+        try Data("-- Name: While Stopped\nreturn\n".utf8)
+            .write(to: defaultScripts.appendingPathComponent("while-stopped.luau"))
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(changes, countBeforeStop)
+        XCTAssertFalse(catalog.scripts.contains { $0.id == "default/while-stopped.luau" })
+
+        // Restarting via refresh() scans pending changes and reinstalls folder watchers.
+        catalog.refresh(extraFolders: [])
+        try await waitUntil {
+            !catalog.isLoading
+                && catalog.scripts.contains { $0.id == "default/while-stopped.luau" }
+                && catalog.activeWatchedPaths.contains(canonicalScripts)
+        }
+
+        try Data("-- Name: After Restart\nreturn\n".utf8)
+            .write(to: defaultScripts.appendingPathComponent("after-restart.luau"))
+        try await waitUntil {
+            catalog.scripts.contains { $0.id == "default/after-restart.luau" }
+        }
+        catalog.stopWatching()
+    }
+
+    func testRunnerExecutesLuauImportsBOMShebangDiagnosticsRefusalsAndConcurrentShells() async throws {
         let fixture = CommandPaletteFocusFixture()
         defer { fixture.cleanup() }
         let controller = fixture.controller
@@ -168,13 +287,20 @@ final class OmniScriptLauncherTests: XCTestCase {
         await WindowAdmissionTestSupport.drainLayoutRefreshes(controller)
         _ = manager.setManagedFocus(tok1, in: ws1)
 
-        let styleBURL = scriptsDir.appendingPathComponent("style-b.luau")
+        try Data("""
+        local helper = {}
+        helper.targetWorkspace = 2
+        function helper.failHere()
+            error("helper-line-4")
+        end
+        return helper
+        """.utf8).write(to: scriptsDir.appendingPathComponent("helper.luau"))
+
         try Data("""
         -- Name: Notice And Switch
         omniwm.dispatch(omniwm.cmd.switchWorkspace(2))
-        """.utf8).write(to: styleBURL)
+        """.utf8).write(to: scriptsDir.appendingPathComponent("style-b.luau"))
 
-        let styleB2URL = scriptsDir.appendingPathComponent("style-b2.luau")
         try Data("""
         -- Name: Read Workspaces And Switch Back
         -- Reads: workspaces
@@ -182,60 +308,121 @@ final class OmniScriptLauncherTests: XCTestCase {
             assert(type(ctx.workspaces) == "table" and #ctx.workspaces >= 2, "expected workspaces")
             omniwm.dispatch(omniwm.cmd.switchWorkspace(1))
         end
-        """.utf8).write(to: styleB2URL)
+        """.utf8).write(to: scriptsDir.appendingPathComponent("style-b2.luau"))
 
-        let styleAURL = scriptsDir.appendingPathComponent("style-a.luau")
-        try Data("""
-        -- Name: Named Style A Command
-        omniwm.command("Named Style A Command", function(ctx)
-            omniwm.dispatch(omniwm.cmd.switchWorkspace(2))
+        // Style A with UTF-8 BOM, shebang, and require() before omniwm.command().
+        let styleAImportSource = "\u{FEFF}" + """
+        #!/usr/bin/env omni
+        -- Name: Imported Style A
+        local helper = require("./helper")
+        omniwm.command("Imported Style A", function()
+            omniwm.dispatch(omniwm.cmd.switchWorkspace(helper.targetWorkspace))
         end)
-        """.utf8).write(to: styleAURL)
+        """
+        try Data(styleAImportSource.utf8).write(to: scriptsDir.appendingPathComponent("style-a-import.luau"))
 
-        let brokenURL = scriptsDir.appendingPathComponent("broken-line.luau")
+        // Style B2 with UTF-8 BOM, shebang, require(), and Reads header.
+        let styleB2ImportSource = "\u{FEFF}" + """
+        #!/usr/bin/env omni
+        -- Name: Imported Style B2
+        -- Reads: workspaces
+        local helper = require("./helper")
+        return function(ctx)
+            assert(type(ctx.workspaces) == "table" and #ctx.workspaces >= helper.targetWorkspace)
+            omniwm.dispatch(omniwm.cmd.switchWorkspace(1))
+        end
+        """
+        try Data(styleB2ImportSource.utf8).write(to: scriptsDir.appendingPathComponent("style-b2-import.luau"))
+
+        // Broken Style A error reports exact user line (BOM + shebang preserved as line 1).
+        let brokenStyleASource = "\u{FEFF}" + """
+        #!/usr/bin/env omni
+        -- Name: Broken Style A
+        local helper = require("./helper")
+        omniwm.command("Broken Style A", function()
+            error("style-a-line-5")
+        end)
+        """
+        try Data(brokenStyleASource.utf8).write(to: scriptsDir.appendingPathComponent("broken-style-a.luau"))
+
+        // Broken helper call preserves helper.luau line number without applying entry offset.
         try Data("""
-        -- Name: Broken On Line 3
-        local ok = 1
-        error("boom-line-3")
-        """.utf8).write(to: brokenURL)
+        -- Name: Helper Error Source
+        local helper = require("./helper")
+        omniwm.command("Helper Error Source", function()
+            helper.failHere()
+        end)
+        """.utf8).write(to: scriptsDir.appendingPathComponent("broken-helper-call.luau"))
+
+        // Dispatch refusal on line 3 carries exact line number + typed refusal reason.
+        try Data("""
+        -- Name: Bad Dispatch Refusal
+        local keep = 1
+        omniwm.dispatch("mark", "remove", "missing-mark")
+        """.utf8).write(to: scriptsDir.appendingPathComponent("bad-dispatch.luau"))
 
         let shellOutput = scriptsDir.appendingPathComponent("shell-sentinel.txt")
-        let shellURL = scriptsDir.appendingPathComponent("write-sentinel.sh")
+        let slowURL = scriptsDir.appendingPathComponent("slow-sentinel.sh")
         try Data("""
         #!/bin/sh
+        sleep 0.25
         echo "script-ok" > "\(shellOutput.path)"
-        """.utf8).write(to: shellURL)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: shellURL.path)
+        """.utf8).write(to: slowURL)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: slowURL.path)
 
-        let failingShellURL = scriptsDir.appendingPathComponent("fail.sh")
-        try Data("#!/bin/sh\necho stderr-fail >&2\nexit 5\n".utf8).write(to: failingShellURL)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: failingShellURL.path)
+        let failURL = scriptsDir.appendingPathComponent("fast-fail.sh")
+        try Data("#!/bin/sh\necho stderr-fail >&2\nexit 5\n".utf8).write(to: failURL)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: failURL.path)
 
         controller.omniScriptCatalog.refreshNow(extraFolders: [])
 
-        let styleB = try XCTUnwrap(controller.omniScriptCatalog.script(withID: "style-b.luau"))
+        let styleB = try XCTUnwrap(controller.omniScriptCatalog.script(withID: "default/style-b.luau"))
         let resB = await OmniScriptRunner.run(styleB, controller: controller).value
         XCTAssertEqual(resB, .executed)
         XCTAssertEqual(controller.activeWorkspace()?.id, ws2)
 
-        let styleB2 = try XCTUnwrap(controller.omniScriptCatalog.script(withID: "style-b2.luau"))
+        let styleB2 = try XCTUnwrap(controller.omniScriptCatalog.script(withID: "default/style-b2.luau"))
         let resB2 = await OmniScriptRunner.run(styleB2, controller: controller).value
         XCTAssertEqual(resB2, .executed)
         XCTAssertEqual(controller.activeWorkspace()?.id, ws1)
 
-        let styleA = try XCTUnwrap(controller.omniScriptCatalog.script(withID: "style-a.luau"))
-        let resA = await OmniScriptRunner.run(styleA, controller: controller).value
-        XCTAssertEqual(resA, .executed)
+        let styleAImport = try XCTUnwrap(controller.omniScriptCatalog.script(withID: "default/style-a-import.luau"))
+        let resAImport = await OmniScriptRunner.run(styleAImport, controller: controller).value
+        XCTAssertEqual(resAImport, .executed)
         XCTAssertEqual(controller.activeWorkspace()?.id, ws2)
 
-        let broken = try XCTUnwrap(controller.omniScriptCatalog.script(withID: "broken-line.luau"))
-        let resBroken = await OmniScriptRunner.run(broken, controller: controller).value
-        if case let .failed(message) = resBroken {
-            XCTAssertTrue(message.contains("broken-line.luau:3:"), "Unexpected diagnostic: \(message)")
+        let styleB2Import = try XCTUnwrap(controller.omniScriptCatalog.script(withID: "default/style-b2-import.luau"))
+        let resB2Import = await OmniScriptRunner.run(styleB2Import, controller: controller).value
+        XCTAssertEqual(resB2Import, .executed)
+        XCTAssertEqual(controller.activeWorkspace()?.id, ws1)
+
+        let brokenStyleA = try XCTUnwrap(controller.omniScriptCatalog.script(withID: "default/broken-style-a.luau"))
+        let resBrokenA = await OmniScriptRunner.run(brokenStyleA, controller: controller).value
+        if case let .failed(message) = resBrokenA {
+            XCTAssertTrue(message.contains("broken-style-a.luau:5:"), "Unexpected diagnostic: \(message)")
         } else {
-            XCTFail("Expected Luau failure, got \(resBroken)")
+            XCTFail("Expected Luau failure, got \(resBrokenA)")
         }
-        XCTAssertEqual(LauncherExecution.shared.outcome?.failed, true)
+
+        let brokenHelper = try XCTUnwrap(controller.omniScriptCatalog.script(withID: "default/broken-helper-call.luau"))
+        let resHelper = await OmniScriptRunner.run(brokenHelper, controller: controller).value
+        if case let .failed(message) = resHelper {
+            XCTAssertTrue(message.contains("helper.luau:4:"), "Expected helper line 4, got \(message)")
+        } else {
+            XCTFail("Expected helper failure, got \(resHelper)")
+        }
+
+        let badDispatch = try XCTUnwrap(controller.omniScriptCatalog.script(withID: "default/bad-dispatch.luau"))
+        let resDispatch = await OmniScriptRunner.run(badDispatch, controller: controller).value
+        if case let .failed(message) = resDispatch {
+            XCTAssertTrue(message.contains("bad-dispatch.luau:3:"), "Expected dispatch line 3, got \(message)")
+            XCTAssertTrue(
+                message.contains(WindowMarkRefusal.unknownMark.rawValue),
+                "Expected typed mark refusal, got \(message)"
+            )
+        } else {
+            XCTFail("Expected dispatch refusal, got \(resDispatch)")
+        }
 
         let previousZDOTDIR = ProcessInfo.processInfo.environment["ZDOTDIR"]
         setenv("ZDOTDIR", fixture.root.path, 1)
@@ -250,16 +437,20 @@ final class OmniScriptLauncherTests: XCTestCase {
         controller.settings.launcher.shellExecutable = "/bin/zsh"
         let envCache = LauncherEnvironmentCache(helperExecutable: try LauncherHelperTestSupport.executable)
 
-        let shellScript = try XCTUnwrap(controller.omniScriptCatalog.script(withID: "write-sentinel.sh"))
-        let resShell = await OmniScriptRunner.run(shellScript, controller: controller, environmentCache: envCache).value
-        XCTAssertEqual(resShell, .executed)
+        // Concurrent executable launches return independent invocation-specific outcomes without cross-talk.
+        let slowScript = try XCTUnwrap(controller.omniScriptCatalog.script(withID: "default/slow-sentinel.sh"))
+        let failScript = try XCTUnwrap(controller.omniScriptCatalog.script(withID: "default/fast-fail.sh"))
+        async let slowResult = OmniScriptRunner.run(slowScript, controller: controller, environmentCache: envCache)
+            .value
+        async let fastResult = OmniScriptRunner.run(failScript, controller: controller, environmentCache: envCache)
+            .value
+        let (resSlow, resFail) = await (slowResult, fastResult)
+
+        XCTAssertEqual(resSlow, .executed)
         XCTAssertEqual(
             try String(contentsOf: shellOutput, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
             "script-ok"
         )
-
-        let failScript = try XCTUnwrap(controller.omniScriptCatalog.script(withID: "fail.sh"))
-        let resFail = await OmniScriptRunner.run(failScript, controller: controller, environmentCache: envCache).value
         if case let .failed(message) = resFail {
             XCTAssertTrue(message.contains("Exited with status 5"), "Unexpected message: \(message)")
         } else {
@@ -288,11 +479,11 @@ final class OmniScriptLauncherTests: XCTestCase {
 
         _ = controller.omniScriptCatalog
         controller.omniScriptCatalog.refreshNow(extraFolders: controller.settings.launcher.scriptFolders)
-        let script = try XCTUnwrap(controller.omniScriptCatalog.script(withID: "hotkey-focus.luau"))
+        let script = try XCTUnwrap(controller.omniScriptCatalog.script(withID: "default/hotkey-focus.luau"))
         let actionID = script.actionID
 
         let spec = try XCTUnwrap(ActionCatalog.spec(for: actionID))
-        XCTAssertEqual(spec.command, .runOmniScript("hotkey-focus.luau"))
+        XCTAssertEqual(spec.command, .runOmniScript("default/hotkey-focus.luau"))
         XCTAssertEqual(spec.category, .script)
 
         let reconciled = HotkeyBindingRegistry.reconcilingWorkspaceNumberBindings(
@@ -303,7 +494,7 @@ final class OmniScriptLauncherTests: XCTestCase {
 
         XCTAssertTrue(controller.settings.hotkeyBindings.contains { $0.id == actionID })
         controller.settings.updateTrigger(for: actionID, newTrigger: sampleChord)
-        XCTAssertTrue(controller.settings.isCommandFeatureEnabled(.runOmniScript("hotkey-focus.luau")))
+        XCTAssertTrue(controller.settings.isCommandFeatureEnabled(.runOmniScript("default/hotkey-focus.luau")))
         XCTAssertTrue(
             controller.settings.enabledAssignedDynamicHotkeyIDs(in: controller.settings.hotkeyBindings)
                 .contains(actionID)
@@ -311,17 +502,18 @@ final class OmniScriptLauncherTests: XCTestCase {
 
         XCTAssertEqual(
             controller.commandHandler
-                .handleHotkeyInvocation(HotkeyInvocation(command: .runOmniScript("hotkey-focus.luau"))),
+                .handleHotkeyInvocation(HotkeyInvocation(command: .runOmniScript("default/hotkey-focus.luau"))),
             .executed
         )
         XCTAssertEqual(
-            controller.commandHandler.handleHotkeyInvocation(HotkeyInvocation(command: .runOmniScript("missing.luau"))),
+            controller.commandHandler
+                .handleHotkeyInvocation(HotkeyInvocation(command: .runOmniScript("default/missing.luau"))),
             .notFound
         )
 
         XCTAssertEqual(
             HotkeySettingsDisplayModel.search("Hotkey Focus", omniScripts: [script]).map(\.id),
-            ["hotkey-focus.luau"]
+            ["default/hotkey-focus.luau"]
         )
 
         // Opening and dismissing the palette must preserve WMController's permanent onScriptsChanged callback.
@@ -331,7 +523,7 @@ final class OmniScriptLauncherTests: XCTestCase {
         XCTAssertNil(controller.omniScriptCatalog.onPaletteScriptsChanged)
     }
 
-    func testScriptsPaletteModeOpensExpandedBuildsAllSixTiersRanksAndResolvesActions() async throws {
+    func testScriptsPaletteModeOpensExpandedNonBlockingBuildsAllSixTiersRanksAndKeepsQueryHistory() async throws {
         XCTAssertEqual(CommandPaletteMode.allCases.last, .scripts)
         XCTAssertEqual(CommandPalettePresentation.modeHint(for: .scripts), .init(title: "Scripts", shortcut: "⌘9"))
         XCTAssertEqual(CommandPaletteSelectionID.scriptItem("omni:x").mode, .scripts)
@@ -392,8 +584,18 @@ final class OmniScriptLauncherTests: XCTestCase {
         XCTAssertEqual(palette.selectedMode, .scripts)
         XCTAssertTrue(palette.isExpanded)
 
+        // Cached / synchronous tiers render immediately; async catalog scan finishes non-blockingly.
+        XCTAssertTrue(palette.scriptBrowser.items.contains { $0.source == .featuredAction })
+        try await waitUntil {
+            !controller.omniScriptCatalog.isLoading
+                && palette.scriptBrowser.items.contains { $0.source == .omniScript && $0.title == "Quick Shell" }
+        }
+
         let items = palette.scriptBrowser.items
         XCTAssertTrue(items.contains { $0.source == .featuredAction && $0.launchTargetID == "gatherFinderWindows" })
+        let tileDeskScript = try XCTUnwrap(
+            controller.omniScriptCatalog.script(withID: "default/tile-desk.luau")
+        )
         XCTAssertTrue(items.contains { $0.source == .omniScript && $0.title == "Tile Desk Script" })
         XCTAssertTrue(items.contains { $0.source == .omniScript && $0.title == "Quick Shell" })
         XCTAssertTrue(items.contains { $0.source == .scriptCommand && $0.title == "Init Named Command" })
@@ -404,12 +606,10 @@ final class OmniScriptLauncherTests: XCTestCase {
         XCTAssertFalse(items.contains { $0.source == .builtInCommand && $0.launchTargetID == "gatherFinderWindows" })
         XCTAssertFalse(items.contains { $0.source == .builtInCommand && $0.title == "Init Named Command" })
 
-        // Verify empty-query shell rows contain section headings and pure list rows.
         let emptyShell = palette.shellData(size: CGSize(width: 680, height: 420))
         XCTAssertTrue(emptyShell.rows.contains { $0.kind == .heading && $0.title == "Featured Actions" })
         XCTAssertTrue(emptyShell.rows.contains { $0.kind == .heading && $0.title == "Scripts" })
 
-        // Spotlight SPI ranking + pure-Swift fallback ranking both match exact/keyword terms cleanly.
         let spiMatches = OmniScriptQuickSearchRanker.rank(items, query: "Tile Desk Script", forceFallback: false)
         XCTAssertEqual(spiMatches.first?.title, "Tile Desk Script")
         let keywordFallback = OmniScriptQuickSearchRanker.rank(items, query: "zen", forceFallback: true)
@@ -422,15 +622,23 @@ final class OmniScriptLauncherTests: XCTestCase {
         let searchShell = palette.shellData(size: CGSize(width: 680, height: 420))
         XCTAssertFalse(searchShell.rows.contains { $0.kind == .heading })
 
-        if case let .command(_, command, _) = palette.resolvedScriptSelectionAction(for: .primary) {
-            XCTAssertEqual(command, .runOmniScript("tile-desk.luau"))
+        let luauAction = try XCTUnwrap(palette.resolvedScriptSelectionAction(for: .primary))
+        if case let .runOmniScript(_, script, query, _) = luauAction {
+            XCTAssertEqual(script.id, "default/tile-desk.luau")
+            XCTAssertEqual(query, "Tile Desk")
         } else {
-            XCTFail("Expected .runOmniScript command action for Luau script")
+            XCTFail("Expected .runOmniScript action preserving query for Luau script")
         }
         if case let .revealFile(revealURL) = palette.resolvedScriptSelectionAction(for: .reveal) {
             XCTAssertEqual(revealURL.lastPathComponent, "tile-desk.luau")
         } else {
             XCTFail("Expected .revealFile action for Luau script")
+        }
+
+        // Executing a Luau script via the palette action preserves searchText in launcher history.
+        palette.actionExecutor.perform(.runOmniScript(controller, tileDeskScript, "Tile Desk", nil))
+        try await waitUntil {
+            controller.settings.launcherShortcutTarget(for: "Tile Desk") == tileDeskScript.actionID
         }
 
         palette.searchText = "Research Columns"
@@ -448,8 +656,10 @@ final class OmniScriptLauncherTests: XCTestCase {
         }
 
         palette.searchText = "Quick Shell"
-        if case let .runOmniScript(_, script, _) = palette.resolvedScriptSelectionAction(for: .primary) {
-            XCTAssertEqual(script.id, "quick-shell.sh")
+        if case let .runOmniScript(_, script, query, target) = palette.resolvedScriptSelectionAction(for: .primary) {
+            XCTAssertEqual(script.id, "default/quick-shell.sh")
+            XCTAssertEqual(query, "Quick Shell")
+            XCTAssertNil(target)
         } else {
             XCTFail("Expected .runOmniScript action for shell script")
         }

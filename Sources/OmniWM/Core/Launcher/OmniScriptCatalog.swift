@@ -10,22 +10,29 @@ import Foundation
 final class OmniScriptCatalog {
     nonisolated static let maxDepth = 3
     nonisolated static let maxScripts = 512
+    nonisolated static let maxVisitedEntries = 4096
+    nonisolated static let maxVisitedDirectories = 256
     private nonisolated static let maxWatchedDirectories = 64
+    private nonisolated static let maxAncestorWatchHops = 16
     private nonisolated static let scriptExtensions: Set<String> = [
         "sh", "zsh", "bash", "fish", "nu", "py", "rb", "js", "mjs", "ts", "pl", "swift"
     ]
 
     let defaultDirectoryURL: URL
     private(set) var scripts: [OmniScriptDefinition] = []
+    private(set) var collisions: [String] = []
     private(set) var isLoading = false
     private(set) var lastError: String?
 
     @ObservationIgnored var onScriptsChanged: (@MainActor () -> Void)?
     @ObservationIgnored var onPaletteScriptsChanged: (@MainActor () -> Void)?
+    @ObservationIgnored var watchDebounceInterval: Duration = .milliseconds(200)
     @ObservationIgnored private var extraFolders: [String] = []
     @ObservationIgnored private var folderWatchers: [DispatchSourceFileSystemObject] = []
     @ObservationIgnored private var watchedPaths: [String] = []
     @ObservationIgnored private var watchDebounceTask: Task<Void, Never>?
+    @ObservationIgnored private var refreshTask: Task<Void, Never>?
+    @ObservationIgnored private var needsFollowUpRefresh = false
     @ObservationIgnored private var refreshGeneration: UInt64 = 0
     @ObservationIgnored private(set) var hasLoadedOnce = false
 
@@ -45,6 +52,9 @@ final class OmniScriptCatalog {
 
     func refreshNow(extraFolders: [String]) {
         self.extraFolders = extraFolders
+        refreshTask?.cancel()
+        refreshTask = nil
+        needsFollowUpRefresh = false
         refreshGeneration &+= 1
         let outcome = Self.scanWithWatchDirectories(
             defaultDirectory: defaultDirectoryURL,
@@ -56,57 +66,72 @@ final class OmniScriptCatalog {
 
     func refresh(extraFolders: [String]) {
         self.extraFolders = extraFolders
-        refreshGeneration &+= 1
-        let generation = refreshGeneration
-        let defaultDir = defaultDirectoryURL
-        isLoading = true
-        Task.detached(priority: .userInitiated) {
-            let outcome = Self.scanWithWatchDirectories(
-                defaultDirectory: defaultDir,
-                extraFolders: extraFolders
-            )
-            await MainActor.run { [weak self] in
-                guard let self, self.refreshGeneration == generation else { return }
-                self.applyScanOutcome(outcome)
-                self.isLoading = false
-            }
+        if refreshTask != nil {
+            needsFollowUpRefresh = true
+            return
         }
+        startAsyncRefresh()
     }
 
     func stopWatching() {
+        refreshGeneration &+= 1
+        refreshTask?.cancel()
+        refreshTask = nil
+        needsFollowUpRefresh = false
+        if isLoading {
+            isLoading = false
+        }
         watchDebounceTask?.cancel()
         watchDebounceTask = nil
+        watchedPaths.removeAll(keepingCapacity: false)
         cancelWatchers()
     }
 
-    nonisolated static func scan(defaultDirectory: URL, extraFolders: [String]) -> [OmniScriptDefinition] {
-        scanWithWatchDirectories(defaultDirectory: defaultDirectory, extraFolders: extraFolders).scripts
+    var activeWatchedPaths: [String] {
+        watchedPaths
     }
 
-    private struct ScanRoot {
-        let folderURL: URL
-        let canonicalPath: String
-        let isDefaultFolder: Bool
-    }
-
-    private struct ScanOutcome: Sendable {
-        let scripts: [OmniScriptDefinition]
-        let watchDirectories: [String]
-    }
-
-    private struct ScanState {
-        var visitedDirectories: Set<String> = []
-        var watchDirectories: [String] = []
-        var seenIDs: Set<String> = []
-        var results: [OmniScriptDefinition] = []
+    private func startAsyncRefresh() {
+        needsFollowUpRefresh = false
+        refreshGeneration &+= 1
+        let generation = refreshGeneration
+        let defaultDir = defaultDirectoryURL
+        let folders = extraFolders
+        isLoading = true
+        refreshTask = Task.detached(priority: .userInitiated) {
+            let outcome = Self.scanWithWatchDirectories(
+                defaultDirectory: defaultDir,
+                extraFolders: folders
+            )
+            await MainActor.run { [weak self] in
+                guard let self, self.refreshGeneration == generation else { return }
+                self.refreshTask = nil
+                self.applyScanOutcome(outcome)
+                if self.needsFollowUpRefresh {
+                    self.startAsyncRefresh()
+                } else {
+                    self.isLoading = false
+                }
+            }
+        }
     }
 
     private func applyScanOutcome(_ outcome: ScanOutcome) {
         updateWatchers(for: outcome.watchDirectories)
         let changed = scripts != outcome.scripts
         scripts = outcome.scripts
+        collisions = outcome.collisions
         hasLoadedOnce = true
-        lastError = nil
+        if outcome.collisions.isEmpty {
+            lastError = nil
+        } else {
+            for message in outcome.collisions {
+                Log.config.error("OmniScriptCatalog: \(message)")
+            }
+            lastError = outcome.collisions.count == 1
+                ? outcome.collisions[0]
+                : "\(outcome.collisions.count) duplicate script IDs were ignored."
+        }
         if changed {
             onScriptsChanged?()
             onPaletteScriptsChanged?()
@@ -114,10 +139,11 @@ final class OmniScriptCatalog {
     }
 
     private func updateWatchers(for paths: [String]) {
-        guard paths != watchedPaths else { return }
-        watchedPaths = paths
+        let desired = Self.uniqueWatchPaths(paths)
+        guard desired != watchedPaths else { return }
         cancelWatchers()
-        for path in paths.prefix(Self.maxWatchedDirectories) {
+        watchedPaths.removeAll(keepingCapacity: true)
+        for path in desired {
             let fd = Darwin.open(path, O_EVTONLY | O_CLOEXEC)
             guard fd >= 0 else { continue }
             let source = DispatchSource.makeFileSystemObjectSource(
@@ -133,6 +159,7 @@ final class OmniScriptCatalog {
             }
             source.resume()
             folderWatchers.append(source)
+            watchedPaths.append(path)
         }
     }
 
@@ -140,27 +167,81 @@ final class OmniScriptCatalog {
         for watcher in folderWatchers {
             watcher.cancel()
         }
-        folderWatchers.removeAll(keepingCapacity: true)
+        folderWatchers.removeAll(keepingCapacity: false)
     }
 
     private func scheduleWatchRefresh() {
         watchDebounceTask?.cancel()
+        let interval = watchDebounceInterval
         watchDebounceTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(200))
+            try? await Task.sleep(for: interval)
             guard !Task.isCancelled, let self else { return }
             self.refresh(extraFolders: self.extraFolders)
         }
+    }
+}
+
+extension OmniScriptCatalog {
+    nonisolated static func scan(defaultDirectory: URL, extraFolders: [String]) -> [OmniScriptDefinition] {
+        scanWithWatchDirectories(defaultDirectory: defaultDirectory, extraFolders: extraFolders).scripts
+    }
+
+    private struct ScanRoot {
+        let folderURL: URL
+        let canonicalPath: String
+        let isDefaultFolder: Bool
+    }
+
+    private struct ScanOutcome: Sendable {
+        let scripts: [OmniScriptDefinition]
+        let watchDirectories: [String]
+        let collisions: [String]
+    }
+
+    private struct ScanState {
+        var visitedDirectories: Set<String> = []
+        var visitedEntries = 0
+        var watchDirectories: [String] = []
+        var seenWatchDirectories: Set<String> = []
+        var seenIDs: Set<String> = []
+        var results: [OmniScriptDefinition] = []
+        var collisions: [String] = []
+
+        mutating func addWatchDirectory(_ canonicalPath: String) {
+            guard watchDirectories.count < OmniScriptCatalog.maxWatchedDirectories,
+                  seenWatchDirectories.insert(canonicalPath).inserted
+            else {
+                return
+            }
+            watchDirectories.append(canonicalPath)
+        }
+    }
+
+    private nonisolated static func uniqueWatchPaths(_ paths: [String]) -> [String] {
+        var seen: Set<String> = []
+        var unique: [String] = []
+        for path in paths {
+            guard unique.count < maxWatchedDirectories, seen.insert(path).inserted else { continue }
+            unique.append(path)
+        }
+        return unique
     }
 
     private nonisolated static func scanWithWatchDirectories(
         defaultDirectory: URL,
         extraFolders: [String]
     ) -> ScanOutcome {
-        let roots = deduplicatedRoots(defaultDirectory: defaultDirectory, extraFolders: extraFolders)
         var state = ScanState()
+        let roots = deduplicatedRoots(defaultDirectory: defaultDirectory, extraFolders: extraFolders, state: &state)
 
         for root in roots {
-            guard state.results.count < maxScripts else { break }
+            guard state.results.count < maxScripts,
+                  state.visitedEntries < maxVisitedEntries,
+                  state.visitedDirectories.count < maxVisitedDirectories,
+                  !Task.isCancelled
+            else {
+                break
+            }
             scanDirectory(
                 currentURL: root.folderURL,
                 root: root,
@@ -174,12 +255,13 @@ final class OmniScriptCatalog {
             let titleOrder = lhs.title.localizedCaseInsensitiveCompare(rhs.title)
             return titleOrder == .orderedSame ? lhs.id < rhs.id : titleOrder == .orderedAscending
         }
-        return ScanOutcome(scripts: sorted, watchDirectories: state.watchDirectories)
+        return ScanOutcome(scripts: sorted, watchDirectories: state.watchDirectories, collisions: state.collisions)
     }
 
     private nonisolated static func deduplicatedRoots(
         defaultDirectory: URL,
-        extraFolders: [String]
+        extraFolders: [String],
+        state: inout ScanState
     ) -> [ScanRoot] {
         var candidates: [(URL, Bool)] = [(defaultDirectory.standardizedFileURL, true)]
         for raw in extraFolders {
@@ -195,16 +277,30 @@ final class OmniScriptCatalog {
         for (url, isDefault) in candidates {
             let canonicalURL = url.resolvingSymlinksInPath()
             var isDirectory: ObjCBool = false
-            guard manager.fileExists(atPath: canonicalURL.path, isDirectory: &isDirectory),
-                  isDirectory.boolValue
-            else {
-                continue
+            if manager.fileExists(atPath: canonicalURL.path, isDirectory: &isDirectory), isDirectory.boolValue {
+                let canonicalPath = canonicalURL.standardizedFileURL.path
+                guard seenCanonical.insert(canonicalPath).inserted else { continue }
+                roots.append(ScanRoot(folderURL: url, canonicalPath: canonicalPath, isDefaultFolder: isDefault))
+            } else if let ancestor = nearestExistingDirectory(for: url, manager: manager) {
+                state.addWatchDirectory(ancestor)
             }
-            let canonicalPath = canonicalURL.standardizedFileURL.path
-            guard seenCanonical.insert(canonicalPath).inserted else { continue }
-            roots.append(ScanRoot(folderURL: url, canonicalPath: canonicalPath, isDefaultFolder: isDefault))
         }
         return roots
+    }
+
+    private nonisolated static func nearestExistingDirectory(for url: URL, manager: FileManager) -> String? {
+        var candidate = url.standardizedFileURL.deletingLastPathComponent()
+        for _ in 0 ..< maxAncestorWatchHops {
+            var isDirectory: ObjCBool = false
+            let resolved = candidate.resolvingSymlinksInPath().standardizedFileURL
+            if manager.fileExists(atPath: resolved.path, isDirectory: &isDirectory), isDirectory.boolValue {
+                return resolved.path
+            }
+            let parent = candidate.deletingLastPathComponent()
+            if parent.path == candidate.path { break }
+            candidate = parent
+        }
+        return nil
     }
 
     private nonisolated static func scanDirectory(
@@ -214,12 +310,17 @@ final class OmniScriptCatalog {
         depth: Int,
         state: inout ScanState
     ) {
-        guard depth <= maxDepth, state.results.count < maxScripts else { return }
+        guard depth <= maxDepth,
+              state.results.count < maxScripts,
+              state.visitedEntries < maxVisitedEntries,
+              state.visitedDirectories.count < maxVisitedDirectories,
+              !Task.isCancelled
+        else {
+            return
+        }
         let canonicalDir = currentURL.resolvingSymlinksInPath().standardizedFileURL.path
         guard state.visitedDirectories.insert(canonicalDir).inserted else { return }
-        if state.watchDirectories.count < maxWatchedDirectories {
-            state.watchDirectories.append(canonicalDir)
-        }
+        state.addWatchDirectory(canonicalDir)
         let manager = FileManager.default
         guard let entries = try? manager.contentsOfDirectory(
             at: currentURL,
@@ -236,28 +337,56 @@ final class OmniScriptCatalog {
 
         let sortedEntries = entries.sorted { $0.lastPathComponent < $1.lastPathComponent }
         for entryURL in sortedEntries {
-            guard state.results.count < maxScripts else { return }
-            let name = entryURL.lastPathComponent
-            guard !name.hasPrefix("."), name != "node_modules", !name.hasSuffix(".app") else { continue }
-            let resolvedURL = entryURL.resolvingSymlinksInPath()
-            var isDirectory: ObjCBool = false
-            guard manager.fileExists(atPath: resolvedURL.path, isDirectory: &isDirectory) else { continue }
-            let relPath = relativePrefix.isEmpty ? name : "\(relativePrefix)/\(name)"
-            if isDirectory.boolValue {
-                scanDirectory(
-                    currentURL: entryURL,
-                    root: root,
-                    relativePrefix: relPath,
-                    depth: depth + 1,
-                    state: &state
-                )
-            } else if let definition = buildDefinition(
-                fileURL: entryURL,
-                resolvedURL: resolvedURL,
+            guard state.results.count < maxScripts,
+                  state.visitedEntries < maxVisitedEntries,
+                  !Task.isCancelled
+            else {
+                return
+            }
+            state.visitedEntries += 1
+            scanDirectoryEntry(
+                entryURL,
                 root: root,
-                relativePath: relPath
-            ), state.seenIDs.insert(definition.id).inserted {
+                relativePrefix: relativePrefix,
+                depth: depth,
+                state: &state
+            )
+        }
+    }
+
+    private nonisolated static func scanDirectoryEntry(
+        _ entryURL: URL,
+        root: ScanRoot,
+        relativePrefix: String,
+        depth: Int,
+        state: inout ScanState
+    ) {
+        let name = entryURL.lastPathComponent
+        guard !name.hasPrefix("."), name != "node_modules", !name.hasSuffix(".app") else { return }
+        let manager = FileManager.default
+        let resolvedURL = entryURL.resolvingSymlinksInPath()
+        var isDirectory: ObjCBool = false
+        guard manager.fileExists(atPath: resolvedURL.path, isDirectory: &isDirectory) else { return }
+        let relPath = relativePrefix.isEmpty ? name : "\(relativePrefix)/\(name)"
+        if isDirectory.boolValue {
+            scanDirectory(
+                currentURL: entryURL,
+                root: root,
+                relativePrefix: relPath,
+                depth: depth + 1,
+                state: &state
+            )
+        } else if let definition = buildDefinition(
+            fileURL: entryURL,
+            resolvedURL: resolvedURL,
+            root: root,
+            relativePath: relPath
+        ) {
+            if state.seenIDs.insert(definition.id).inserted {
                 state.results.append(definition)
+            } else {
+                state.collisions
+                    .append("Duplicate script ID '\(definition.id)' ignored at \(definition.fileURL.path)")
             }
         }
     }

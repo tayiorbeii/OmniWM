@@ -105,9 +105,14 @@ extension LauncherSettingsPage {
                         openDefaultScriptsFolder(scriptCatalog.defaultDirectoryURL)
                     }
                     Button("Reload Scripts") {
-                        scriptCatalog.refreshNow(extraFolders: settings.launcher.scriptFolders)
+                        scriptCatalog.refresh(extraFolders: settings.launcher.scriptFolders)
                     }
                 }
+            }
+            if let error = scriptCatalog.lastError {
+                Text(error)
+                    .font(.caption)
+                    .foregroundStyle(.red)
             }
             if scriptCatalog.scripts.isEmpty {
                 SettingsCaption(
@@ -242,6 +247,7 @@ extension LauncherSettingsPage {
 
     private func openDefaultScriptsFolder(_ url: URL) {
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        controller.omniScriptCatalog.refresh(extraFolders: settings.launcher.scriptFolders)
         NSWorkspace.shared.open(url)
     }
 

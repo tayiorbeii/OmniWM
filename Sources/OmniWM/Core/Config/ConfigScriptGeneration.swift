@@ -145,22 +145,6 @@ actor ConfigScriptGeneration {
         return try evaluate(source, declarations: &declarations)
     }
 
-    func evaluateOneShot(fileURL: URL, source: Data, hyperMask: UInt32) throws -> ConfigScriptEvaluation {
-        var declarations = ConfigScriptStage(hyperMask: hyperMask, fileURL: fileURL)
-        let displayName = fileURL.lastPathComponent
-        declarations.sources = ConfigScriptSources(
-            entry: fileURL,
-            sourceByteCount: source.count,
-            entryDisplayName: displayName
-        )
-        return try evaluate(
-            source,
-            declarations: &declarations,
-            chunkName: "@\(displayName)",
-            heapLimit: ConfigScriptLoader.recipeHeapLimit
-        )
-    }
-
     private func evaluate(
         _ source: Data, declarations: inout ConfigScriptStage,
         chunkName: String = "@init.luau", heapLimit: Int = ConfigScriptLoader.heapLimit
@@ -465,5 +449,21 @@ extension ConfigScriptGeneration {
 extension ConfigScriptGeneration {
     func load(fileURL: URL, hyperMask: UInt32) -> ConfigScriptLoad {
         load(root: ConfigScriptRoot(user: fileURL, store: store), hyperMask: hyperMask)
+    }
+
+    func evaluateOneShot(fileURL: URL, source: Data, hyperMask: UInt32) throws -> ConfigScriptEvaluation {
+        var declarations = ConfigScriptStage(hyperMask: hyperMask, fileURL: fileURL)
+        let displayName = fileURL.lastPathComponent
+        declarations.sources = ConfigScriptSources(
+            entry: fileURL,
+            sourceByteCount: source.count,
+            entryDisplayName: displayName
+        )
+        return try evaluate(
+            source,
+            declarations: &declarations,
+            chunkName: "@\(displayName)",
+            heapLimit: ConfigScriptLoader.recipeHeapLimit
+        )
     }
 }

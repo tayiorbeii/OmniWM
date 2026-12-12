@@ -30,8 +30,8 @@ extension CommandPaletteActionExecutor {
             } else {
                 LauncherExecution.shared.run(entry, controller: controller, query: query)
             }
-        case let .runOmniScript(controller, script, query):
-            _ = OmniScriptRunner.run(script, controller: controller, query: query)
+        case let .runOmniScript(controller, script, query, target):
+            performOmniScript(script, controller: controller, query: query, target: target)
         case let .openFile(wmController, item, query):
             environment.openFile(item.fileURL) { [weak self] failure in
                 self?.completeLauncherOpen(failure, wmController, item.id, query, item.displayName)
@@ -42,6 +42,47 @@ extension CommandPaletteActionExecutor {
         default:
             break
         }
+    }
+
+    func performCommand(
+        _ command: HotkeyCommand,
+        controller: WMController,
+        target: CommandPaletteFocusTarget?
+    ) {
+        guard let target,
+              target.app.processIdentifier != environment.ownProcessIdentifier()
+        else {
+            cancelPendingCommand()
+            reportCommandResult(environment.performCommand(controller, command), for: command)
+            return
+        }
+        beginFocusedAction(
+            .command(controller, command),
+            target: target,
+            expectedWindowID: target.focusedWindowID,
+            restoreFocus: { self.environment.restoreCommandFocus?(target) ?? self.focusSession.focus(target: target) }
+        )
+    }
+
+    private func performOmniScript(
+        _ script: OmniScriptDefinition,
+        controller: WMController,
+        query: String,
+        target: CommandPaletteFocusTarget?
+    ) {
+        guard let target,
+              target.app.processIdentifier != environment.ownProcessIdentifier()
+        else {
+            cancelPendingCommand()
+            _ = OmniScriptRunner.run(script, controller: controller, query: query)
+            return
+        }
+        beginFocusedAction(
+            .runOmniScript(controller, script, query),
+            target: target,
+            expectedWindowID: target.focusedWindowID,
+            restoreFocus: { self.environment.restoreCommandFocus?(target) ?? self.focusSession.focus(target: target) }
+        )
     }
 
     private func completeLauncherOpen(

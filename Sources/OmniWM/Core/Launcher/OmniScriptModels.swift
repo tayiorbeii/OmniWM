@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 OmniNull — https://github.com/OmniNull/OmniWM
 
+import CryptoKit
 import Foundation
 
 enum OmniScriptKind: String, Codable, Equatable, Hashable, Sendable {
@@ -72,21 +73,19 @@ struct OmniScriptDefinition: Identifiable, Equatable, Hashable, Sendable {
         guard !normalized.isEmpty else { return nil }
         let candidate: String
         if isDefaultFolder {
-            candidate = normalized
+            candidate = "default/\(normalized)"
         } else {
-            let folderDigest = fnv1a32Hex(canonicalFolderPath.precomposedStringWithCanonicalMapping)
-            candidate = "folder-\(folderDigest)/\(normalized)"
+            let folderDigest = sha256Hex16Bytes(canonicalFolderPath.precomposedStringWithCanonicalMapping)
+            candidate = "folder/\(folderDigest)/\(normalized)"
         }
         return ActionCatalog.isValidPaletteItemName(candidate) ? candidate : nil
     }
 
-    static func fnv1a32Hex(_ string: String) -> String {
-        var hash: UInt32 = 0x811C_9DC5
-        for byte in string.utf8 {
-            hash ^= UInt32(byte)
-            hash = hash &* 0x0100_0193
-        }
-        let hex = String(hash, radix: 16, uppercase: false)
-        return String(repeating: "0", count: max(0, 8 - hex.count)) + hex
+    static func sha256Hex16Bytes(_ string: String) -> String {
+        let digest = SHA256.hash(data: Data(string.utf8))
+        return digest.prefix(16).map { byte in
+            let hex = String(byte, radix: 16, uppercase: false)
+            return byte < 16 ? "0" + hex : hex
+        }.joined()
     }
 }

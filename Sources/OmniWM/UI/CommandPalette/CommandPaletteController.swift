@@ -204,7 +204,7 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
         isMenuLoading = false
         resetLauncherState(settings: wmController.settings)
         loadSavedDefinitions(from: wmController)
-        refreshScriptItems(reloadCatalog: initialMode == .scripts)
+        refreshScriptItems(reloadCatalog: false)
         beginUnifiedSearchSession(requestedMode: mode, settings: wmController.settings)
         searchText = ""
         selectedItemID = nil
@@ -216,6 +216,7 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
         presentation.position(panel)
         isExpanded = false
 
+        let didActivateInitialMode = !isUnifiedSearch && selectedMode != initialMode
         if !isUnifiedSearch {
             selectedMode = initialMode
             if mode != nil { wmController.settings.commandPaletteLastMode = initialMode }
@@ -237,7 +238,7 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
         panel.orderFrontRegardless()
         panel.makeKey()
         presentation.reveal(panel)
-        finalizePresentationExpansion(wmController: wmController)
+        finalizePresentationExpansion(wmController: wmController, skipScriptReload: didActivateInitialMode)
     }
 
     private func preparePresentation(_ wmController: WMController) -> NSPanel? {

@@ -11,10 +11,13 @@ extension CommandPaletteController {
         return items
     }
 
-    func finalizePresentationExpansion(wmController: WMController) {
+    func finalizePresentationExpansion(wmController: WMController, skipScriptReload: Bool) {
         let opensExpanded = wmController.settings.commandPalette.openExpanded
         let searchesLauncher = isLauncherMode && !isUnifiedSearch
         if isUnifiedSearch || selectedMode == .menu { loadMenuItemsIfNeeded() }
+        if !skipScriptReload, selectedMode == .scripts, !isUnifiedSearch {
+            refreshScriptItems(reloadCatalog: true)
+        }
         if searchesLauncher || (selectedMode == .scripts && !isUnifiedSearch)
             || (opensExpanded && (!isUnifiedSearch || showsUnifiedWindowList)) { expandResults() }
         if searchesLauncher { startLauncherSearch() }
@@ -41,11 +44,12 @@ extension CommandPaletteController {
             catalog.onPaletteScriptsChanged = { [weak self] in
                 self?.refreshScriptItems(reloadCatalog: false)
             }
-            catalog.refreshNow(extraFolders: wmController.settings.launcher.scriptFolders)
+            catalog.refresh(extraFolders: wmController.settings.launcher.scriptFolders)
         }
         scriptBrowser.load(Self.buildScriptItems(from: wmController, commandItems: commandItems))
         if selectedMode == .scripts, !isUnifiedSearch {
             filterInputDidChange()
+            if isVisible { publishShellData() }
         }
     }
 
@@ -124,10 +128,8 @@ extension CommandPaletteController {
                 ? nil : focusSession.restoreFocusTarget
             return .command(wmController, command, target)
         case let .omniScript(script):
-            if script.kind == .luau {
-                return .command(wmController, .runOmniScript(script.id), focusSession.restoreFocusTarget)
-            }
-            return .runOmniScript(wmController, script, searchText)
+            let target = script.kind == .luau ? focusSession.restoreFocusTarget : nil
+            return .runOmniScript(wmController, script, searchText, target)
         case let .layoutRecipe(name):
             guard let key = ActionCatalog.layoutRecipeKey(forName: name) else { return nil }
             return .command(wmController, .applyLayoutRecipe(key), focusSession.restoreFocusTarget)

@@ -110,12 +110,21 @@ actor LauncherEnvironmentCache {
 @MainActor @Observable
 final class LauncherExecution {
     static let shared = LauncherExecution()
-    struct Outcome: Identifiable {
+    struct Outcome: Identifiable, Equatable, Sendable {
         let id = UUID()
         let name: String
         let message: String
         let output: String
         let failed: Bool
+    }
+
+    private struct RunContext {
+        let entry: LauncherEntry
+        let configuration: LauncherConfiguration
+        let request: LauncherLaunchRequest
+        let recordedTargetID: String
+        let query: String
+        let presentSettingsOnFailure: Bool
     }
 
     private(set) var running: [UUID: String] = [:]
@@ -129,13 +138,15 @@ final class LauncherExecution {
         targetID: String? = nil,
         presentSettingsOnFailure: Bool = true,
         environmentCache: LauncherEnvironmentCache = .shared
-    ) -> Task<Bool, Never> {
+    ) -> Task<Outcome, Never> {
         let configuration = controller.settings.launcher
         let recordedTargetID = targetID ?? entry.id.uuidString
         let runID = UUID()
         running[runID] = entry.name
         return Task { [weak self, weak controller] in
-            guard let self, let controller else { return false }
+            guard let self, let controller else {
+                return Outcome(name: entry.name, message: "Launcher unavailable.", output: "", failed: true)
+            }
             defer { self.running[runID] = nil }
             do {
                 let request = try await LauncherLaunchRequest.prepare(
@@ -143,46 +154,66 @@ final class LauncherExecution {
                     configuration: configuration,
                     environmentCache: environmentCache
                 )
-                let terminal = entry.terminal == .defaultTerminal ? configuration.terminal : entry.terminal
-                if terminal == .background {
-                    let result = try await LauncherProcess.run(
-                        executable: request.executable, arguments: request.arguments,
-                        environment: request.environment, directory: request.directory
-                    )
-                    var output = String(decoding: result.output, as: UTF8.self)
-                    if result.truncated { output += "\n" + "Output truncated." }
-                    outcome = Outcome(
-                        name: entry.name, message: "Exited with status \(result.status)",
-                        output: output, failed: result.status != 0
-                    )
-                    if result.status != 0 {
-                        if presentSettingsOnFailure {
-                            Self.showOutcome(settings: controller.settings, controller: controller)
-                        }
-                        return false
-                    }
-                    controller.settings.recordLauncherLaunch(
-                        targetID: recordedTargetID,
-                        query: query,
-                        displayName: entry.name
-                    )
-                    return true
-                }
-                try await launchTerminal(terminal, request: request, controller: controller)
-                controller.settings.recordLauncherLaunch(
-                    targetID: recordedTargetID,
+                let context = RunContext(
+                    entry: entry,
+                    configuration: configuration,
+                    request: request,
+                    recordedTargetID: recordedTargetID,
                     query: query,
-                    displayName: entry.name
+                    presentSettingsOnFailure: presentSettingsOnFailure
                 )
-                return true
+                return try await executePreparedRun(context, controller: controller)
             } catch {
-                outcome = Outcome(name: entry.name, message: error.localizedDescription, output: "", failed: true)
+                let failure = Outcome(name: entry.name, message: error.localizedDescription, output: "", failed: true)
+                outcome = failure
                 if presentSettingsOnFailure {
                     Self.showOutcome(settings: controller.settings, controller: controller)
                 }
-                return false
+                return failure
             }
         }
+    }
+
+    private func executePreparedRun(_ context: RunContext, controller: WMController) async throws -> Outcome {
+        let terminal = context.entry.terminal == .defaultTerminal
+            ? context.configuration.terminal
+            : context.entry.terminal
+        if terminal == .background {
+            let result = try await LauncherProcess.run(
+                executable: context.request.executable,
+                arguments: context.request.arguments,
+                environment: context.request.environment,
+                directory: context.request.directory
+            )
+            var output = String(decoding: result.output, as: UTF8.self)
+            if result.truncated { output += "\n" + "Output truncated." }
+            let runOutcome = Outcome(
+                name: context.entry.name,
+                message: "Exited with status \(result.status)",
+                output: output,
+                failed: result.status != 0
+            )
+            outcome = runOutcome
+            if runOutcome.failed {
+                if context.presentSettingsOnFailure {
+                    Self.showOutcome(settings: controller.settings, controller: controller)
+                }
+                return runOutcome
+            }
+            controller.settings.recordLauncherLaunch(
+                targetID: context.recordedTargetID,
+                query: context.query,
+                displayName: context.entry.name
+            )
+            return runOutcome
+        }
+        try await launchTerminal(terminal, request: context.request, controller: controller)
+        controller.settings.recordLauncherLaunch(
+            targetID: context.recordedTargetID,
+            query: context.query,
+            displayName: context.entry.name
+        )
+        return Outcome(name: context.entry.name, message: "Launched in \(terminal.title).", output: "", failed: false)
     }
 
     private static func showOutcome(settings: SettingsStore, controller: WMController) {

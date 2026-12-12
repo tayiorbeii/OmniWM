@@ -42,9 +42,20 @@ enum OmniScriptMetadataParser {
         return parse(text: text)
     }
 
+    static func stripUTF8BOM(_ text: String) -> String {
+        text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text
+    }
+
+    static func normalizeLuauSourceText(_ text: String) -> String {
+        let stripped = stripUTF8BOM(text)
+        guard stripped.hasPrefix("#!") else { return stripped }
+        return "--" + stripped.dropFirst(2)
+    }
+
     static func parse(text: String) -> OmniScriptMetadata {
         var metadata = OmniScriptMetadata()
-        let lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        let normalizedText = stripUTF8BOM(text)
+        let lines = normalizedText.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
         for (index, rawLine) in lines.prefix(maxHeaderLines).enumerated() {
             let line = trimHorizontalWhitespace(String(rawLine))
             if index == 0, line.hasPrefix("#!") { continue }
