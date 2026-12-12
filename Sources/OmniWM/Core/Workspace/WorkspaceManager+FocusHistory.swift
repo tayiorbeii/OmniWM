@@ -153,9 +153,33 @@ extension WorkspaceManager {
             return remembered
         }
 
+        if let visibleNiriToken = preferredVisibleNiriFocusToken(in: workspaceId) {
+            return visibleNiriToken
+        }
+
         return windowQueries.firstToken(in: workspaceId, mode: .tiling) {
             isFocusResolutionEligible($0, in: workspaceId, mode: .tiling)
         }
+    }
+
+    private func preferredVisibleNiriFocusToken(in workspaceId: WorkspaceDescriptor.ID) -> WindowToken? {
+        guard activeLayoutKind(for: workspaceId) == .niri,
+              let engine = niriEngine
+        else {
+            return nil
+        }
+
+        let selectedNodeId = niriViewportState(for: workspaceId).selectedNodeId
+        guard let visibleNodeId = engine.validateVisibleSelection(
+                  selectedNodeId,
+                  in: workspaceId,
+                  isExcluded: { self.eligibleFocusCandidate($0, in: workspaceId, mode: .tiling) == nil }
+              ),
+              let window = engine.findNode(by: visibleNodeId, in: workspaceId) as? NiriWindow
+        else {
+            return nil
+        }
+        return eligibleFocusCandidate(window.token, in: workspaceId, mode: .tiling)
     }
 
     func resolveWorkspaceFocusToken(in workspaceId: WorkspaceDescriptor.ID) -> WindowToken? {

@@ -89,12 +89,13 @@ extension NiriLayoutEngine {
             return .refused(.doesNotFit)
         }
 
-        let nativeFocusIndex = request.nativeFocusToken.flatMap { request.tokens.firstIndex(of: $0) }
-        let destinationSelection = nativeFocusIndex.map { targetIds[$0] }
-            ?? selections[destinationId].flatMap { selected in
-                destinationColumns.contains { $0.contains(selected) } ? selected : nil
-            }
-            ?? targetIds.first
+        let destinationSelection = resolvedGatherDestinationSelection(
+            for: request,
+            targetIds: targetIds,
+            targetIdSet: targetIdSet,
+            destinationColumns: destinationColumns,
+            previousSelection: selections[destinationId]
+        )
         let destinationPatch = NiriGatherPlan.WorkspacePatch(
             workspaceId: destinationId,
             finalColumns: destinationColumns,
@@ -110,7 +111,8 @@ extension NiriLayoutEngine {
                     ?? 0,
                 workspaces: [destinationPatch] + gatherSourcePatches(
                     request,
-                    removing: targetIdSet,
+                    removing: targetIds,
+                    targetIdSet: targetIdSet,
                     selections: selections
                 ),
                 movedTokens: zip(request.tokens, targetIds).enumerated().compactMap { index, pair in
@@ -235,7 +237,8 @@ extension NiriLayoutEngine {
 
     private func gatherSourcePatches(
         _ request: NiriGatherRequest,
-        removing targetIds: Set<NodeId>,
+        removing targetIds: [NodeId],
+        targetIdSet: Set<NodeId>,
         selections: [WorkspaceDescriptor.ID: NodeId]
     ) -> [NiriGatherPlan.WorkspacePatch] {
         var sourceIds: [WorkspaceDescriptor.ID] = []
@@ -245,15 +248,21 @@ extension NiriLayoutEngine {
             sourceIds.append(sourceId)
         }
         return sourceIds.map { workspaceId in
-            let originalColumns = columns(in: workspaceId).map { $0.windowNodes.map(\.id) }
-            let finalColumns = originalColumns.compactMap { Self.gatherSurvivors(of: $0, removing: targetIds) }
+            let liveColumns = columns(in: workspaceId)
+            let originalColumns = liveColumns.map { $0.windowNodes.map(\.id) }
+            let finalColumns = originalColumns.compactMap { Self.gatherSurvivors(of: $0, removing: targetIdSet) }
             let selection = selections[workspaceId]
-            let selectedNodeId: NodeId? = if let selection, finalColumns.contains(where: { $0.contains(selection) }) {
+            let rawSelectedNodeId: NodeId? = if let selection,
+                                                finalColumns.contains(where: { $0.contains(selection) })
+            {
                 selection
             } else {
                 selection.flatMap {
-                    Self.gatherSurvivorSelection(replacing: $0, in: originalColumns, removing: targetIds.contains)
+                    Self.gatherSurvivorSelection(replacing: $0, in: originalColumns, removing: targetIdSet.contains)
                 }
+            }
+            let selectedNodeId = rawSelectedNodeId.map {
+                plannedVisibleGatherSelection($0, in: liveColumns, removing: targetIds)
             }
             return NiriGatherPlan.WorkspacePatch(
                 workspaceId: workspaceId,
@@ -261,6 +270,59 @@ extension NiriLayoutEngine {
                 selectedNodeId: selectedNodeId
             )
         }
+    }
+
+    private func resolvedGatherDestinationSelection(
+        for request: NiriGatherRequest,
+        targetIds: [NodeId],
+        targetIdSet: Set<NodeId>,
+        destinationColumns: [[NodeId]],
+        previousSelection: NodeId?
+    ) -> NodeId? {
+        if let nativeFocusToken = request.nativeFocusToken,
+           let nativeFocusIndex = request.tokens.firstIndex(of: nativeFocusToken)
+        {
+            return targetIds[nativeFocusIndex]
+        }
+        guard let previousSelection,
+              destinationColumns.contains(where: { $0.contains(previousSelection) })
+        else {
+            return targetIds.first
+        }
+        return targetIdSet.contains(previousSelection)
+            ? previousSelection
+            : plannedVisibleGatherSelection(
+                previousSelection,
+                in: columns(in: request.destinationWorkspaceId),
+                removing: targetIds
+            )
+    }
+
+    private func plannedVisibleGatherSelection(
+        _ candidate: NodeId,
+        in liveColumns: [NiriContainer],
+        removing removedInOrder: [NodeId]
+    ) -> NodeId {
+        guard let column = liveColumns.first(where: { $0.windowNodes.contains { $0.id == candidate } }),
+              column.isTabbed
+        else {
+            return candidate
+        }
+        var nodeIds = column.windowNodes.map(\.id)
+        var activeIdx = column.activeTileIdx
+        for removedId in removedInOrder {
+            guard let idx = nodeIds.firstIndex(of: removedId) else { continue }
+            if idx == activeIdx {
+                if nodeIds.count > 1, idx >= nodeIds.count - 1 {
+                    activeIdx = max(0, idx - 1)
+                }
+            } else if idx < activeIdx {
+                activeIdx = max(0, activeIdx - 1)
+            }
+            nodeIds.remove(at: idx)
+        }
+        guard !nodeIds.isEmpty else { return candidate }
+        return nodeIds[activeIdx.clamped(to: 0 ... (nodeIds.count - 1))]
     }
 
     private func gatherColumn(_ columnId: NodeId, in workspaceId: WorkspaceDescriptor.ID) -> NiriContainer? {

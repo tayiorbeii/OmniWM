@@ -70,6 +70,29 @@ extension NiriLayoutHandler {
         }
     }
 
+    func reconcileGatheredSourceWorkspaces(
+        for plan: NiriGatherPlan,
+        controller: WMController
+    ) {
+        guard let engine = controller.niriEngine else { return }
+        let isExcluded: (WindowToken) -> Bool = { controller.workspaceManager.isWindowSuppressedByMacOS($0) }
+        for sourceId in plan.affectedWorkspaceIds where sourceId != plan.destinationWorkspaceId {
+            controller.workspaceManager.withNiriViewportState(for: sourceId) { state in
+                state.selectedNodeId = engine.validateVisibleSelection(
+                    state.selectedNodeId,
+                    in: sourceId,
+                    isExcluded: isExcluded
+                )
+            }
+            reconcileRememberedFocusAfterHistoryReplay(
+                in: sourceId,
+                engine: engine,
+                controller: controller,
+                preservesRememberedSelection: true
+            )
+        }
+    }
+
     func applyRestoredHistorySelection(
         token: WindowToken?,
         focused: WindowToken?,

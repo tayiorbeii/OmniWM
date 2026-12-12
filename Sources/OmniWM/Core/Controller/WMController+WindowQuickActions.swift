@@ -89,7 +89,8 @@ extension WMController {
             return .windowActionFailed
         }
         switch niriLayoutHandler.gatherWindows(tokens, from: .all, into: destination) {
-        case .gathered:
+        case let .gathered(plan):
+            niriLayoutHandler.reconcileGatheredSourceWorkspaces(for: plan, controller: self)
             niriLayoutHandler.recordLayoutChange(since: layoutStart)
             return .executed
         case .unchanged:

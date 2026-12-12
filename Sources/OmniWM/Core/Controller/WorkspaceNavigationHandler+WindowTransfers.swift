@@ -253,18 +253,18 @@ extension WorkspaceNavigationHandler {
         case .none:
             return
         case .sourceOnly:
+            if controller.workspaceManager.activeLayoutKind(for: sourceWorkspaceId) == .niri {
+                controller.niriLayoutHandler.normalizeTransientHiddenStateForFocusResolution(
+                    transferResult.newSourceFocusToken,
+                    in: sourceWorkspaceId,
+                    manager: controller.workspaceManager
+                )
+            }
             if sourceFocus.movedWasLastFocus {
                 recoverSourceFocus(after: transferResult, from: sourceWorkspaceId)
                 return
             }
             if sourceFocus.movedWasTiledFallback {
-                if controller.workspaceManager.activeLayoutKind(for: sourceWorkspaceId) == .niri {
-                    controller.niriLayoutHandler.normalizeTransientHiddenStateForFocusResolution(
-                        transferResult.newSourceFocusToken,
-                        in: sourceWorkspaceId,
-                        manager: controller.workspaceManager
-                    )
-                }
                 let replacement = controller.workspaceManager.eligibleFocusCandidate(
                     transferResult.newSourceFocusToken,
                     in: sourceWorkspaceId,
