@@ -12,8 +12,9 @@ enum CommandPaletteMode: String, CaseIterable, Codable {
     case files
     case groups
     case recipes
+    case scripts
 
     static let defaultOpeningMode: Self = .windows
 
-    static let unifiedSearchModes = allCases.filter { $0 != .groups && $0 != .recipes }
+    static let unifiedSearchModes = allCases.filter { $0 != .groups && $0 != .recipes && $0 != .scripts }
 }

@@ -133,6 +133,7 @@ final class CommandPaletteActionExecutor {
         case command(WMController, HotkeyCommand, CommandPaletteFocusTarget?)
         case openApplication(WMController, LauncherApplicationResult, String)
         case launchEntry(WMController, LauncherEntry, String)
+        case runOmniScript(WMController, OmniScriptDefinition, String)
         case openFile(WMController, LauncherFileResult, String)
         case revealApplication(URL)
         case revealFile(URL)
@@ -171,6 +172,7 @@ final class CommandPaletteActionExecutor {
             performCommand(command, controller: wmController, target: target)
         case .openApplication,
              .launchEntry,
+             .runOmniScript,
              .openFile,
              .revealApplication,
              .revealFile:

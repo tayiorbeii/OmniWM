@@ -36,6 +36,12 @@ struct HotkeySettingsView: View {
                 scriptBindings: controller.configScript?.acceptedBindings ?? []
             )
             : []
+        let omniScripts = focusedActionID == nil
+            ? HotkeySettingsDisplayModel.search(
+                searchText,
+                omniScripts: controller.omniScriptCatalogStorage?.scripts ?? []
+            )
+            : []
         let shiftedCharacters = SecureInputShortcutRisk.currentLayoutShiftedCharacters()
         let hotkeyMouseButtons = OverviewInputSettingsValidation.hotkeyMouseButtons(settings.hotkeyBindings)
         let modeKeyFailures = KeyboardModeTable(
@@ -184,17 +190,23 @@ struct HotkeySettingsView: View {
                     }
                 }
 
-                if groups.isEmpty, scriptBindings.isEmpty {
+                if groups.isEmpty, scriptBindings.isEmpty, omniScripts.isEmpty {
                     Text("No matching hotkeys.")
                         .foregroundStyle(.secondary)
                 }
             }
             .id("Shortcuts")
 
-            if !scriptBindings.isEmpty {
+            if !scriptBindings.isEmpty || !omniScripts.isEmpty {
                 ScriptShortcutSection(
                     bindings: scriptBindings,
-                    masked: controller.configScript?.maskedBindingChords ?? []
+                    masked: controller.configScript?.maskedBindingChords ?? [],
+                    omniScripts: omniScripts,
+                    onConfigureScriptShortcut: { actionID in
+                        settings.reconcileDynamicHotkeys()
+                        focusedActionID = actionID
+                        searchText = ""
+                    }
                 )
             }
 
@@ -241,6 +253,9 @@ struct HotkeySettingsView: View {
         }
         .onChange(of: navigation.route, initial: true) { _, route in
             guard route.section == .hotkeys, let id = route.itemID else { return }
+            if !controller.omniScriptCatalog.hasLoadedOnce {
+                controller.omniScriptCatalog.refreshNow(extraFolders: settings.launcher.scriptFolders)
+            }
             settings.reconcileDynamicHotkeys()
             focusedActionID = id
             searchText = ""
@@ -251,6 +266,9 @@ struct HotkeySettingsView: View {
             }
         }
         .onAppear {
+            if !controller.omniScriptCatalog.hasLoadedOnce {
+                controller.omniScriptCatalog.refreshNow(extraFolders: settings.launcher.scriptFolders)
+            }
             settings.reconcileDynamicHotkeys()
             inputMonitoringStatus = HotkeyInputMonitoringStatus(
                 granted: HotkeyCenter.inputMonitoringAccessGranted()
@@ -389,56 +407,6 @@ extension HotkeySettingsView {
 }
 
 extension HotkeySettingsView {
-    private static let defaultPauseTimeoutChoices: [Double] = [60, 300, 900, 1800, 3600]
-
-    static func pauseTimeoutSelection(_ seconds: Double?) -> Double? {
-        SettingsExport.KeyboardModes(pauseTimeoutSeconds: seconds).pauseTimeout == nil ? nil : seconds
-    }
-
-    static func pauseTimeoutChoices(including seconds: Double?) -> [Double] {
-        guard let current = pauseTimeoutSelection(seconds), !defaultPauseTimeoutChoices.contains(current) else {
-            return defaultPauseTimeoutChoices
-        }
-        return (defaultPauseTimeoutChoices + [current]).sorted()
-    }
-
-    static func hasAssignedModeLeader(_ configured: [HotkeyBinding], scriptBindings: [HotkeyBinding]) -> Bool {
-        func isAssigned(_ binding: HotkeyBinding) -> Bool {
-            (binding.command == .keyboardMode(.beginPrefix) || binding.command == .keyboardMode(.toggleWindowMode))
-                && !binding.binding.isUnassigned
-        }
-        return configured.contains(where: isAssigned) || scriptBindings.contains(where: isAssigned)
-    }
-
-    private var keyboardModesSection: some View {
-        Section("Keyboard Modes") {
-            LabeledContent("Pause Timeout") {
-                Picker("Pause Timeout", selection: pauseTimeoutBinding) {
-                    Text("Until Resumed").tag(Double?.none)
-                    ForEach(
-                        Self.pauseTimeoutChoices(including: settings.keyboardModes.pauseTimeoutSeconds),
-                        id: \.self
-                    ) { seconds in
-                        Text(Duration.seconds(seconds).formatted(.units(
-                            allowed: [.hours, .minutes, .seconds],
-                            width: .wide
-                        )))
-                        .tag(Double?.some(seconds))
-                    }
-                }
-                .labelsHidden()
-                .frame(minWidth: 160)
-            }
-            .settingsField(.keyboardModesPauseTimeoutSeconds)
-            SettingsCaption(
-                "While paused, only Pause or Resume Shortcuts and Leave Keyboard Mode keep working."
-            )
-            SettingsCaption(
-                "In Prefix and Window mode, single keys run commands. After you give Begin Prefix or Enter or Leave Window Mode a shortcut, set mode keys beside the commands below. Needs Input Monitoring permission."
-            )
-        }
-    }
-
     private func hyperModifierToggle(_ title: String, flag: UInt32) -> some View {
         Toggle(title, isOn: Binding(
             get: { settings.hyperKeyModifiers.contains(flag) },
@@ -470,75 +438,5 @@ extension HotkeySettingsView {
         settings.updateModeKey(for: actionId, newModeKey: nil)
         controller.updateHotkeyBindings(settings.hotkeyBindings)
         cancelRecording()
-    }
-
-    private var pauseTimeoutBinding: Binding<Double?> {
-        Binding(
-            get: { Self.pauseTimeoutSelection(settings.keyboardModes.pauseTimeoutSeconds) },
-            set: { seconds in
-                settings.keyboardModes.pauseTimeoutSeconds = seconds
-                controller.updateKeyboardModeSettings()
-            }
-        )
-    }
-
-    private func resolvedDisplayTitle(_ binding: HotkeyBinding) -> String {
-        if case let .runLauncherEntry(entryID) = binding.command,
-           let entry = settings.launcher.entries.first(where: { $0.id.uuidString == entryID })
-        {
-            let name = entry.name.trimmingCharacters(in: .whitespacesAndNewlines)
-            return "Run \(name.isEmpty ? entry.kind.title : name)"
-        }
-        return binding.command.displayName
-    }
-
-    private func dynamicSearchTerms(for binding: HotkeyBinding) -> [String] {
-        switch binding.command {
-        case let .runLauncherEntry(entryID):
-            guard let entry = settings.launcher.entries.first(where: { $0.id.uuidString == entryID }) else { return [] }
-            return [entry.name, entry.kind.title, entry.keywords, entry.path, entry.command]
-                .filter { !$0.isEmpty }
-        case let .runScriptCommand(name):
-            guard let command = controller.configScript?.acceptedCommands.first(where: { $0.name == name }) else {
-                return []
-            }
-            return [name, command.sourceLocation, HotkeyCategory.script.rawValue]
-        case let .applyLayoutRecipe(key):
-            guard let recipe = matchingLayoutRecipe(forKey: key),
-                  let name = ActionCatalog.decodeLayoutRecipeKey(key)
-            else { return [] }
-            return [name, recipe.group]
-        default:
-            return []
-        }
-    }
-
-    private func dynamicShortcutNotes(for binding: HotkeyBinding) -> [String] {
-        switch binding.command {
-        case let .runLauncherEntry(entryID):
-            guard let entry = settings.launcher.entries.first(where: { $0.id.uuidString == entryID }) else { return [] }
-            let detail = entry.command.isEmpty ? entry.path : entry.command
-            return detail.isEmpty ? [entry.kind.title] : ["\(entry.kind.title): \(detail)"]
-        case let .runScriptCommand(name):
-            guard let command = controller.configScript?.acceptedCommands.first(where: { $0.name == name }) else {
-                return []
-            }
-            return ["Defined in \(command.sourceLocation)"]
-        case let .applyLayoutRecipe(key):
-            guard let recipe = matchingLayoutRecipe(forKey: key),
-                  !recipe.group.isEmpty
-            else { return [] }
-            return ["Group: \(recipe.group)"]
-        default:
-            return []
-        }
-    }
-
-    private func matchingLayoutRecipe(forKey key: String) -> SavedLayoutRecipe? {
-        guard let targetName = ActionCatalog.decodeLayoutRecipeKey(key) else { return nil }
-        let targetBytes = Array(targetName.utf8)
-        return settings.layoutRecipes.first {
-            SavedWindowGroup.normalizedName($0.name).map { Array($0.utf8) } == targetBytes
-        }
     }
 }

@@ -12,6 +12,8 @@ extension SettingsStore {
             return launcher.entries.contains { $0.id.uuidString == entryID }
         case let .runScriptCommand(name):
             return (liveScriptCommandNamesForHotkeys?() ?? []).contains(name)
+        case let .runOmniScript(scriptID):
+            return (liveOmniScriptIDsForHotkeys?() ?? []).contains(scriptID)
         case let .applyLayoutRecipe(key):
             guard let targetName = ActionCatalog.decodeLayoutRecipeKey(key) else { return false }
             let targetBytes = Array(targetName.utf8)
@@ -27,6 +29,7 @@ extension SettingsStore {
             switch row.command {
             case .runLauncherEntry,
                  .runScriptCommand,
+                 .runOmniScript,
                  .applyLayoutRecipe:
                 guard !row.binding.isUnassigned || row.modeKey != nil,
                       isCommandFeatureEnabled(row.command)
@@ -90,6 +93,7 @@ struct DynamicHotkeyInputs: Equatable {
     let bundleIDs: Set<String>
     let launcherEntryIDs: Set<UUID>
     let scriptCommandNames: Set<String>
+    let omniScriptIDs: Set<String>
     let layoutRecipeKeys: Set<String>
 }
 
@@ -107,6 +111,7 @@ extension SettingsStore {
         let bundleIDs = launcher.entries.compactMap(\.bundleIdentifier)
         let launcherEntryIDs = launcher.entries.filter { $0.bundleIdentifier == nil }.map(\.id)
         let scriptCommandNames = liveScriptCommandNamesForHotkeys?() ?? []
+        let omniScriptIDs = liveOmniScriptIDsForHotkeys?() ?? []
         let layoutRecipeNames = layoutRecipes.compactMap { SavedWindowGroup.normalizedName($0.name) }
         let layoutRecipeKeys = layoutRecipeNames.compactMap { ActionCatalog.layoutRecipeKey(forName: $0) }
         let inputs = DynamicHotkeyInputs(
@@ -116,6 +121,7 @@ extension SettingsStore {
             bundleIDs: Set(bundleIDs),
             launcherEntryIDs: Set(launcherEntryIDs),
             scriptCommandNames: Set(scriptCommandNames),
+            omniScriptIDs: Set(omniScriptIDs),
             layoutRecipeKeys: Set(layoutRecipeKeys)
         )
         if let lastDynamicHotkeys, lastDynamicHotkeys.inputs == inputs { return lastDynamicHotkeys.result }
@@ -132,8 +138,11 @@ extension SettingsStore {
         let afterScripts = HotkeyBindingRegistry.reconcilingScriptCommandBindings(
             afterLauncher, names: scriptCommandNames
         )
+        let afterOmniScripts = HotkeyBindingRegistry.reconcilingOmniScriptBindings(
+            afterScripts, scriptIDs: omniScriptIDs
+        )
         let result = HotkeyBindingRegistry.reconcilingLayoutRecipeBindings(
-            afterScripts, names: layoutRecipeNames
+            afterOmniScripts, names: layoutRecipeNames
         )
         lastDynamicHotkeys = (inputs, result)
         return result

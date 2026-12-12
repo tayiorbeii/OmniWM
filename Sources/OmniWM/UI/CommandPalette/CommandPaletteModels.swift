@@ -136,6 +136,7 @@ enum CommandPaletteSelectionID: Hashable {
     case file(LauncherSectionID, String)
     case group(Int)
     case recipe(Int)
+    case scriptItem(String)
     case showAll(CommandPaletteMode)
 }
 
@@ -153,6 +154,7 @@ extension CommandPaletteSelectionID {
         case .file: .files
         case .group: .groups
         case .recipe: .recipes
+        case .scriptItem: .scripts
         case .showAll: nil
         }
     }

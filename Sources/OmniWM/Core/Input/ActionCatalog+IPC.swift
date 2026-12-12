@@ -29,6 +29,7 @@ extension ActionCatalog {
              .openApp,
              .runLauncherEntry,
              .runScriptCommand,
+             .runOmniScript,
              .applyLayoutRecipe,
              .windowMark,
              .windowQuickAction,

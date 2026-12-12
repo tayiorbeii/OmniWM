@@ -280,6 +280,7 @@ extension CommandHandler {
             return controller.shellAppWindowManager.newWindow(appID) ? .executed : .notFound
         case let .runLauncherEntry(entryID): return handler.runLauncherEntry(entryID, controller: controller)
         case let .runScriptCommand(name): return handler.runScriptCommand(name, controller: controller)
+        case let .runOmniScript(scriptID): return handler.runOmniScript(scriptID, controller: controller)
         case let .applyLayoutRecipe(name): return handler.applyLayoutRecipe(name, controller: controller)
         case let .showNotice(text): handler.scriptNotice.showTransient(text, at: controller.currentMouseLocation())
         default: return .notFound

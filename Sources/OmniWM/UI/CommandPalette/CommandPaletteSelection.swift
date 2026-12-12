@@ -8,6 +8,7 @@ enum CommandPaletteFilteredItems {
     case menu([MenuItemModel])
     case clipboard([ClipboardPaletteItem])
     case commands([CommandPaletteCommandItem])
+    case scripts([CommandPaletteScriptItem])
     case launcher
 }
 
@@ -158,6 +159,8 @@ extension CommandPaletteController {
         case .groups,
              .recipes:
             return nil
+        case .scripts:
+            return resolvedScriptSelectionAction(for: trigger)
         }
     }
 
@@ -197,6 +200,7 @@ extension CommandPaletteController {
         case .executable?,
              .group?,
              .recipe?,
+             .scriptItem?,
              .showAll?,
              nil:
             return nil
@@ -457,6 +461,8 @@ extension CommandPaletteController {
             return filteredGroupItems.map { .group($0.id) }
         case .recipes:
             return filteredRecipeItems.map { .recipe($0.id) }
+        case .scripts:
+            return filteredScriptItems.map { .scriptItem($0.id) }
         }
     }
 

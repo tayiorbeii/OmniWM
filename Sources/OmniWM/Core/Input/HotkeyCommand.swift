@@ -77,6 +77,7 @@ enum HotkeyCommand: Equatable, Hashable {
     case openApp(String)
     case runLauncherEntry(String)
     case runScriptCommand(String)
+    case runOmniScript(String)
     case applyLayoutRecipe(String)
     case focusNavigation(FocusNavigationAction)
     case windowMovement(WindowMovementAction)

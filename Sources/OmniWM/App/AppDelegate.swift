@@ -207,6 +207,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         let configDirectory = settings.settingsFileURL.deletingLastPathComponent()
         ConfigAuthoringFiles.install(in: configDirectory)
         controller.startConfigScript(at: configDirectory.appendingPathComponent(ConfigScriptController.fileName))
+        controller.startOmniScriptCatalog()
         settings.onIPCEnabledChanged = { [weak self, weak controller] isEnabled in
             guard let self, let controller else { return }
             do {
@@ -225,6 +226,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let controller else { return }
             controller.applyPersistedSettings(settings)
             controller.shellAppCatalog.requestRefresh()
+            controller.omniScriptCatalogStorage?.refresh(extraFolders: settings.launcher.scriptFolders)
         }
         controller.observeConfirmedSettingsEdits()
         observeConfigNotices(settings, controller: controller)

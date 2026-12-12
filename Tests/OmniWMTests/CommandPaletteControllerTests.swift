@@ -18,7 +18,8 @@ final class CommandPaletteControllerTests: XCTestCase {
             (.applications, .files),
             (.files, .groups),
             (.groups, .recipes),
-            (.recipes, .windows)
+            (.recipes, .scripts),
+            (.scripts, .windows)
         ]
 
         for (currentMode, expectedMode) in transitions {
@@ -31,7 +32,8 @@ final class CommandPaletteControllerTests: XCTestCase {
 
     func testShiftTabCyclesBackwardAndWrapsAcrossAvailableModes() {
         let transitions: [(CommandPaletteMode, CommandPaletteMode)] = [
-            (.windows, .recipes),
+            (.windows, .scripts),
+            (.scripts, .recipes),
             (.recipes, .groups),
             (.groups, .files),
             (.menu, .windows),
@@ -76,10 +78,18 @@ final class CommandPaletteControllerTests: XCTestCase {
         )
         XCTAssertEqual(
             modeNavigationTarget(currentMode: .recipes, isMenuModeAvailable: false),
+            .scripts
+        )
+        XCTAssertEqual(
+            modeNavigationTarget(currentMode: .scripts, isMenuModeAvailable: false),
             .windows
         )
         XCTAssertEqual(
             modeNavigationTarget(currentMode: .windows, isMenuModeAvailable: false, modifiers: .shift),
+            .scripts
+        )
+        XCTAssertEqual(
+            modeNavigationTarget(currentMode: .scripts, isMenuModeAvailable: false, modifiers: .shift),
             .recipes
         )
         XCTAssertEqual(
@@ -150,6 +160,10 @@ final class CommandPaletteControllerTests: XCTestCase {
             directModeTarget(keyCode: UInt16(kVK_ANSI_8)),
             .recipes
         )
+        XCTAssertEqual(
+            directModeTarget(keyCode: UInt16(kVK_ANSI_9)),
+            .scripts
+        )
         XCTAssertNil(
             directModeTarget(
                 keyCode: UInt16(kVK_ANSI_2),
@@ -185,12 +199,13 @@ final class CommandPaletteControllerTests: XCTestCase {
             (kVK_ANSI_Keypad5, .applications),
             (kVK_ANSI_Keypad6, .files),
             (kVK_ANSI_Keypad7, .groups),
-            (kVK_ANSI_Keypad8, .recipes)
+            (kVK_ANSI_Keypad8, .recipes),
+            (kVK_ANSI_Keypad9, .scripts)
         ]
         for (keyCode, mode) in keypad {
             XCTAssertEqual(directModeTarget(keyCode: UInt16(keyCode)), mode)
         }
-        XCTAssertNil(directModeTarget(keyCode: UInt16(kVK_ANSI_Keypad9)))
+        XCTAssertNil(directModeTarget(keyCode: UInt16(kVK_ANSI_Keypad0)))
     }
 
     func testNumberRowWithoutCommandDoesNotSwitchModes() {

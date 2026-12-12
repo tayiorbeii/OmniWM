@@ -15,6 +15,7 @@ extension CommandPaletteController {
         case .files: "folder"
         case .groups: "square.stack.3d.up"
         case .recipes: "rectangle.3.group"
+        case .scripts: "terminal"
         }
     }
 
@@ -48,6 +49,8 @@ extension CommandPaletteController {
             return searchText.isEmpty
                 ? "No layout recipes. Add them to layoutRecipes in settings.luau."
                 : "No layout recipes found"
+        case .scripts:
+            return searchText.isEmpty ? Self.scriptEmptyStateText : "No scripts or matching actions found"
         }
     }
 
@@ -134,6 +137,8 @@ extension CommandPaletteController {
             groupRows(into: &data, limit: Float(size.height))
         case .recipes:
             recipeRows(into: &data, limit: Float(size.height))
+        case .scripts:
+            scriptRows(into: &data, limit: Float(size.height))
         }
     }
 
@@ -466,21 +471,6 @@ extension CommandPaletteController {
 
     func shellSelection(for id: String) -> CommandPaletteSelectionID? {
         shellSelectionIndex[id]
-    }
-}
-
-extension CommandPaletteMode {
-    var symbolName: String {
-        switch self {
-        case .windows: "macwindow.on.rectangle"
-        case .menu: "menubar.rectangle"
-        case .clipboard: "clipboard"
-        case .commands: "command"
-        case .applications: "square.grid.3x3"
-        case .files: "folder"
-        case .groups: "square.stack.3d.up"
-        case .recipes: "rectangle.3.group"
-        }
     }
 }
 

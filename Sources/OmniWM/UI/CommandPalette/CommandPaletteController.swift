@@ -71,22 +71,20 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
         }
     }
 
-    private(set) var commandItems: [CommandPaletteCommandItem] = [] {
+    var commandItems: [CommandPaletteCommandItem] = [] {
         didSet {
             shellCommandRowCache.removeAll(keepingCapacity: true)
             filterInputDidChange()
         }
     }
 
-    private(set) var filteredItems = CommandPaletteFilteredItems.windows([])
-
+    var filteredItems: CommandPaletteFilteredItems = .windows([])
     var isClipboardHistoryEnabled = false
     var clipboardPreview: ClipboardPalettePreview?
     var clipboardPreviewImage: NSImage?
     var isClipboardPreviewLoading = false
     var clipboardErrorText: String?
     var selectionScrollRequest = 0
-
     var applicationSections: [LauncherSection<LauncherApplicationResult>] = [] {
         didSet { shellUnifiedRowCache.removeAll(keepingCapacity: true) }
     }
@@ -123,6 +121,7 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
     let actionExecutor: CommandPaletteActionExecutor
     let groupBrowser = CommandPaletteGroupBrowser()
     let recipeBrowser = CommandPaletteRecipeBrowser()
+    let scriptBrowser = CommandPaletteScriptBrowser()
     let chromeTabSession = CommandPaletteChromeTabSession()
     private let menuSession: CommandPaletteMenuSession
     private var isProgrammaticDismiss = false
@@ -154,13 +153,7 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
     @ObservationIgnored var shellDesktopFocus: UInt64?
     @ObservationIgnored weak var deferredShellSource: WorkspaceBarManager?
 
-    enum DismissReason {
-        case cancel
-        case selection
-        case deactivation
-        case superseded
-        case failure
-    }
+    enum DismissReason { case cancel, selection, deactivation, superseded, failure }
 
     init(
         motionPolicy: MotionPolicy,
@@ -206,11 +199,12 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
         isClipboardHistoryEnabled = environment.isClipboardHistoryEnabled(wmController)
         clipboardItems = isClipboardHistoryEnabled ? environment.clipboardItems(wmController) : []
         clipboardErrorText = nil
-        CommandPaletteSearch.observeCommandItems(from: wmController) { [weak self] in self?.commandItems = $0 }
+        observeCommandAndScriptItems(from: wmController)
         menuSession.resetCache()
         isMenuLoading = false
         resetLauncherState(settings: wmController.settings)
         loadSavedDefinitions(from: wmController)
+        refreshScriptItems(reloadCatalog: initialMode == .scripts)
         beginUnifiedSearchSession(requestedMode: mode, settings: wmController.settings)
         searchText = ""
         selectedItemID = nil
@@ -243,12 +237,7 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
         panel.orderFrontRegardless()
         panel.makeKey()
         presentation.reveal(panel)
-
-        let opensExpanded = wmController.settings.commandPalette.openExpanded
-        let searchesLauncher = isLauncherMode && !isUnifiedSearch
-        if isUnifiedSearch || selectedMode == .menu { loadMenuItemsIfNeeded() }
-        if searchesLauncher || (opensExpanded && (!isUnifiedSearch || showsUnifiedWindowList)) { expandResults() }
-        if searchesLauncher { startLauncherSearch() }
+        finalizePresentationExpansion(wmController: wmController)
     }
 
     private func preparePresentation(_ wmController: WMController) -> NSPanel? {
@@ -284,13 +273,17 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
             loadMenuItemsIfNeeded()
         } else if selectedMode == .clipboard {
             refreshClipboardItems()
+        } else if selectedMode == .scripts {
+            refreshScriptItems(reloadCatalog: true)
         } else if isLauncherMode {
             startLauncherSearch()
         }
         updateSelectionAfterFilterChange()
         if isVisible { syncShellContent() }
     }
+}
 
+extension CommandPaletteController {
     func filterInputDidChange() {
         if isUnifiedSearch {
             refreshUnifiedResults()
@@ -316,10 +309,12 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
              .groups,
              .recipes:
             .launcher
+        case .scripts:
+            .scripts(filterScriptItems(query: searchText))
         }
     }
 
-    private func loadMenuItemsIfNeeded() {
+    func loadMenuItemsIfNeeded() {
         guard isVisible, isMenuSearched else { return }
         guard isMenuModeAvailable else {
             menuItems = []
@@ -342,9 +337,7 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
             }
         })
     }
-}
 
-extension CommandPaletteController {
     func dismissForLauncherSelection() {
         dismiss(reason: .selection)
     }
@@ -419,6 +412,7 @@ extension CommandPaletteController {
 
     private func releasePaletteSession(_ wmController: WMController) {
         wmController.configScript?.onCommandsChanged = nil
+        wmController.omniScriptCatalogStorage?.onPaletteScriptsChanged = nil
         environment.observeClipboardItems(wmController, nil)
         wmController.focusPolicyEngine.endLease(owner: .commandPalette)
         wmController.hotkeys.setPaletteShortcutChords([])
@@ -427,6 +421,7 @@ extension CommandPaletteController {
     private func clearPresentedContent() {
         menuSession.resetCache()
         clearSavedDefinitions()
+        scriptBrowser.clear()
         actionFeedbackText = nil
         searchText = ""
         selectedItemID = nil
@@ -491,9 +486,7 @@ extension CommandPaletteController {
     func windowDidResignKey(_: Notification) {
         guard isVisible, !isProgrammaticDismiss, !isConfirmingClipboardClear, !isPresentingModalPrompt,
               !nativeMenu.isTracking, launcherQuickLook == nil, shellDesktopFocus == nil
-        else {
-            return
-        }
+        else { return }
         dismiss(reason: .deactivation)
     }
 }

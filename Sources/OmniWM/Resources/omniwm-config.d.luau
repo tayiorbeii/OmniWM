@@ -127,7 +127,7 @@ export type OmniWMSettings = {
         maxTotalBytes: number?,
     }?,
     commandPalette: {
-        disabledModes: { "windows" | "menu" | "clipboard" | "commands" | "applications" | "files" | "groups" | "recipes" }?,
+        disabledModes: { "windows" | "menu" | "clipboard" | "commands" | "applications" | "files" | "groups" | "recipes" | "scripts" }?,
         openExpanded: boolean?,
         rememberLastMode: boolean?,
         searchedModes: { "windows" | "menu" | "clipboard" | "commands" | "applications" | "files" }?,
@@ -253,6 +253,7 @@ export type OmniWMSettings = {
             terminal: ("defaultTerminal" | "builtIn" | "terminal" | "ghostty" | "iterm" | "kitty" | "background")?,
             workingDirectory: string?,
         } }?,
+        scriptFolders: { string }?,
         shell: ("defaultShell" | "system" | "nushell" | "fish" | "zsh" | "bash")?,
         shellExecutable: string?,
         terminal: ("defaultTerminal" | "builtIn" | "terminal" | "ghostty" | "iterm" | "kitty" | "background")?,
@@ -891,7 +892,7 @@ export type ConfigCommands = {
     read moveWindowUpOrToWorkspaceUp: () -> ConfigAction,
     read narrowPinnedLane: () -> ConfigAction,
     read openCommandPalette: (() -> ConfigAction)
-        & ((palette_mode: "windows" | "menu" | "clipboard" | "commands" | "applications" | "files" | "groups" | "recipes") -> ConfigAction),
+        & ((palette_mode: "windows" | "menu" | "clipboard" | "commands" | "applications" | "files" | "groups" | "recipes" | "scripts") -> ConfigAction),
     read openMenuAnywhere: () -> ConfigAction,
     read openSettings: () -> ConfigAction,
     read pinColumn: () -> ConfigAction,

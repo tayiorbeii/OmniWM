@@ -80,6 +80,7 @@ enum ActionCatalog {
         case let .openApp(bundleID): openAppSpec(bundleID: bundleID)
         case let .runLauncherEntry(id): launcherEntrySpec(entryIDString: id)
         case let .runScriptCommand(name): scriptCommandSpec(name: name)
+        case let .runOmniScript(id): omniScriptSpec(id: id)
         case let .applyLayoutRecipe(key): layoutRecipeSpec(key: key)
         case let .shellAppOpen(id): shellAppSpec(appID: id)
         case let .shellAppNewWindow(id): shellAppSpec(appID: id, newWindow: true)
@@ -94,6 +95,7 @@ enum ActionCatalog {
             ?? shellAppSpec(for: id)
             ?? launcherEntrySpec(for: id)
             ?? scriptCommandSpec(for: id)
+            ?? omniScriptSpec(for: id)
             ?? layoutRecipeSpec(for: id)
     }
 
@@ -110,6 +112,7 @@ enum ActionCatalog {
         case .openApp,
              .runLauncherEntry,
              .runScriptCommand,
+             .runOmniScript,
              .applyLayoutRecipe:
             return compatibility(for: command)
         default:
@@ -270,6 +273,7 @@ enum ActionCatalog {
              .openApp,
              .runLauncherEntry,
              .runScriptCommand,
+             .runOmniScript,
              .applyLayoutRecipe:
             .shared
         case let .focusNavigation(action): action.compatibility
@@ -328,6 +332,7 @@ enum ActionCatalog {
         case let .openApp(bundleID): openAppTitle(bundleID: bundleID)
         case let .runLauncherEntry(id): launcherEntryFallbackTitle(entryIDString: id)
         case let .runScriptCommand(name): scriptCommandTitle(name: name)
+        case let .runOmniScript(id): omniScriptFallbackTitle(id: id)
         case let .applyLayoutRecipe(key): layoutRecipeTitle(key: key)
         case let .focusNavigation(action): action.actionDisplayName()
         case let .windowMovement(action): action.actionDisplayName()

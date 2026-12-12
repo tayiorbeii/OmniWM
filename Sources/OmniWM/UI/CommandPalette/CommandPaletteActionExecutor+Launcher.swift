@@ -30,6 +30,8 @@ extension CommandPaletteActionExecutor {
             } else {
                 LauncherExecution.shared.run(entry, controller: controller, query: query)
             }
+        case let .runOmniScript(controller, script, query):
+            _ = OmniScriptRunner.run(script, controller: controller, query: query)
         case let .openFile(wmController, item, query):
             environment.openFile(item.fileURL) { [weak self] failure in
                 self?.completeLauncherOpen(failure, wmController, item.id, query, item.displayName)

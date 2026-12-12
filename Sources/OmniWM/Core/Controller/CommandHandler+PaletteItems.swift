@@ -22,6 +22,18 @@ extension CommandHandler {
         return controller.enqueueConfigFunction(command.function)
     }
 
+    func runOmniScript(_ scriptID: String, controller: WMController) -> ExternalCommandResult {
+        let catalog = controller.omniScriptCatalog
+        if !catalog.hasLoadedOnce {
+            catalog.refreshNow(extraFolders: controller.settings.launcher.scriptFolders)
+        }
+        guard let script = catalog.script(withID: scriptID) else {
+            return .notFound
+        }
+        _ = OmniScriptRunner.run(script, controller: controller)
+        return .executed
+    }
+
     func applyLayoutRecipe(_ key: String, controller: WMController) -> ExternalCommandResult {
         guard let recipeName = ActionCatalog.decodeLayoutRecipeKey(key) else {
             return .invalidArguments

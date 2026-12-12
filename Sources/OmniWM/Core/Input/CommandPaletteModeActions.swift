@@ -16,6 +16,7 @@ extension IPCCommandPaletteMode {
         case .files: "Command Palette: Files"
         case .groups: "Command Palette: Groups"
         case .recipes: "Command Palette: Recipes"
+        case .scripts: "Command Palette: Scripts"
         }
     }
 
@@ -29,6 +30,7 @@ extension IPCCommandPaletteMode {
         case .files: ["palette", "files", "search"]
         case .groups: ["palette", "groups", "window", "saved"]
         case .recipes: ["palette", "recipes", "layout", "saved"]
+        case .scripts: ["palette", "scripts", "quick", "actions", "kit", "launcher"]
         }
         return ActionCatalog.action(
             id: "openCommandPalette." + rawValue,

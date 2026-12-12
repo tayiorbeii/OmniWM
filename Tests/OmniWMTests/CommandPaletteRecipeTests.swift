@@ -8,8 +8,8 @@ import XCTest
 
 @MainActor
 final class CommandPaletteRecipeTests: XCTestCase {
-    func testRecipesModeIsTheLastPaletteMode() {
-        XCTAssertEqual(CommandPaletteMode.allCases.last, .recipes)
+    func testRecipesModeFollowsGroupsBeforeScripts() {
+        XCTAssertEqual(CommandPaletteMode.allCases.dropLast().last, .recipes)
         XCTAssertEqual(CommandPalettePresentation.searchPlaceholder(for: .recipes), "Search layout recipes...")
         XCTAssertEqual(CommandPaletteSelectionID.recipe(0).mode, .recipes)
         XCTAssertEqual(CommandPalettePresentation.modeHint(for: .recipes), .init(title: "Recipes", shortcut: "⌘8"))

@@ -88,6 +88,7 @@ enum SettingsListIdentity {
     private static func usesEditablePositions(_ path: [String]) -> Bool {
         path == ["niri", "containerPrimarySpanPresets"] ||
             path == ["launcher", "appFolders"] || path == ["launcher", "cliFolders"] ||
+            path == ["launcher", "scriptFolders"] ||
             (path.starts(with: ["launcher", "entries"]) && path.last == "arguments")
     }
 

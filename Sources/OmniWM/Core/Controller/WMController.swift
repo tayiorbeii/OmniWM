@@ -56,8 +56,8 @@ final class WMController {
     @ObservationIgnored var scriptLifecycleObservers = ConfigScriptLifecycleObservers()
     @ObservationIgnored var scriptModeObserver: ConfigScriptEventObservers?
     @ObservationIgnored var scriptLayoutObserver: ConfigScriptEventObservers?
-    @ObservationIgnored
-    var userActionCount: UInt64 = 0
+    @ObservationIgnored var omniScriptCatalogStorage: OmniScriptCatalog?
+    @ObservationIgnored var userActionCount: UInt64 = 0
     let secureInputMonitor = SecureInputMonitor()
     let secureInputIndicator = SecureInputIndicatorController()
     let lockScreenObserver = LockScreenObserver()

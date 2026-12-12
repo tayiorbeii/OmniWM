@@ -121,15 +121,28 @@ final class LauncherExecution {
     private(set) var running: [UUID: String] = [:]
     var outcome: Outcome?
 
-    func run(_ entry: LauncherEntry, controller: WMController, query: String = "") {
+    @discardableResult
+    func run(
+        _ entry: LauncherEntry,
+        controller: WMController,
+        query: String = "",
+        targetID: String? = nil,
+        presentSettingsOnFailure: Bool = true,
+        environmentCache: LauncherEnvironmentCache = .shared
+    ) -> Task<Bool, Never> {
         let configuration = controller.settings.launcher
+        let recordedTargetID = targetID ?? entry.id.uuidString
         let runID = UUID()
         running[runID] = entry.name
-        Task { [weak self, weak controller] in
-            guard let self, let controller else { return }
+        return Task { [weak self, weak controller] in
+            guard let self, let controller else { return false }
             defer { self.running[runID] = nil }
             do {
-                let request = try await LauncherLaunchRequest.prepare(entry: entry, configuration: configuration)
+                let request = try await LauncherLaunchRequest.prepare(
+                    entry: entry,
+                    configuration: configuration,
+                    environmentCache: environmentCache
+                )
                 let terminal = entry.terminal == .defaultTerminal ? configuration.terminal : entry.terminal
                 if terminal == .background {
                     let result = try await LauncherProcess.run(
@@ -142,25 +155,32 @@ final class LauncherExecution {
                         name: entry.name, message: "Exited with status \(result.status)",
                         output: output, failed: result.status != 0
                     )
-                    if result.status != 0 { Self.showOutcome(settings: controller.settings, controller: controller) }
-                    if result.status == 0 {
-                        controller.settings.recordLauncherLaunch(
-                            targetID: entry.id.uuidString,
-                            query: query,
-                            displayName: entry.name
-                        )
+                    if result.status != 0 {
+                        if presentSettingsOnFailure {
+                            Self.showOutcome(settings: controller.settings, controller: controller)
+                        }
+                        return false
                     }
-                } else {
-                    try await launchTerminal(terminal, request: request, controller: controller)
                     controller.settings.recordLauncherLaunch(
-                        targetID: entry.id.uuidString,
+                        targetID: recordedTargetID,
                         query: query,
                         displayName: entry.name
                     )
+                    return true
                 }
+                try await launchTerminal(terminal, request: request, controller: controller)
+                controller.settings.recordLauncherLaunch(
+                    targetID: recordedTargetID,
+                    query: query,
+                    displayName: entry.name
+                )
+                return true
             } catch {
                 outcome = Outcome(name: entry.name, message: error.localizedDescription, output: "", failed: true)
-                Self.showOutcome(settings: controller.settings, controller: controller)
+                if presentSettingsOnFailure {
+                    Self.showOutcome(settings: controller.settings, controller: controller)
+                }
+                return false
             }
         }
     }
