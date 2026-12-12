@@ -145,6 +145,9 @@ final class CommandHandler {
         case let .shellAppNewWindow(appID):
             return controller.shellAppWindowManager.newWindow(appID) ? .executed : .notFound
         case let .openApp(bundleID): return handler.openApp(bundleID, controller: controller)
+        case let .runLauncherEntry(entryID): return handler.runLauncherEntry(entryID, controller: controller)
+        case let .runScriptCommand(name): return handler.runScriptCommand(name, controller: controller)
+        case let .applyLayoutRecipe(name): return handler.applyLayoutRecipe(name, controller: controller)
         case let .runProgram(argv): handler.runProgram(argv)
         case let .showNotice(text): handler.scriptNotice.showTransient(text, at: controller.currentMouseLocation())
         }
@@ -462,6 +465,45 @@ extension CommandHandler {
             ""
         ))
         return .executed
+    }
+
+    private func runLauncherEntry(_ entryID: String, controller: WMController) -> ExternalCommandResult {
+        guard let uuid = UUID(uuidString: entryID),
+              uuid.uuidString == entryID,
+              let entry = controller.settings.launcher.entries.first(where: { $0.id == uuid })
+        else {
+            return .notFound
+        }
+        controller.commandPaletteController.actionExecutor.perform(.launchEntry(controller, entry, ""))
+        return .executed
+    }
+
+    private func runScriptCommand(_ name: String, controller: WMController) -> ExternalCommandResult {
+        guard let command = controller.configScript?.acceptedCommands.first(where: { $0.name == name }) else {
+            return .notFound
+        }
+        return controller.enqueueConfigFunction(command.function)
+    }
+
+    private func applyLayoutRecipe(_ name: String, controller: WMController) -> ExternalCommandResult {
+        let reader = controller.commandPaletteController.environment.savedWindowGroupReader(controller)
+        switch controller.applyLayoutRecipe(named: name, reader: reader) {
+        case let .success(application):
+            switch application.outcome {
+            case .applied:
+                return .executed
+            case .unchanged:
+                return .noChange
+            case .partial,
+                 .refused:
+                return .windowActionFailed
+            }
+        case .failure(.unknownRecipe):
+            return .notFound
+        case .failure(.invalidName),
+             .failure(.invalidDefinition):
+            return .invalidArguments
+        }
     }
 
     private func runProgram(_ argv: [String]) {

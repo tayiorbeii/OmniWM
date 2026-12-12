@@ -22,15 +22,19 @@ struct LauncherSettingsPage: View {
         Form {
             Section("Saved Entries") {
                 ForEach(settings.launcher.entries) { entry in
+                    let actionID = ActionCatalog.shortcutActionID(for: entry)
                     HStack {
                         Label(entry.name, systemImage: entry.symbol)
                         Spacer()
                         Text(entry.kind.title).foregroundStyle(.secondary)
+                        if let shortcut = assignedShortcutLabel(for: actionID) {
+                            Text(shortcut)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                         Button("Run") { run(entry) }
-                        if let bundleID = entry.bundleIdentifier {
-                            Button("Configure Shortcut…") {
-                                configureShortcut(bundleID: bundleID)
-                            }
+                        Button("Configure Shortcut…") {
+                            configureShortcut(for: entry)
                         }
                         Button("Edit") { navigation.launcherEditorRequest = .init(entry: entry) }
                         Button("Remove", role: .destructive) {
@@ -144,9 +148,21 @@ struct LauncherSettingsPage: View {
         }
     }
 
+    func configureShortcut(for entry: LauncherEntry) {
+        settings.reconcileDynamicHotkeys()
+        navigation.request(SettingsRoute(section: .hotkeys, itemID: ActionCatalog.shortcutActionID(for: entry)))
+    }
+
     func configureShortcut(bundleID: String) {
         settings.reconcileDynamicHotkeys()
         navigation.request(SettingsRoute(section: .hotkeys, itemID: ActionCatalog.openAppPrefix + bundleID))
+    }
+
+    private func assignedShortcutLabel(for actionID: String) -> String? {
+        guard let binding = settings.hotkeyBindings.first(where: { $0.id == actionID }),
+              !binding.binding.isUnassigned
+        else { return nil }
+        return HotkeySettingsDisplayModel.displayString(for: binding.binding)
     }
 
     private func run(_ entry: LauncherEntry) {

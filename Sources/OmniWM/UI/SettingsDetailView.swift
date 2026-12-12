@@ -73,7 +73,7 @@ struct SettingsDetailView: View {
         case .mouseTrackpad:
             MouseTrackpadSettingsTab(settings: settings, controller: controller)
         case .commandPalette:
-            CommandPaletteSettingsTab(settings: settings)
+            CommandPaletteSettingsTab(settings: settings, navigation: navigation)
         case .launcher:
             LauncherSettingsPage(settings: settings, controller: controller, navigation: navigation)
         case .quakeTerminal:

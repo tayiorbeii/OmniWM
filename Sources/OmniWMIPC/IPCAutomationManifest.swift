@@ -56,7 +56,7 @@ extension IPCCommandArgumentKind {
         case .layout:
             "<default|niri|dwindle>"
         case .paletteMode:
-            "<windows|menu|clipboard|commands|applications|files>"
+            "<windows|menu|clipboard|commands|applications|files|groups|recipes>"
         case .switcherDirection:
             "<next|previous>"
         case .switcherScope:

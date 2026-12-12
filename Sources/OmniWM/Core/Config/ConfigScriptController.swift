@@ -152,6 +152,7 @@ final class ConfigScriptController {
         }
         if !acceptedCommands.isEmpty {
             acceptedCommands.removeAll()
+            settings.reconcileDynamicHotkeys()
             onCommandsChanged?()
         }
     }
@@ -384,7 +385,10 @@ extension ConfigScriptController {
         acceptedRules = rules
         wmController?.initialPlacementPolicies = ConfigPlacementPolicies(evaluation?.placements ?? [])
         let commandsChanged = commands != acceptedCommands
-        if commandsChanged { acceptedCommands = commands }
+        if commandsChanged {
+            acceptedCommands = commands
+            settings.reconcileDynamicHotkeys()
+        }
         let rulesChanged = settings.setScriptAppRules(rules.map(\.rule))
         let previous = shortcutResolution
         let resolved = resolve(validated, inputs: inputs)
@@ -477,7 +481,10 @@ extension ConfigScriptController {
                 recipeStore.recipes.compactMap { recipeRuntime.accepted[$0.name]?.observer }
             )
         }
-        if commandsChanged { acceptedCommands = publication.commands }
+        if commandsChanged {
+            acceptedCommands = publication.commands
+            settings.reconcileDynamicHotkeys()
+        }
         if acceptedBindings != publication.bindings { acceptedBindings = publication.bindings }
         if acceptedRules != publication.rules { acceptedRules = publication.rules }
         if maskedBindingChords != publication.userMasked { maskedBindingChords = publication.userMasked }

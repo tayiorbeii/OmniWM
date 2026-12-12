@@ -22,15 +22,15 @@ struct HotkeySettingsView: View {
         let globalBindings = controller.hotkeys.configuration.bindings
         let presentationShortcuts = controller.presentationShortcuts()
         let groups = HotkeySettingsDisplayModel.search(
-            searchText, bindings: settings.hotkeyBindings, presentationShortcuts: presentationShortcuts
+            searchText,
+            bindings: settings.hotkeyBindings,
+            presentationShortcuts: presentationShortcuts,
+            titleResolver: resolvedDisplayTitle,
+            extraSearchTerms: dynamicSearchTerms
         )
         let scriptBindings = HotkeySettingsDisplayModel.search(
             searchText,
             scriptBindings: controller.configScript?.acceptedBindings ?? []
-        )
-        let scriptCommands = HotkeySettingsDisplayModel.search(
-            searchText,
-            scriptCommands: controller.configScript?.acceptedCommands ?? []
         )
         let shiftedCharacters = SecureInputShortcutRisk.currentLayoutShiftedCharacters()
         let hotkeyMouseButtons = OverviewInputSettingsValidation.hotkeyMouseButtons(settings.hotkeyBindings)
@@ -161,7 +161,7 @@ struct HotkeySettingsView: View {
                 )
                 SettingsCaption(HotkeyBindingRow.secureInputTip)
 
-                if groups.isEmpty, scriptBindings.isEmpty, scriptCommands.isEmpty {
+                if groups.isEmpty, scriptBindings.isEmpty {
                     Text("No matching hotkeys.")
                         .foregroundStyle(.secondary)
                 }
@@ -173,10 +173,6 @@ struct HotkeySettingsView: View {
                     bindings: scriptBindings,
                     masked: controller.configScript?.maskedBindingChords ?? []
                 )
-            }
-
-            if !scriptCommands.isEmpty {
-                ScriptCommandSection(commands: scriptCommands)
             }
 
             ForEach(groups) { group in
@@ -198,7 +194,9 @@ struct HotkeySettingsView: View {
                             ),
                             resolvedDefaultLabel: binding.binding == .presentationDefault
                                 ? presentationShortcuts.label(for: binding.command) : nil,
-                            shortcutNotes: presentationShortcuts.notes(for: binding, globalBindings: globalBindings),
+                            titleOverride: resolvedDisplayTitle(binding),
+                            shortcutNotes: presentationShortcuts.notes(for: binding, globalBindings: globalBindings)
+                                + dynamicShortcutNotes(for: binding),
                             scriptOverrides: settings.configScriptShortcutConflicts?.overrides.compactMap {
                                 $0.bindingID == binding.id ? $0.field : nil
                             } ?? [],
@@ -220,13 +218,15 @@ struct HotkeySettingsView: View {
         }
         .onChange(of: navigation.route, initial: true) { _, route in
             guard route.section == .hotkeys, let id = route.itemID else { return }
+            settings.reconcileDynamicHotkeys()
             if let binding = settings.hotkeyBindings.first(where: { $0.id == id }) {
-                searchText = binding.command.displayName
+                searchText = resolvedDisplayTitle(binding)
             } else if let spec = ActionCatalog.spec(for: id) {
                 searchText = spec.title
             }
         }
         .onAppear {
+            settings.reconcileDynamicHotkeys()
             inputMonitoringStatus = HotkeyInputMonitoringStatus(
                 granted: HotkeyCenter.inputMonitoringAccessGranted()
             )
@@ -456,21 +456,50 @@ extension HotkeySettingsView {
             }
         )
     }
-}
 
-private struct ScriptCommandSection: View {
-    let commands: [ConfigScriptNamedCommand]
+    private func resolvedDisplayTitle(_ binding: HotkeyBinding) -> String {
+        if case let .runLauncherEntry(entryID) = binding.command,
+           let entry = settings.launcher.entries.first(where: { $0.id.uuidString == entryID })
+        {
+            let name = entry.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            return "Run \(name.isEmpty ? entry.kind.title : name)"
+        }
+        return binding.command.displayName
+    }
 
-    var body: some View {
-        Section(HotkeyCategory.script.localizedDisplayName) {
-            ForEach(commands, id: \.name) { command in
-                LabeledContent {
-                    Text(verbatim: command.sourceLocation)
-                } label: {
-                    Text(verbatim: command.name)
-                }
-                .textSelection(.enabled)
+    private func dynamicSearchTerms(for binding: HotkeyBinding) -> [String] {
+        switch binding.command {
+        case let .runLauncherEntry(entryID):
+            guard let entry = settings.launcher.entries.first(where: { $0.id.uuidString == entryID }) else { return [] }
+            return [entry.name, entry.kind.title, entry.keywords, entry.path, entry.command]
+                .filter { !$0.isEmpty }
+        case let .runScriptCommand(name):
+            guard let command = controller.configScript?.acceptedCommands.first(where: { $0.name == name }) else {
+                return []
             }
+            return [name, command.sourceLocation, HotkeyCategory.script.rawValue]
+        case let .applyLayoutRecipe(name):
+            guard let recipe = settings.layoutRecipes.first(where: { $0.name == name }) else { return [] }
+            return [name, recipe.group]
+        default:
+            return []
+        }
+    }
+
+    private func dynamicShortcutNotes(for binding: HotkeyBinding) -> [String] {
+        switch binding.command {
+        case let .runScriptCommand(name):
+            guard let command = controller.configScript?.acceptedCommands.first(where: { $0.name == name }) else {
+                return []
+            }
+            return ["Defined in \(command.sourceLocation)"]
+        case let .applyLayoutRecipe(name):
+            guard let recipe = settings.layoutRecipes.first(where: { $0.name == name }),
+                  !recipe.group.isEmpty
+            else { return [] }
+            return ["Group: \(recipe.group)"]
+        default:
+            return []
         }
     }
 }

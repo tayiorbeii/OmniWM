@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 OmniNull — https://github.com/OmniNull/OmniWM
 
+import Foundation
+
 extension SettingsStore {
     func isCommandFeatureEnabled(_ command: HotkeyCommand) -> Bool {
         switch command {
@@ -56,6 +58,9 @@ struct DynamicHotkeyInputs: Equatable {
     let workspaceNames: Set<String>
     let shellNames: Set<String>
     let bundleIDs: Set<String>
+    let launcherEntryIDs: Set<UUID>
+    let scriptCommandNames: Set<String>
+    let layoutRecipeNames: Set<String>
 }
 
 extension SettingsStore {
@@ -69,19 +74,34 @@ extension SettingsStore {
         let workspaceNames = workspaces.configuredNames() + (liveWorkspaceNamesForHotkeys?() ?? [])
         let shellNames = liveShellNamesForHotkeys?() ?? []
         let bundleIDs = launcher.entries.compactMap(\.bundleIdentifier)
+        let launcherEntryIDs = launcher.entries.filter { $0.bundleIdentifier == nil }.map(\.id)
+        let scriptCommandNames = liveScriptCommandNamesForHotkeys?() ?? []
+        let layoutRecipeNames = layoutRecipes.map(\.name).filter(ActionCatalog.isValidPaletteItemName)
         let inputs = DynamicHotkeyInputs(
             bindings: bindings,
             workspaceNames: Set(workspaceNames),
             shellNames: Set(shellNames),
-            bundleIDs: Set(bundleIDs)
+            bundleIDs: Set(bundleIDs),
+            launcherEntryIDs: Set(launcherEntryIDs),
+            scriptCommandNames: Set(scriptCommandNames),
+            layoutRecipeNames: Set(layoutRecipeNames)
         )
         if let lastDynamicHotkeys, lastDynamicHotkeys.inputs == inputs { return lastDynamicHotkeys.result }
-        let result = HotkeyBindingRegistry.reconcilingOpenAppBindings(
+        let afterOpenApp = HotkeyBindingRegistry.reconcilingOpenAppBindings(
             HotkeyBindingRegistry.reconcilingShellToggleBindings(
                 HotkeyBindingRegistry.reconcilingWorkspaceNumberBindings(bindings, workspaceNames: workspaceNames),
                 names: shellNames
             ),
             bundleIDs: bundleIDs
+        )
+        let afterLauncher = HotkeyBindingRegistry.reconcilingLauncherEntryBindings(
+            afterOpenApp, entryIDs: launcherEntryIDs
+        )
+        let afterScripts = HotkeyBindingRegistry.reconcilingScriptCommandBindings(
+            afterLauncher, names: scriptCommandNames
+        )
+        let result = HotkeyBindingRegistry.reconcilingLayoutRecipeBindings(
+            afterScripts, names: layoutRecipeNames
         )
         lastDynamicHotkeys = (inputs, result)
         return result

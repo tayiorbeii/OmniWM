@@ -42,6 +42,7 @@ final class SettingsStore {
     var onDynamicHotkeysChanged: (@MainActor () -> Void)?
     var liveWorkspaceNamesForHotkeys: (@MainActor () -> [String])?
     var liveShellNamesForHotkeys: (@MainActor () -> [String])?
+    var liveScriptCommandNamesForHotkeys: (@MainActor () -> [String])?
     @ObservationIgnored var lastDynamicHotkeys: (inputs: DynamicHotkeyInputs, result: [HotkeyBinding])?
     private(set) var configNotice: SettingsConfigNotice?
     var tomlImportNotice: TOMLImportNotice?
@@ -105,7 +106,10 @@ final class SettingsStore {
     }
 
     var layoutRecipes = SettingsStore.defaultExport.layoutRecipes {
-        didSet { scheduleSave() }
+        didSet {
+            if layoutRecipes != oldValue { reconcileDynamicHotkeys() }
+            scheduleSave()
+        }
     }
 
     @discardableResult

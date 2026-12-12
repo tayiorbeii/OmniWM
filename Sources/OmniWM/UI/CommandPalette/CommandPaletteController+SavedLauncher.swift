@@ -92,12 +92,16 @@ extension CommandPaletteController {
     }
 
     private static func shortcutCleared(byRemoving entry: LauncherEntry, from settings: SettingsStore) -> String? {
-        guard let bundleID = entry.bundleIdentifier,
-              !settings.launcher.entries.contains(where: { $0.id != entry.id && $0.bundleIdentifier == bundleID })
-        else {
-            return nil
+        let actionID: String
+        if let bundleID = entry.bundleIdentifier {
+            guard !settings.launcher.entries.contains(where: { $0.id != entry.id && $0.bundleIdentifier == bundleID })
+            else {
+                return nil
+            }
+            actionID = ActionCatalog.openAppPrefix + bundleID
+        } else {
+            actionID = ActionCatalog.launcherEntryPrefix + entry.id.uuidString
         }
-        let actionID = ActionCatalog.openAppPrefix + bundleID
         let isAssigned = settings.hotkeyBindings.contains {
             $0.id == actionID && (!$0.binding.isUnassigned || $0.modeKey != nil)
         }
