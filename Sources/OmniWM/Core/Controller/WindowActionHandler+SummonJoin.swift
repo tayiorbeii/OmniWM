@@ -79,6 +79,12 @@ extension WindowActionHandler {
         let anchorWorkspaceId = request.anchorWorkspaceId
         let commitsFocus = request.options.commitsFocus
         let snapshot = captureSummonJoinSnapshot(target: target, request: request)
+        if snapshot.sourceWorkspaceId != anchorWorkspaceId,
+           controller.workspaceManager.activeLayoutKind(for: snapshot.sourceWorkspaceId) == .dwindle,
+           snapshot.mixedHistoryCapture == nil
+        {
+            return .actionFailed
+        }
 
         if snapshot.sourceWorkspaceId == anchorWorkspaceId, let adjacentColumn = target.adjacentColumn {
             let joinRequest = SummonJoinColumnRequest(
@@ -94,6 +100,7 @@ extension WindowActionHandler {
                     manager: controller.workspaceManager
                 )
             }
+            controller.niriLayoutHandler.recordLayoutChange(since: snapshot.niriLayoutStart)
             finishSummonJoinPresentation(
                 snapshot: snapshot, token: target.liveHandle.id, request: request
             )
@@ -141,7 +148,14 @@ extension WindowActionHandler {
             }
         } else {
             controller.niriLayoutHandler.resetWindowSecondarySpan(target: .window(target.liveHandle))
-            if !commitsFocus {
+            if commitsFocus {
+                commitSummonJoinSelection(
+                    token: target.liveHandle.id,
+                    in: anchorWorkspaceId,
+                    engine: target.engine,
+                    controller: controller
+                )
+            } else {
                 restorePreservedAnchorState(snapshot: snapshot, request: request, engine: target.engine)
             }
         }
@@ -150,9 +164,40 @@ extension WindowActionHandler {
             controller.workspaceManager.withEngineMutationScope {
                 controller.recordMixedLayoutTransfer(mixedHistoryCapture)
             }
+        } else {
+            controller.niriLayoutHandler.recordLayoutChange(since: snapshot.niriLayoutStart)
         }
         finishSummonJoinPresentation(snapshot: snapshot, token: target.liveHandle.id, request: request)
         return .summoned
+    }
+
+    private func commitSummonJoinSelection(
+        token: WindowToken,
+        in workspaceId: WorkspaceDescriptor.ID,
+        engine: NiriLayoutEngine,
+        controller: WMController
+    ) {
+        guard let targetNode = engine.findNode(for: token, in: workspaceId) else { return }
+        let context = niriInteractionContextForSummonJoin(
+            controller: controller,
+            engine: engine,
+            workspaceId: workspaceId
+        )
+        controller.workspaceManager.withNiriViewportState(
+            for: workspaceId,
+            committingIf: { _ in true },
+            { state in
+                state.selectedNodeId = targetNode.id
+                if let col = engine.findColumn(containing: targetNode, in: workspaceId),
+                   let colIndex = engine.columnIndex(of: col, in: workspaceId)
+                {
+                    state.activeColumnIndex = colIndex
+                }
+                if let context {
+                    engine.ensureSelectionVisible(node: targetNode, context: context, state: &state)
+                }
+            }
+        )
     }
 
     private func validateSummonJoinTarget(

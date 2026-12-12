@@ -83,8 +83,10 @@ extension WMController {
         )
         guard !tokens.isEmpty else { return .notFound }
 
+        let layoutStart = niriLayoutHandler.layoutChangeStartCoveringEveryNiriWorkspace(in: destination.workspaceId)
         switch niriLayoutHandler.gatherWindows(tokens, from: .all, into: destination) {
         case .gathered:
+            niriLayoutHandler.recordLayoutChange(since: layoutStart)
             return .executed
         case .unchanged:
             return .noChange
@@ -96,10 +98,7 @@ extension WMController {
     }
 
     func gatherableAppChoices() -> [WindowQuickActionAppChoice] {
-        let entries = orderedAllEntries().filter { entry in
-            workspaceManager.handle(for: entry.token) != nil
-                && niriLayoutHandler.gatherStateIssue(for: entry, manager: workspaceManager) == nil
-        }
+        let entries = orderedAllEntries().filter(isGatherableQuickActionEntry)
         return groupedAppChoices(from: entries)
     }
 
@@ -335,6 +334,19 @@ extension WMController {
         }
     }
 
+    private func isGatherableQuickActionEntry(_ entry: WindowState) -> Bool {
+        guard workspaceManager.handle(for: entry.token) != nil,
+              niriLayoutHandler.gatherStateIssue(for: entry, manager: workspaceManager) == nil,
+              let engine = niriEngine,
+              let node = engine.findNode(for: entry.token, in: entry.workspaceId),
+              engine.findColumn(containing: node, in: entry.workspaceId) != nil,
+              !node.isFullscreen
+        else {
+            return false
+        }
+        return true
+    }
+
     private func gatherEligibleTokens(
         matchingBundleId bundleId: String?,
         hostedAppId: String?,
@@ -344,8 +356,7 @@ extension WMController {
         var seen: Set<WindowToken> = []
         return orderedAllEntries(prioritizing: destinationWorkspaceId).compactMap { entry in
             guard entryMatchesApp(entry, bundleId: bundleId, hostedAppId: hostedAppId, pid: pid),
-                  workspaceManager.handle(for: entry.token) != nil,
-                  niriLayoutHandler.gatherStateIssue(for: entry, manager: workspaceManager) == nil,
+                  isGatherableQuickActionEntry(entry),
                   seen.insert(entry.token).inserted
             else {
                 return nil

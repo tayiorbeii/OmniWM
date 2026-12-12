@@ -41,6 +41,7 @@ extension WindowActionHandler {
         let columnActiveTileIdx: Int?
         let windowHeight: WeightedSize?
         let windowSizingMode: SizingMode?
+        let pinnedCanvasState: NiriPinnedCanvasRollbackState?
         let dwindleSnapshot: DwindleLayoutSnapshot?
         let viewport: ViewportState
         let focusHistory: SummonJoinFocusHistory
@@ -52,31 +53,41 @@ extension WindowActionHandler {
         let anchorFocusHistory: SummonJoinFocusHistory
         let sourcePlacement: SummonJoinSourcePlacement?
         let mixedHistoryCapture: MixedLayoutHistoryCapture?
+        let niriLayoutStart: NiriLayoutChangeStart?
     }
 
     func captureSummonJoinSnapshot(
         target: SummonJoinTarget,
         request: SummonJoinExecutionRequest
     ) -> SummonJoinSnapshot {
-        let manager = request.controller.workspaceManager
+        let controller = request.controller
+        let manager = controller.workspaceManager
         let anchorWorkspaceId = request.anchorWorkspaceId
         let sourceWorkspaceId = target.targetEntry.workspaceId
+        let sourceIsDwindle = sourceWorkspaceId != anchorWorkspaceId
+            && manager.activeLayoutKind(for: sourceWorkspaceId) == .dwindle
         let mixedHistoryCapture: MixedLayoutHistoryCapture? =
-            if sourceWorkspaceId != anchorWorkspaceId,
-            manager.activeLayoutKind(for: sourceWorkspaceId) == .dwindle,
-            request.controller.dwindleEngine?.findNode(for: target.liveHandle.id, in: sourceWorkspaceId) != nil {
+            if sourceIsDwindle,
+            controller.dwindleEngine?.findNode(for: target.liveHandle.id, in: sourceWorkspaceId) != nil {
                 manager.withEngineMutationScope(in: sourceWorkspaceId) {
-                    request.controller.mixedLayoutHistoryStart(from: sourceWorkspaceId, to: anchorWorkspaceId)
+                    controller.mixedLayoutHistoryStart(from: sourceWorkspaceId, to: anchorWorkspaceId)
                 }
             } else {
                 nil
             }
+        let niriLayoutStart: NiriLayoutChangeStart? = if sourceWorkspaceId == anchorWorkspaceId {
+            controller.niriLayoutHandler.layoutChangeStart(in: anchorWorkspaceId)
+        } else if !sourceIsDwindle {
+            controller.niriLayoutHandler.layoutChangeStartCoveringEveryNiriWorkspace(in: anchorWorkspaceId)
+        } else {
+            nil
+        }
         let sourcePlacement: SummonJoinSourcePlacement? = if sourceWorkspaceId != anchorWorkspaceId {
             captureSourcePlacement(
                 token: target.liveHandle.id,
                 sourceWorkspaceId: sourceWorkspaceId,
                 engine: target.engine,
-                controller: request.controller
+                controller: controller
             )
         } else {
             nil
@@ -86,7 +97,8 @@ extension WindowActionHandler {
             anchorViewport: manager.niriViewportState(for: anchorWorkspaceId),
             anchorFocusHistory: SummonJoinFocusHistory(workspaceId: anchorWorkspaceId, manager: manager),
             sourcePlacement: sourcePlacement,
-            mixedHistoryCapture: mixedHistoryCapture
+            mixedHistoryCapture: mixedHistoryCapture,
+            niriLayoutStart: niriLayoutStart
         )
     }
 
@@ -109,7 +121,7 @@ extension WindowActionHandler {
             return SummonJoinSourcePlacement(
                 columnIndex: nil, tileIndex: nil, survivingColumn: nil, columnDisplayMode: nil,
                 columnActiveTileIdx: nil, windowHeight: nil, windowSizingMode: nil,
-                dwindleSnapshot: dwindleSnapshot,
+                pinnedCanvasState: nil, dwindleSnapshot: dwindleSnapshot,
                 viewport: viewport, focusHistory: focusHistory
             )
         }
@@ -120,7 +132,7 @@ extension WindowActionHandler {
             return SummonJoinSourcePlacement(
                 columnIndex: nil, tileIndex: nil, survivingColumn: nil, columnDisplayMode: nil,
                 columnActiveTileIdx: nil, windowHeight: nil, windowSizingMode: nil,
-                dwindleSnapshot: nil,
+                pinnedCanvasState: nil, dwindleSnapshot: nil,
                 viewport: viewport, focusHistory: focusHistory
             )
         }
@@ -132,6 +144,7 @@ extension WindowActionHandler {
             columnActiveTileIdx: col.activeTileIdx,
             windowHeight: node.height,
             windowSizingMode: node.sizingMode,
+            pinnedCanvasState: engine.pinnedCanvasRollbackState(for: col, in: sourceWorkspaceId),
             dwindleSnapshot: nil,
             viewport: viewport,
             focusHistory: focusHistory
@@ -285,6 +298,9 @@ extension WindowActionHandler {
             targetColumn.setActiveTileIdx(activeTileIdx)
         }
         engine.updateTabbedColumnVisibility(column: targetColumn)
+        if let pinnedCanvasState = placement.pinnedCanvasState {
+            engine.restorePinnedCanvasRollbackState(pinnedCanvasState, for: targetColumn, in: sourceWorkspaceId)
+        }
         if let windowHeight = placement.windowHeight {
             restoredNode.height = windowHeight
         }
