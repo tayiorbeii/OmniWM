@@ -41,6 +41,7 @@ extension WindowActionHandler {
         let columnActiveTileIdx: Int?
         let windowHeight: WeightedSize?
         let windowSizingMode: SizingMode?
+        let dwindleSnapshot: DwindleLayoutSnapshot?
         let viewport: ViewportState
         let focusHistory: SummonJoinFocusHistory
     }
@@ -64,7 +65,7 @@ extension WindowActionHandler {
                 token: target.liveHandle.id,
                 sourceWorkspaceId: sourceWorkspaceId,
                 engine: target.engine,
-                manager: manager
+                controller: request.controller
             )
         } else {
             nil
@@ -81,10 +82,25 @@ extension WindowActionHandler {
         token: WindowToken,
         sourceWorkspaceId: WorkspaceDescriptor.ID,
         engine: NiriLayoutEngine,
-        manager: WorkspaceManager
+        controller: WMController
     ) -> SummonJoinSourcePlacement {
+        let manager = controller.workspaceManager
         let viewport = manager.niriViewportState(for: sourceWorkspaceId)
         let focusHistory = SummonJoinFocusHistory(workspaceId: sourceWorkspaceId, manager: manager)
+        if manager.activeLayoutKind(for: sourceWorkspaceId) == .dwindle,
+           let dwindleEngine = controller.dwindleEngine,
+           dwindleEngine.findNode(for: token, in: sourceWorkspaceId) != nil
+        {
+            let dwindleSnapshot = manager.withEngineMutationScope(in: sourceWorkspaceId) {
+                dwindleEngine.layoutSnapshot(in: sourceWorkspaceId)
+            }
+            return SummonJoinSourcePlacement(
+                columnIndex: nil, tileIndex: nil, survivingColumn: nil, columnDisplayMode: nil,
+                columnActiveTileIdx: nil, windowHeight: nil, windowSizingMode: nil,
+                dwindleSnapshot: dwindleSnapshot,
+                viewport: viewport, focusHistory: focusHistory
+            )
+        }
         guard manager.activeLayoutKind(for: sourceWorkspaceId) == .niri,
               let node = engine.findNode(for: token, in: sourceWorkspaceId),
               let col = engine.findColumn(containing: node, in: sourceWorkspaceId)
@@ -92,6 +108,7 @@ extension WindowActionHandler {
             return SummonJoinSourcePlacement(
                 columnIndex: nil, tileIndex: nil, survivingColumn: nil, columnDisplayMode: nil,
                 columnActiveTileIdx: nil, windowHeight: nil, windowSizingMode: nil,
+                dwindleSnapshot: nil,
                 viewport: viewport, focusHistory: focusHistory
             )
         }
@@ -103,6 +120,7 @@ extension WindowActionHandler {
             columnActiveTileIdx: col.activeTileIdx,
             windowHeight: node.height,
             windowSizingMode: node.sizingMode,
+            dwindleSnapshot: nil,
             viewport: viewport,
             focusHistory: focusHistory
         )
@@ -159,7 +177,12 @@ extension WindowActionHandler {
             }
         }
 
-        restorePreservedAnchorState(snapshot: snapshot, request: request, engine: target.engine)
+        restorePreservedAnchorState(
+            snapshot: snapshot,
+            request: request,
+            engine: target.engine,
+            preserveExactViewport: reversed
+        )
         let affectedWorkspaces: Set<WorkspaceDescriptor.ID> = sourceWorkspaceId == anchorWorkspaceId
             ? [anchorWorkspaceId]
             : [anchorWorkspaceId, sourceWorkspaceId]
@@ -173,12 +196,9 @@ extension WindowActionHandler {
         placement: SummonJoinSourcePlacement,
         controller: WMController
     ) {
-        let engine = target.engine
-        if controller.workspaceManager.activeLayoutKind(for: sourceWorkspaceId) == .niri,
-           let sourceContext = niriInteractionContextForSummonJoin(
-               controller: controller, engine: engine, workspaceId: sourceWorkspaceId
-           )
-        {
+        switch controller.workspaceManager.activeLayoutKind(for: sourceWorkspaceId) {
+        case .niri:
+            let engine = target.engine
             controller.workspaceManager.withNiriViewportState(
                 for: sourceWorkspaceId,
                 committingIf: { _ in true },
@@ -189,12 +209,20 @@ extension WindowActionHandler {
                         placement: placement,
                         engine: engine
                     )
-                    restorePreservedViewportForSummonJoin(
+                    restoreExactViewportForSummonJoinRollback(
                         placement.viewport, in: sourceWorkspaceId,
-                        engine: engine, context: sourceContext, state: &state
+                        engine: engine, state: &state
                     )
                 }
             )
+        case .dwindle:
+            if let dwindleSnapshot = placement.dwindleSnapshot,
+               let dwindleEngine = controller.dwindleEngine
+            {
+                controller.workspaceManager.withEngineMutationScope(in: sourceWorkspaceId) {
+                    dwindleEngine.restoreLayoutSnapshot(dwindleSnapshot, in: sourceWorkspaceId)
+                }
+            }
         }
         restoreSummonJoinFocusHistory(
             placement.focusHistory,
@@ -255,11 +283,23 @@ extension WindowActionHandler {
     func restorePreservedAnchorState(
         snapshot: SummonJoinSnapshot,
         request: SummonJoinExecutionRequest,
-        engine: NiriLayoutEngine
+        engine: NiriLayoutEngine,
+        preserveExactViewport: Bool = false
     ) {
         let controller = request.controller
         let anchorWorkspaceId = request.anchorWorkspaceId
-        if let context = niriInteractionContextForSummonJoin(
+        if preserveExactViewport {
+            controller.workspaceManager.withNiriViewportState(
+                for: anchorWorkspaceId,
+                committingIf: { _ in true },
+                { state in
+                    restoreExactViewportForSummonJoinRollback(
+                        snapshot.anchorViewport, in: anchorWorkspaceId,
+                        engine: engine, state: &state
+                    )
+                }
+            )
+        } else if let context = niriInteractionContextForSummonJoin(
             controller: controller, engine: engine, workspaceId: anchorWorkspaceId
         ) {
             controller.workspaceManager.withNiriViewportState(
@@ -278,6 +318,34 @@ extension WindowActionHandler {
             in: anchorWorkspaceId,
             manager: controller.workspaceManager
         )
+    }
+
+    func restoreExactViewportForSummonJoinRollback(
+        _ previousViewport: ViewportState,
+        in workspaceId: WorkspaceDescriptor.ID,
+        engine: NiriLayoutEngine,
+        state: inout ViewportState
+    ) {
+        state = previousViewport
+        let cols = engine.columns(in: workspaceId)
+        guard let preservedId = previousViewport.selectedNodeId else {
+            state.activeColumnIndex = cols.isEmpty ? 0 : max(0, min(previousViewport.activeColumnIndex, cols.count - 1))
+            return
+        }
+        if let preservedNode = engine.findNode(by: preservedId, in: workspaceId) as? NiriWindow,
+           let preservedColumn = engine.findColumn(containing: preservedNode, in: workspaceId),
+           let preservedIndex = engine.columnIndex(of: preservedColumn, in: workspaceId)
+        {
+            if preservedNode.isHiddenInTabbedMode {
+                engine.activateWindow(preservedNode.id, in: workspaceId)
+            }
+            if state.activeColumnIndex != preservedIndex {
+                state.activeColumnIndex = preservedIndex
+            }
+            return
+        }
+        state.activeColumnIndex = cols.isEmpty ? 0 : max(0, min(previousViewport.activeColumnIndex, cols.count - 1))
+        state.selectedNodeId = cols.isEmpty ? nil : cols[state.activeColumnIndex].activeWindow?.id
     }
 
     func restorePreservedViewportForSummonJoin(

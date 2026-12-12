@@ -176,6 +176,10 @@ extension WorkspaceManager {
         if let preferredTiled = preferredFocusToken(in: workspaceId) {
             return preferredTiled
         }
+        return preferredFloatingFocusToken(in: workspaceId)
+    }
+
+    func preferredFloatingFocusToken(in workspaceId: WorkspaceDescriptor.ID) -> WindowToken? {
         if let rememberedFloating = eligibleFocusCandidate(
             focusSessionSnapshot.lastFloatingFocusedByWorkspace[workspaceId],
             in: workspaceId,

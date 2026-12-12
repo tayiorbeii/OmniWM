@@ -18,6 +18,19 @@ extension WorkspaceNavigationHandler {
         let newSourceFocusToken: WindowToken?
     }
 
+    private struct SourceTransferFocusSnapshot {
+        let movedWasLastFocus: Bool
+        let movedWasTiledFallback: Bool
+        let movedWasFloatingFallback: Bool
+
+        @MainActor
+        init(token: WindowToken, workspaceId: WorkspaceDescriptor.ID, manager: WorkspaceManager) {
+            movedWasLastFocus = manager.focusSessionSnapshot.lastFocusedByWorkspace[workspaceId] == token
+            movedWasTiledFallback = manager.lastFocusedToken(in: workspaceId) == token
+            movedWasFloatingFallback = manager.lastFloatingFocusedToken(in: workspaceId) == token
+        }
+    }
+
     @discardableResult
     func moveFocusedWindow(toWorkspaceSlot slot: Int) -> Bool {
         moveFocusedWindowToWorkspaceSlot(slot) == .executed
@@ -190,40 +203,73 @@ extension WorkspaceNavigationHandler {
         else {
             return .unchanged
         }
-        let sourceRememberedMovedToken =
-            controller.workspaceManager.lastFocusedToken(in: currentWorkspaceId) == token
-                || controller.workspaceManager.lastFloatingFocusedToken(in: currentWorkspaceId) == token
-                || controller.workspaceManager.focusSessionSnapshot.lastFocusedByWorkspace[currentWorkspaceId] == token
+        let sourceFocusSnapshot = SourceTransferFocusSnapshot(
+            token: token, workspaceId: currentWorkspaceId, manager: controller.workspaceManager
+        )
         let transferResult = transferWindowFromSourceEngine(
-            token: token,
-            from: currentWorkspaceId,
-            to: targetWsId,
-            placement: placement
+            token: token, from: currentWorkspaceId, to: targetWsId, placement: placement
         )
         guard transferResult.succeeded else { return .unchanged }
 
-        let targetViewportState = transferredWindowNiriViewportState(
-            token: token,
-            workspaceId: targetWsId
-        )
+        let targetViewportState = transferredWindowNiriViewportState(token: token, workspaceId: targetWsId)
         applySessionPatch(
             workspaceId: targetWsId,
             viewportState: targetViewportState,
             rememberedFocusToken: focusUpdate == .all ? token : nil
         )
+        recoverSourceFocusIfNeeded(
+            focusUpdate: focusUpdate, sourceFocus: sourceFocusSnapshot,
+            transferResult: transferResult, sourceWorkspaceId: currentWorkspaceId
+        )
 
-        if focusUpdate == .all || (focusUpdate == .sourceOnly && sourceRememberedMovedToken) {
-            recoverSourceFocus(after: transferResult, from: currentWorkspaceId)
-        }
-
+        let scrollWorkspaceId = targetViewportState?.hasPendingOffsetAnimation == true ? targetWsId : nil
         return .changed(
             StructuralMutation(
                 sourceWorkspaceId: currentWorkspaceId,
                 destinationWorkspaceId: targetWsId,
                 selectedHandle: handle,
-                scrollWorkspaceId: targetViewportState?.hasPendingOffsetAnimation == true ? targetWsId : nil
+                scrollWorkspaceId: scrollWorkspaceId
             )
         )
+    }
+
+    private func recoverSourceFocusIfNeeded(
+        focusUpdate: WindowTransferFocusUpdate,
+        sourceFocus: SourceTransferFocusSnapshot,
+        transferResult: WindowTransferResult,
+        sourceWorkspaceId: WorkspaceDescriptor.ID
+    ) {
+        guard let controller else { return }
+        switch focusUpdate {
+        case .all:
+            recoverSourceFocus(after: transferResult, from: sourceWorkspaceId)
+        case .none:
+            return
+        case .sourceOnly:
+            if sourceFocus.movedWasLastFocus {
+                recoverSourceFocus(after: transferResult, from: sourceWorkspaceId)
+                return
+            }
+            if sourceFocus.movedWasTiledFallback {
+                let replacement = controller.workspaceManager.eligibleFocusCandidate(
+                    transferResult.newSourceFocusToken,
+                    in: sourceWorkspaceId,
+                    mode: .tiling
+                ) ?? controller.workspaceManager.preferredFocusToken(in: sourceWorkspaceId)
+                if let replacement {
+                    applySessionPatch(
+                        workspaceId: sourceWorkspaceId,
+                        viewportState: nil,
+                        rememberedFocusToken: replacement
+                    )
+                }
+            }
+            if sourceFocus.movedWasFloatingFallback,
+               let replacement = controller.workspaceManager.preferredFloatingFocusToken(in: sourceWorkspaceId)
+            {
+                applySessionPatch(workspaceId: sourceWorkspaceId, viewportState: nil, rememberedFocusToken: replacement)
+            }
+        }
     }
 
     func moveWindow(
