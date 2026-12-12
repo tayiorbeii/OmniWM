@@ -110,8 +110,23 @@ extension WMController {
         else {
             return false
         }
-        return workspaceManager.activeLayoutKind(for: workspaceId) != .niri
-            || niriEngine?.findNode(for: token, in: workspaceId)?.isHiddenInTabbedMode != true
+        guard workspaceManager.activeLayoutKind(for: workspaceId) == .niri,
+              let engine = niriEngine,
+              let window = engine.findNode(for: token, in: workspaceId)
+        else {
+            return true
+        }
+        if engine.isProjectedFocusableWindow(window, in: workspaceId) {
+            return true
+        }
+        guard engine.column(of: window)?.displayMode == .tabbed else {
+            return false
+        }
+        return engine.visibleRestoredWindow(
+            for: window,
+            in: workspaceId,
+            isExcluded: { self.workspaceManager.isWindowSuppressedByMacOS($0) }
+        ) === window
     }
 
     func recoverFocusAfterScratchpadHide(

@@ -351,6 +351,74 @@ final class WindowQuickActionsTests: XCTestCase {
         XCTAssertFalse(fixture.focusRecorder.operations.contains("focusSpecificWindow \(fixture.token(3).windowId)"))
     }
 
+    func testScratchpadHideRecoveryFocusesProjectedReplacementTabWhenActiveTabMinimized() async throws {
+        let monitor = NiriGatherFixture.monitor(displayId: 9172)
+        let fixture = try NiriGatherFixture(
+            prefix: "ScratchpadHideMinimizedActiveTab",
+            monitors: [monitor],
+            workspaces: [
+                .init(name: "1", layoutType: .niri)
+            ]
+        )
+        defer { fixture.controller.layoutRefreshController.resetState() }
+
+        let workspaceId = fixture.workspace("1")
+        XCTAssertTrue(fixture.manager.setActiveWorkspace(workspaceId, on: monitor.id))
+        fixture.add([2, 3, 4], to: workspaceId)
+        fixture.stack(4, onto: 3, in: workspaceId)
+        fixture.manager.withEngineMutationScope(in: workspaceId) {
+            let cols = fixture.engine.columns(in: workspaceId)
+            guard cols.count == 2 else {
+                return XCTFail("Expected 2 columns")
+            }
+            cols[1].displayMode = .tabbed
+            cols[1].setActiveTileIdx(1)
+            fixture.engine.updateTabbedColumnVisibility(column: cols[1])
+        }
+        XCTAssertEqual(fixture.layout(workspaceId), [[2], [3, 4]])
+        XCTAssertEqual(fixture.node(3, in: workspaceId)?.isHiddenInTabbedMode, true)
+        XCTAssertEqual(fixture.node(4, in: workspaceId)?.isHiddenInTabbedMode, false)
+
+        fixture.select(4, in: workspaceId)
+        _ = fixture.manager.rememberFocus(fixture.token(4), in: workspaceId)
+        XCTAssertTrue(fixture.manager.setWindowMinimized(true, token: fixture.token(4)))
+        fixture.controller.niriLayoutHandler.requestLayoutCommandRelayout(in: workspaceId)
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
+
+        let node3 = try XCTUnwrap(fixture.node(3, in: workspaceId))
+        XCTAssertTrue(fixture.engine.isExcludedFromProjection(fixture.token(4), in: workspaceId))
+        XCTAssertTrue(node3.isHiddenInTabbedMode)
+        XCTAssertNil(fixture.manager.entry(for: fixture.token(3))?.hiddenState)
+        XCTAssertTrue(fixture.engine.isProjectedFocusableWindow(node3, in: workspaceId))
+        XCTAssertEqual(fixture.manager.preferredVisibleTiledFocusToken(in: workspaceId), fixture.token(3))
+
+        let scratchTok = WindowToken(pid: 73_972, windowId: 73_972)
+        _ = fixture.manager.addWindow(
+            WindowAdmissionTestSupport.axRef(for: scratchTok),
+            pid: scratchTok.pid,
+            windowId: scratchTok.windowId,
+            to: workspaceId,
+            mode: .floating
+        )
+        if let activeRequest = fixture.controller.intentLedger.activeManagedRequest {
+            _ = fixture.controller.cancelManagedFocusRequest(activeRequest)
+        }
+        _ = fixture.manager.cancelCurrentManagedFocusRequest()
+        XCTAssertTrue(fixture.manager.setManagedFocus(scratchTok, in: workspaceId, onMonitor: monitor.id))
+
+        fixture.focusRecorder.operations.removeAll()
+        fixture.controller.recoverFocusAfterScratchpadHide(
+            in: workspaceId,
+            excluding: [scratchTok],
+            on: monitor.id
+        )
+
+        XCTAssertEqual(fixture.controller.intentLedger.activeManagedRequest?.token, fixture.token(3))
+        XCTAssertTrue(fixture.focusRecorder.operations.contains("focusSpecificWindow \(fixture.token(3).windowId)"))
+        XCTAssertFalse(fixture.focusRecorder.operations.contains("focusSpecificWindow \(fixture.token(2).windowId)"))
+        XCTAssertFalse(fixture.focusRecorder.operations.contains("focusSpecificWindow \(fixture.token(4).windowId)"))
+    }
+
     func testCloseAllAppWindowsClosesTargetAppAcrossWorkspacesAndProtectsOwnProcess() throws {
         let monitor = NiriGatherFixture.monitor(displayId: 9104)
         let fixture = try NiriGatherFixture(
