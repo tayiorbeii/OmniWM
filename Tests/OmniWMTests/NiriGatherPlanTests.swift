@@ -64,14 +64,16 @@ final class NiriGatherPlanTests: XCTestCase {
         _ ids: [Int],
         sources: [Int: WorkspaceDescriptor.ID],
         geometry: NiriSizingGeometry? = nil,
-        nativeFocus: Int? = nil
+        nativeFocus: Int? = nil,
+        overflowPolicy: NiriGatherOverflowPolicy = .refuse
     ) -> NiriGatherRequest {
         NiriGatherRequest(
             tokens: ids.map(token),
             sourceWorkspaceIds: Dictionary(uniqueKeysWithValues: sources.map { (token($0.key), $0.value) }),
             destinationWorkspaceId: destination,
             geometry: geometry ?? self.geometry,
-            nativeFocusToken: nativeFocus.map(token)
+            nativeFocusToken: nativeFocus.map(token),
+            overflowPolicy: overflowPolicy
         )
     }
 
@@ -410,6 +412,81 @@ final class NiriGatherPlanTests: XCTestCase {
         )
     }
 
+    func testOverflowPolicyTabColumnSwitchesNewColumnToTabbedWhenMinHeightExceedsViewport() throws {
+        let engine = NiriLayoutEngine()
+        add(1, to: firstSource, in: engine, minHeight: 300)
+        add(2, to: secondSource, in: engine, minHeight: 300)
+        add(3, to: destination, in: engine, minHeight: 300)
+        let anchor = add(10, to: destination, in: engine, minHeight: 100)
+        let sources = [1: firstSource, 2: secondSource, 3: destination]
+
+        XCTAssertEqual(
+            engine.planGather(request([1, 2, 3], sources: sources), selections: [destination: anchor.id]),
+            .refused(.doesNotFit)
+        )
+        let tabRequest = request([1, 2, 3], sources: sources, nativeFocus: 2, overflowPolicy: .tabColumn)
+        let plan = try readyPlan(engine, tabRequest, anchor: anchor)
+        XCTAssertEqual(plan.gatheredColumnDisplayMode, .tabbed)
+
+        assertApplied(plan, in: engine)
+        XCTAssertEqual(layout(destination, in: engine), [[10], [1, 2, 3]])
+        let gatheredCol = try column(of: 1, in: engine)
+        XCTAssertEqual(gatheredCol.displayMode, .tabbed)
+        XCTAssertEqual(gatheredCol.activeWindow?.token, token(2))
+        XCTAssertEqual(engine.findNode(for: token(2), in: destination)?.isHiddenInTabbedMode, false)
+        XCTAssertEqual(engine.findNode(for: token(1), in: destination)?.isHiddenInTabbedMode, true)
+        XCTAssertEqual(engine.findNode(for: token(3), in: destination)?.isHiddenInTabbedMode, true)
+        XCTAssertEqual(
+            engine.planGather(tabRequest.reassigned(to: destination), selections: [destination: anchor.id]),
+            .unchanged
+        )
+    }
+
+    func testOverflowPolicyTabColumnSwitchesReusedNormalColumnToTabbed() throws {
+        let engine = NiriLayoutEngine()
+        add(1, to: firstSource, in: engine, minHeight: 300)
+        add(2, to: secondSource, in: engine, minHeight: 300)
+        let destNode = add(3, to: destination, in: engine, minHeight: 300)
+        let reusedCol = try column(of: 3, in: engine)
+        XCTAssertEqual(reusedCol.displayMode, .normal)
+
+        let tabRequest = request(
+            [1, 2, 3],
+            sources: [1: firstSource, 2: secondSource, 3: destination],
+            overflowPolicy: .tabColumn
+        )
+        let plan = try readyPlan(engine, tabRequest, anchor: destNode)
+        XCTAssertEqual(plan.placement, .reuse(reusedCol.id))
+        XCTAssertEqual(plan.gatheredColumnDisplayMode, .tabbed)
+
+        assertApplied(plan, in: engine)
+        XCTAssertTrue(try column(of: 1, in: engine) === reusedCol)
+        XCTAssertEqual(reusedCol.displayMode, .tabbed)
+        XCTAssertEqual(reusedCol.activeWindow?.token, token(3))
+        XCTAssertEqual(engine.findNode(for: token(3), in: destination)?.isHiddenInTabbedMode, false)
+        XCTAssertEqual(engine.findNode(for: token(1), in: destination)?.isHiddenInTabbedMode, true)
+        XCTAssertEqual(engine.findNode(for: token(2), in: destination)?.isHiddenInTabbedMode, true)
+    }
+
+    func testOverflowPolicyTabColumnPreservesNormalModeWhenFittingOrSingleWindow() throws {
+        let engine = NiriLayoutEngine()
+        add(1, to: firstSource, in: engine, minHeight: 300)
+        add(2, to: secondSource, in: engine, minHeight: 300)
+        let fittingRequest = request([1, 2], sources: [1: firstSource, 2: secondSource], overflowPolicy: .tabColumn)
+        let fittingPlan = try readyPlan(engine, fittingRequest, anchor: nil)
+        XCTAssertEqual(fittingPlan.gatheredColumnDisplayMode, .normal)
+        assertApplied(fittingPlan, in: engine)
+        XCTAssertEqual(try column(of: 1, in: engine).displayMode, .normal)
+
+        let singleEngine = NiriLayoutEngine()
+        add(3, to: firstSource, in: singleEngine, minHeight: 900)
+        let singleRequest = request([3], sources: [3: firstSource], overflowPolicy: .tabColumn)
+        let singlePlan = try readyPlan(singleEngine, singleRequest, anchor: nil)
+        XCTAssertEqual(singlePlan.gatheredColumnDisplayMode, .normal)
+        assertApplied(singlePlan, in: singleEngine)
+        XCTAssertEqual(try column(of: 3, in: singleEngine).displayMode, .normal)
+    }
+
     func testConflictsAndEngineFullscreenRefuseEveryOffendingWindow() {
         let engine = NiriLayoutEngine()
         add(1, to: firstSource, in: engine)
@@ -496,7 +573,8 @@ private extension NiriGatherRequest {
             sourceWorkspaceIds: sourceWorkspaceIds.mapValues { _ in workspaceId },
             destinationWorkspaceId: destinationWorkspaceId,
             geometry: geometry,
-            nativeFocusToken: nativeFocusToken
+            nativeFocusToken: nativeFocusToken,
+            overflowPolicy: overflowPolicy
         )
     }
 }

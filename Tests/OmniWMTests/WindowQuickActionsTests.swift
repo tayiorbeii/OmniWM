@@ -5752,6 +5752,152 @@ final class WindowQuickActionsTests: XCTestCase {
         orientation == .horizontal ? column.fittedWidth : column.fittedHeight
     }
 
+    func testGatherAppWindowsAutoTabsOverflowingChromeWindowsAndSupportsUndoRedo() async throws {
+        let (fixture, ws1, ws2) = try seedChromeGatherFixture(displayId: 9171)
+        defer { fixture.controller.layoutRefreshController.resetState() }
+
+        fixture.select(2, in: ws1)
+        _ = fixture.manager.setManagedFocus(fixture.token(2), in: ws1, onMonitor: fixture.monitors[0].id)
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
+
+        fixture.controller.commandHandler.chooseAppForWindowQuickAction = { _, _, choices in
+            choices.first { $0.bundleId == "com.google.Chrome" }
+        }
+        XCTAssertEqual(
+            fixture.controller.commandHandler.performCommand(.windowQuickAction(.gatherAppWindows)),
+            .executed
+        )
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
+        assertOverflowingChromeTabbedState(in: fixture, ws1: ws1, ws2: ws2, activeId: 2)
+        XCTAssertEqual(
+            fixture.controller.commandHandler.performCommand(.windowQuickAction(.gatherAppWindows)),
+            .noChange
+        )
+
+        XCTAssertTrue(fixture.handler.stepLayoutHistory(.undo, in: ws1))
+        XCTAssertEqual(fixture.layout(ws1), [[1], [2], [3], [5]])
+        XCTAssertEqual(fixture.layout(ws2), [[4], [6]])
+        XCTAssertTrue((fixture.engine.columns(in: ws1) + fixture.engine.columns(in: ws2)).allSatisfy {
+            $0.displayMode == .normal
+        })
+        XCTAssertTrue([1, 2, 3].allSatisfy { fixture.node($0, in: ws1)?.isHiddenInTabbedMode == false })
+        XCTAssertEqual(fixture.node(4, in: ws2)?.isHiddenInTabbedMode, false)
+
+        XCTAssertTrue(fixture.handler.stepLayoutHistory(.redo, in: ws1))
+        assertOverflowingChromeTabbedState(in: fixture, ws1: ws1, ws2: ws2, activeId: 2)
+    }
+
+    func testGatherAppWindowsKeepsNormalColumnWhenWindowsFitVertically() async throws {
+        let monitor = NiriGatherFixture.monitor(displayId: 9172, width: 1_200, height: 800)
+        let fixture = try NiriGatherFixture(
+            prefix: "GatherAppFit",
+            monitors: [monitor],
+            workspaces: [.init(name: "1", layoutType: .niri), .init(name: "2", layoutType: .niri)]
+        )
+        defer { fixture.controller.layoutRefreshController.resetState() }
+
+        let ws1 = fixture.workspace("1")
+        let ws2 = fixture.workspace("2")
+        XCTAssertTrue(fixture.manager.setActiveWorkspace(ws1, on: monitor.id))
+        addCachedAppWindows(
+            [1],
+            to: ws1,
+            minHeight: 300,
+            name: "Google Chrome",
+            bundleId: "com.google.Chrome",
+            in: fixture
+        )
+        addCachedAppWindows(
+            [2],
+            to: ws2,
+            minHeight: 300,
+            name: "Google Chrome",
+            bundleId: "com.google.Chrome",
+            in: fixture
+        )
+        fixture.select(1, in: ws1)
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
+
+        XCTAssertEqual(fixture.controller.gatherAppWindows(bundleId: "com.google.Chrome"), .executed)
+        await WindowAdmissionTestSupport.drainLayoutRefreshes(fixture.controller)
+        XCTAssertEqual(fixture.layout(ws1), [[1, 2]])
+        XCTAssertEqual(fixture.engine.columns(in: ws1).first?.displayMode, .normal)
+        XCTAssertEqual(fixture.node(1, in: ws1)?.isHiddenInTabbedMode, false)
+        XCTAssertEqual(fixture.node(2, in: ws1)?.isHiddenInTabbedMode, false)
+    }
+
+    private func seedChromeGatherFixture(
+        displayId: UInt32
+    ) throws -> (NiriGatherFixture, WorkspaceDescriptor.ID, WorkspaceDescriptor.ID) {
+        let monitor = NiriGatherFixture.monitor(displayId: displayId, width: 1_200, height: 800)
+        let fixture = try NiriGatherFixture(
+            prefix: "GatherAppAutoTab",
+            monitors: [monitor],
+            workspaces: [.init(name: "1", layoutType: .niri), .init(name: "2", layoutType: .niri)]
+        )
+        let ws1 = fixture.workspace("1")
+        let ws2 = fixture.workspace("2")
+        XCTAssertTrue(fixture.manager.setActiveWorkspace(ws1, on: monitor.id))
+        addCachedAppWindows(
+            [1, 2, 3, 5],
+            to: ws1,
+            minHeight: 375,
+            name: "Google Chrome",
+            bundleId: "com.google.Chrome",
+            in: fixture
+        )
+        addCachedAppWindows(
+            [4],
+            to: ws2,
+            minHeight: 375,
+            name: "Google Chrome",
+            bundleId: "com.google.Chrome",
+            in: fixture
+        )
+        addCachedAppWindows([6], to: ws2, minHeight: 100, name: "Notes", bundleId: "com.apple.Notes", in: fixture)
+        fixture.manager.withEngineMutationScope(in: ws1) {
+            fixture.node(5, in: ws1)?.sizingMode = .fullscreen
+        }
+        return (fixture, ws1, ws2)
+    }
+
+    private func addCachedAppWindows(
+        _ ids: [Int],
+        to workspaceId: WorkspaceDescriptor.ID,
+        minHeight: CGFloat,
+        name: String,
+        bundleId: String,
+        in fixture: NiriGatherFixture
+    ) {
+        fixture.add(ids, to: workspaceId, minHeight: minHeight)
+        let constraints = WindowSizeConstraints(
+            minSize: CGSize(width: 500, height: minHeight),
+            maxSize: .zero,
+            isFixed: false
+        )
+        for id in ids {
+            fixture.manager.setCachedConstraints(constraints, for: fixture.token(id))
+            registerApp(fixture.controller, token: fixture.token(id), name: name, bundleId: bundleId)
+        }
+    }
+
+    private func assertOverflowingChromeTabbedState(
+        in fixture: NiriGatherFixture,
+        ws1: WorkspaceDescriptor.ID,
+        ws2: WorkspaceDescriptor.ID,
+        activeId: Int
+    ) {
+        XCTAssertEqual(fixture.layout(ws1), [[1, 2, 3, 4], [5]])
+        XCTAssertEqual(fixture.layout(ws2), [[6]])
+        XCTAssertEqual(fixture.engine.columns(in: ws1).first?.displayMode, .tabbed)
+        XCTAssertEqual(fixture.engine.columns(in: ws1).first?.activeWindow?.token, fixture.token(activeId))
+        XCTAssertEqual(fixture.node(activeId, in: ws1)?.isHiddenInTabbedMode, false)
+        for id in [1, 3, 4] {
+            XCTAssertEqual(fixture.node(id, in: ws1)?.isHiddenInTabbedMode, true)
+        }
+        XCTAssertEqual(fixture.node(5, in: ws1)?.isHiddenInTabbedMode, false)
+    }
+
     private func registerApp(
         _ controller: WMController,
         token: WindowToken,

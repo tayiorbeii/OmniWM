@@ -4,24 +4,6 @@
 import CoreGraphics
 import Foundation
 
-struct NiriGatherRequest: Equatable {
-    let tokens: [WindowToken]
-    let sourceWorkspaceIds: [WindowToken: WorkspaceDescriptor.ID]
-    let destinationWorkspaceId: WorkspaceDescriptor.ID
-    let geometry: NiriSizingGeometry
-    let nativeFocusToken: WindowToken?
-}
-
-enum NiriGatherIssue: Equatable {
-    case layoutConflict
-    case layoutFullscreen
-}
-
-enum NiriGatherRefusal: Equatable {
-    case windows([WindowToken: NiriGatherIssue])
-    case doesNotFit
-}
-
 struct NiriGatherPlan: Equatable {
     enum Placement: Equatable {
         case reuse(NodeId)
@@ -44,16 +26,17 @@ struct NiriGatherPlan: Equatable {
 
     let request: NiriGatherRequest
     let placement: Placement
+    let gatheredColumnDisplayMode: ColumnDisplay
     let gatheredActiveTileIndex: Int
     let workspaces: [WorkspacePatch]
     let movedTokens: [WindowToken]
 
-    var destinationWorkspaceId: WorkspaceDescriptor.ID {
-        request.destinationWorkspaceId
-    }
-
     var affectedWorkspaceIds: [WorkspaceDescriptor.ID] {
         workspaces.map(\.workspaceId)
+    }
+
+    var destinationWorkspaceId: WorkspaceDescriptor.ID {
+        request.destinationWorkspaceId
     }
 }
 
@@ -85,40 +68,63 @@ extension NiriLayoutEngine {
             return .unchanged
         }
         let reusedColumn = placement.reusedColumnId.flatMap { gatherColumn($0, in: destinationId) }
-        guard reusedColumn?.isTabbed == true || gatheredColumnFits(nodes, geometry: request.geometry) else {
+        guard let gatheredColumnDisplayMode = resolvedGatherColumnDisplayMode(
+            for: nodes, reusedColumn: reusedColumn, request: request
+        ) else {
             return .refused(.doesNotFit)
         }
 
+        return .ready(
+            makeGatherPlan(
+                request: request,
+                nodes: NiriGatherPlanNodes(targetIds: targetIds, targetIdSet: targetIdSet),
+                layout: NiriGatherPlanLayout(
+                    placement: placement,
+                    displayMode: gatheredColumnDisplayMode,
+                    destinationColumns: destinationColumns,
+                    reusedColumn: reusedColumn
+                ),
+                selections: selections
+            )
+        )
+    }
+
+    private func makeGatherPlan(
+        request: NiriGatherRequest,
+        nodes: NiriGatherPlanNodes,
+        layout: NiriGatherPlanLayout,
+        selections: [WorkspaceDescriptor.ID: NodeId]
+    ) -> NiriGatherPlan {
+        let destinationId = request.destinationWorkspaceId
         let destinationSelection = resolvedGatherDestinationSelection(
             for: request,
-            targetIds: targetIds,
-            targetIdSet: targetIdSet,
-            destinationColumns: destinationColumns,
+            targetIds: nodes.targetIds,
+            targetIdSet: nodes.targetIdSet,
+            destinationColumns: layout.destinationColumns,
             previousSelection: selections[destinationId]
         )
         let destinationPatch = NiriGatherPlan.WorkspacePatch(
             workspaceId: destinationId,
-            finalColumns: destinationColumns,
+            finalColumns: layout.destinationColumns,
             selectedNodeId: destinationSelection
         )
-        let reusedMemberIds = reusedColumn?.windowNodes.map(\.id) ?? []
-        return .ready(
-            NiriGatherPlan(
-                request: request,
-                placement: placement,
-                gatheredActiveTileIndex: destinationSelection.flatMap { targetIds.firstIndex(of: $0) }
-                    ?? reusedColumn?.activeWindow.flatMap { targetIds.firstIndex(of: $0.id) }
-                    ?? 0,
-                workspaces: [destinationPatch] + gatherSourcePatches(
-                    request,
-                    removing: targetIds,
-                    targetIdSet: targetIdSet,
-                    selections: selections
-                ),
-                movedTokens: zip(request.tokens, targetIds).enumerated().compactMap { index, pair in
-                    reusedMemberIds.firstIndex(of: pair.1) == index ? nil : pair.0
-                }
-            )
+        let reusedMemberIds = layout.reusedColumn?.windowNodes.map(\.id) ?? []
+        return NiriGatherPlan(
+            request: request,
+            placement: layout.placement,
+            gatheredColumnDisplayMode: layout.displayMode,
+            gatheredActiveTileIndex: destinationSelection.flatMap { nodes.targetIds.firstIndex(of: $0) }
+                ?? layout.reusedColumn?.activeWindow.flatMap { nodes.targetIds.firstIndex(of: $0.id) }
+                ?? 0,
+            workspaces: [destinationPatch] + gatherSourcePatches(
+                request,
+                removing: nodes.targetIds,
+                targetIdSet: nodes.targetIdSet,
+                selections: selections
+            ),
+            movedTokens: zip(request.tokens, nodes.targetIds).enumerated().compactMap { index, pair in
+                reusedMemberIds.firstIndex(of: pair.1) == index ? nil : pair.0
+            }
         )
     }
 
@@ -154,6 +160,7 @@ extension NiriLayoutEngine {
         for (index, (node, _)) in nodes.enumerated() {
             gatheredColumn.insertChild(node, at: index)
         }
+        gatheredColumn.displayMode = plan.gatheredColumnDisplayMode
         gatheredColumn.setActiveTileIdx(plan.gatheredActiveTileIndex)
         updateTabbedColumnVisibility(column: gatheredColumn)
 
@@ -368,6 +375,23 @@ extension NiriLayoutEngine {
             survivors.remove(at: idx)
         }
         return (survivors, activeIdx)
+    }
+
+    private func resolvedGatherColumnDisplayMode(
+        for nodes: [NiriWindow],
+        reusedColumn: NiriContainer?,
+        request: NiriGatherRequest
+    ) -> ColumnDisplay? {
+        if reusedColumn?.isTabbed == true {
+            return .tabbed
+        }
+        if gatheredColumnFits(nodes, geometry: request.geometry) {
+            return .normal
+        }
+        if request.overflowPolicy == .tabColumn {
+            return nodes.count > 1 ? .tabbed : .normal
+        }
+        return nil
     }
 
     private func gatherColumn(_ columnId: NodeId, in workspaceId: WorkspaceDescriptor.ID) -> NiriContainer? {
