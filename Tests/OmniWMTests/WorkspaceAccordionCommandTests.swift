@@ -369,6 +369,72 @@ final class WorkspaceAccordionCommandTests: XCTestCase {
         try activate(first, controller)
 
         XCTAssertEqual(recorder.raises, windows.count)
+
+        recorder.raises = 0
+        try activate(first, controller)
+
+        XCTAssertEqual(recorder.raises, 0)
+    }
+
+    func testMixedAppAccordionOrdersSameAppAndFrontmostSiblingsWithoutAXRaise() throws {
+        final class Recorder {
+            var raisedPids: [pid_t] = []
+            var orderedWindowIds: [UInt32] = []
+        }
+        let recorder = Recorder()
+        let chromePid: pid_t = 476_900
+        let wezPid: pid_t = 476_901
+        let otherPid: pid_t = 476_902
+        let fixture = try makeMixedAccordionFixture(
+            chromePid: chromePid,
+            otherPids: [wezPid, otherPid],
+            windowFocusOperations: WindowFocusOperations(
+                activateApp: { _ in },
+                focusSpecificWindow: { _, _, _ in },
+                raiseWindow: { element in
+                    var pid: pid_t = 0
+                    if AXUIElementGetPid(element, &pid) == .success { recorder.raisedPids.append(pid) }
+                },
+                orderWindow: { recorder.orderedWindowIds.append($0) }
+            )
+        )
+        defer { fixture.controller.layoutRefreshController.resetState() }
+
+        let controller = fixture.controller
+        let chrome2 = WindowToken(pid: chromePid, windowId: 476_902)
+        let chrome3 = WindowToken(pid: chromePid, windowId: 476_903)
+        let wez = WindowToken(pid: wezPid, windowId: 476_910)
+        controller.axEventHandler.frontmostApplicationPIDProvider = { chromePid }
+        _ = controller.workspaceManager.commitWorkspaceSelection(
+            nodeId: try XCTUnwrap(fixture.engine.findNode(for: wez, in: fixture.workspaceId)?.id),
+            focusedToken: wez,
+            in: fixture.workspaceId,
+            onMonitor: fixture.monitor.id
+        )
+
+        _ = controller.focusWindow(chrome2)
+        XCTAssertEqual(recorder.raisedPids.filter { $0 == chromePid }, [chromePid])
+        XCTAssertEqual(Set(recorder.orderedWindowIds), [476_901, 476_903, 476_904])
+        try activate(try XCTUnwrap(fixture.engine.findNode(for: chrome2, in: fixture.workspaceId)), controller)
+
+        recorder.raisedPids = []
+        recorder.orderedWindowIds = []
+        let entry3 = try XCTUnwrap(controller.workspaceManager.entry(for: chrome3))
+        controller.axEventHandler.handleManagedAppActivation(
+            entry: entry3,
+            isWorkspaceActive: true,
+            appFullscreen: false
+        )
+        XCTAssertEqual(recorder.raisedPids.filter { $0 == chromePid }, [chromePid])
+        XCTAssertEqual(Set(recorder.orderedWindowIds), [476_901, 476_902, 476_904])
+
+        recorder.raisedPids = []
+        recorder.orderedWindowIds = []
+        _ = controller.focusWindow(wez)
+        XCTAssertFalse(recorder.raisedPids.contains(chromePid))
+        XCTAssertEqual(Set(recorder.orderedWindowIds), [476_901, 476_902, 476_903, 476_904])
+        XCTAssertTrue(recorder.raisedPids.contains(wezPid))
+        XCTAssertTrue(recorder.raisedPids.contains(otherPid))
     }
 
     private func activate(_ window: NiriWindow, _ controller: WMController) throws {
@@ -413,7 +479,50 @@ final class WorkspaceAccordionCommandTests: XCTestCase {
         let engine = try XCTUnwrap(controller.niriEngine)
         for index in 0 ..< 3 {
             _ = WindowAdmissionTestSupport.track(
-                WindowToken(pid: 476_001, windowId: 476_101 + index), in: workspaceId, controller: controller
+                WindowToken(pid: 476_001 + pid_t(index), windowId: 476_101 + index),
+                in: workspaceId,
+                controller: controller
+            )
+        }
+        relayout(controller, workspaceId)
+        return Fixture(controller: controller, engine: engine, workspaceId: workspaceId, monitor: monitor)
+    }
+
+    private func makeMixedAccordionFixture(
+        chromePid: pid_t,
+        otherPids: [pid_t],
+        windowFocusOperations: WindowFocusOperations
+    ) throws -> Fixture {
+        let controller = WindowAdmissionTestSupport.controller(
+            prefix: "OmniWMMixedAccordionTests",
+            windowFocusOperations: windowFocusOperations
+        )
+        controller.motionPolicy.animationsEnabled = false
+        let frame = CGRect(x: 0, y: 0, width: 1600, height: 1000)
+        let monitor = Monitor(
+            id: .init(displayId: 47_609), displayId: 47_609,
+            frame: frame, visibleFrame: frame, hasNotch: false, name: "MixedAccordion"
+        )
+        controller.workspaceManager.applyMonitorConfigurationChange([monitor])
+        let workspaceId = try XCTUnwrap(controller.workspaceManager.workspaceId(for: "1", createIfMissing: true))
+        _ = controller.workspaceManager.focusWorkspace(named: "1")
+        controller.settings.workspaces.configurations = [
+            WorkspaceConfiguration(name: "1", layoutType: .niri, accordion: true)
+        ]
+        controller.niriLayoutHandler.enableNiriLayout()
+        let engine = try XCTUnwrap(controller.niriEngine)
+        for windowId in 476_901 ... 476_904 {
+            _ = WindowAdmissionTestSupport.track(
+                WindowToken(pid: chromePid, windowId: windowId),
+                in: workspaceId,
+                controller: controller
+            )
+        }
+        for (offset, pid) in otherPids.enumerated() {
+            _ = WindowAdmissionTestSupport.track(
+                WindowToken(pid: pid, windowId: 476_910 + offset),
+                in: workspaceId,
+                controller: controller
             )
         }
         relayout(controller, workspaceId)

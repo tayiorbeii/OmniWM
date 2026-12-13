@@ -220,9 +220,14 @@ extension AXEventHandler {
         controller: WMController
     ) {
         switch observation.focusObservation {
-        case .external,
-             .lateEcho:
+        case .external:
             controller.raiseAccordionStack(in: observation.entry.workspaceId, frontToken: observation.entry.token)
+        case .lateEcho:
+            if controller.lastAccordionRaisedTokenByWorkspace[observation.entry.workspaceId] != observation.entry
+                .token
+            {
+                controller.raiseAccordionStack(in: observation.entry.workspaceId, frontToken: observation.entry.token)
+            }
         case .echoOf:
             break
         }

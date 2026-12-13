@@ -18,6 +18,8 @@ final class CommandPaletteChromeTabsTests: XCTestCase {
         var summonedLeftTargets: [(WindowToken, WindowToken)] = []
         var indexedCount = 0
         var shiftSide = CommandPaletteShiftSideState(left: false, right: false)
+        var activationFlags: [Bool] = []
+        var selectTabWindowId: ((String, Bool) -> String)?
     }
 
     func testWindowsModeSearchesChromeProfilesAndTabsAndNavigatesToSelectedTab() async throws {
@@ -327,6 +329,82 @@ final class CommandPaletteChromeTabsTests: XCTestCase {
         )
     }
 
+    func testSelectingKnownChromeTabSkipsAppleScriptWindowActivation() async throws {
+        let (fixture, recorder) = makeFixture(unifiedSearch: false)
+        defer { fixture.cleanup() }
+
+        let (chromeToken, _) = try addChromeWindow(
+            to: fixture.controller, pid: 96_050, windowId: 96_150, workspace: "2", chromeWindowId: "501"
+        )
+        recorder.tabsToReturn = [
+            ChromeTabEntry(
+                tabId: "750",
+                chromeWindowId: "501",
+                title: "Docs",
+                url: "https://example.com/docs",
+                profileName: "Work",
+                windowToken: chromeToken,
+                workspaceName: "2"
+            )
+        ]
+
+        _ = try fixture.show(mode: .windows)
+        fixture.palette.searchText = "docs"
+        await waitUntil { !fixture.palette.browserTabs.isEmpty }
+        fixture.palette.selectCurrent(trigger: .primary)
+        await waitUntil { !recorder.navigatedTokens.isEmpty }
+
+        XCTAssertEqual(recorder.activationFlags, [false])
+        XCTAssertEqual(recorder.navigatedTokens, [chromeToken])
+    }
+
+    func testSelectingUnindexedChromeTabActivatesWindowInAppleScriptAndRetriesMovedTab() async throws {
+        let (fixture, recorder) = makeFixture(unifiedSearch: false)
+        defer { fixture.cleanup() }
+
+        recorder.selectTabWindowId = { _, activateWindow in activateWindow ? "501" : "999" }
+        let (chromeToken, _) = try addChromeWindow(
+            to: fixture.controller, pid: 96_051, windowId: 96_151, workspace: "2", chromeWindowId: "501"
+        )
+        recorder.tabsToReturn = [
+            ChromeTabEntry(
+                tabId: "751",
+                chromeWindowId: "998",
+                title: "Unindexed",
+                url: "https://example.com/unindexed",
+                profileName: nil,
+                windowToken: nil,
+                workspaceName: nil
+            ),
+            ChromeTabEntry(
+                tabId: "752",
+                chromeWindowId: "501",
+                title: "MovedTab",
+                url: "https://example.com/moved",
+                profileName: "Work",
+                windowToken: chromeToken,
+                workspaceName: "2"
+            )
+        ]
+
+        _ = try fixture.show(mode: .windows)
+        fixture.palette.searchText = "unindexed"
+        await waitUntil { !fixture.palette.browserTabs.isEmpty }
+        fixture.palette.selectCurrent(trigger: .primary)
+        await waitUntil { !recorder.navigatedTokens.isEmpty }
+        XCTAssertEqual(recorder.activationFlags, [true])
+
+        recorder.activationFlags = []
+        recorder.navigatedTokens = []
+        _ = try fixture.show(mode: .windows)
+        fixture.palette.searchText = "moved"
+        await waitUntil { !fixture.palette.browserTabs.isEmpty }
+        fixture.palette.selectCurrent(trigger: .primary)
+        await waitUntil { !recorder.navigatedTokens.isEmpty }
+        XCTAssertEqual(recorder.activationFlags, [false, true])
+        XCTAssertEqual(recorder.navigatedTokens, [chromeToken])
+    }
+
     private func shiftReturnEvent() -> NSEvent {
         NSEvent.keyEvent(
             with: .keyDown,
@@ -353,9 +431,12 @@ final class CommandPaletteChromeTabsTests: XCTestCase {
                 recorder.fetchCalls += 1
                 return recorder.tabsToReturn
             }
-            environment.selectChromeTab = { _, tabId in
+            environment.selectChromeTabWithActivation = { _, tabId, activateWindow in
                 recorder.selectedTabIds.append(tabId)
-                let windowId = recorder.tabsToReturn.first { $0.tabId == tabId }?.chromeWindowId ?? "500"
+                recorder.activationFlags.append(activateWindow)
+                let windowId = recorder.selectTabWindowId?(tabId, activateWindow)
+                    ?? recorder.tabsToReturn.first { $0.tabId == tabId }?.chromeWindowId
+                    ?? "500"
                 return ChromeTabSelectionResult(chromeWindowId: windowId, tabId: tabId)
             }
             environment.indexChromeWindows = { _ in

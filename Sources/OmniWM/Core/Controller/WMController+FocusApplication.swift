@@ -164,15 +164,49 @@ extension WMController {
         guard let token = frontToken ?? workspaceManager.preferredVisibleTiledFocusToken(in: workspaceId),
               let entry = workspaceManager.entry(for: token)
         else { return }
-        for token in accordionFocusRaiseOrder(for: entry) {
-            guard let axRef = workspaceManager.entry(for: token)?.axRef else { continue }
+        let order = accordionFocusRaiseOrder(for: entry)
+        guard !order.isEmpty else { return }
+        raiseAccordionSiblings(
+            order.dropLast(),
+            avoidingAXRaisePids: accordionSiblingAXRaiseExcludedPids(for: entry.pid),
+            requiresFocusableCheck: false
+        )
+        if let axRef = entry.axRef {
             windowFocusOperations.raiseWindow(axRef.element)
         }
+        lastAccordionRaisedTokenByWorkspace[workspaceId] = entry.token
     }
 
     func accordionFocusRaiseOrder(for entry: WindowState) -> [WindowToken] {
         guard workspaceManager.activeLayoutKind(for: entry.workspaceId) == .niri else { return [] }
         return niriEngine?.accordionRaiseOrder(for: entry.token, in: entry.workspaceId) ?? []
+    }
+
+    private func accordionSiblingAXRaiseExcludedPids(for targetPid: pid_t) -> Set<pid_t> {
+        var excluded: Set<pid_t> = [targetPid]
+        if let frontmostPid = axEventHandler.frontmostApplicationPIDProvider(), frontmostPid > 0 {
+            excluded.insert(frontmostPid)
+        }
+        return excluded
+    }
+
+    private func raiseAccordionSiblings(
+        _ tokens: some Sequence<WindowToken>,
+        avoidingAXRaisePids: Set<pid_t>,
+        requiresFocusableCheck: Bool
+    ) {
+        for token in tokens {
+            guard let sibling = workspaceManager.entry(for: token) else { continue }
+            if requiresFocusableCheck, !canFocusWindow(pid: sibling.pid, windowId: sibling.windowId) {
+                continue
+            }
+            guard let siblingAXRef = sibling.axRef else { continue }
+            if avoidingAXRaisePids.contains(sibling.pid) {
+                performWindowOrdering(windowId: sibling.windowId)
+            } else {
+                windowFocusOperations.raiseWindow(siblingAXRef.element)
+            }
+        }
     }
 
     private func validateMouseFocusRequest(_ liveRequest: ManagedFocusRequest, validatesPointer: Bool) -> Bool {
@@ -200,12 +234,15 @@ extension WMController {
     ) -> Bool {
         guard let axRef = entry.axRef else { return shellAppWindowManager.focus(entry.token) }
         let accordionOrder = accordionFocusRaiseOrder(for: entry)
-        for token in accordionOrder.dropLast() {
-            guard let sibling = workspaceManager.entry(for: token),
-                  let siblingAXRef = sibling.axRef,
-                  canFocusWindow(pid: sibling.pid, windowId: sibling.windowId)
-            else { continue }
-            windowFocusOperations.raiseWindow(siblingAXRef.element)
+        if !accordionOrder.isEmpty {
+            raiseAccordionSiblings(
+                accordionOrder.dropLast(),
+                avoidingAXRaisePids: accordionSiblingAXRaiseExcludedPids(for: entry.pid),
+                requiresFocusableCheck: true
+            )
+            lastAccordionRaisedTokenByWorkspace[entry.workspaceId] = entry.token
+        } else {
+            lastAccordionRaisedTokenByWorkspace.removeValue(forKey: entry.workspaceId)
         }
         let applied = raisesWindow || !accordionOrder.isEmpty
             ? performWindowFronting(pid: entry.pid, windowId: entry.windowId, axRef: axRef)

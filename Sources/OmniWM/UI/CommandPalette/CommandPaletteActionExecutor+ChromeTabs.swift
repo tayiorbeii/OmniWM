@@ -19,11 +19,28 @@ extension CommandPaletteActionExecutor {
         let environment = self.environment
         Task { @MainActor in
             do {
-                let selection = try await environment.selectChromeTab(controller, request.tab.id)
-                guard let handle = Self.resolveChromeWindowHandle(
+                let activateInAppleScript = !Self.hasKnownChromeWindowHandle(for: request)
+                var selection = try await environment.performSelectChromeTab(
+                    controller,
+                    tabId: request.tab.id,
+                    activateWindow: activateInAppleScript
+                )
+                var handle = Self.resolveChromeWindowHandle(
                     for: selection.chromeWindowId,
                     request: request
-                ) else {
+                )
+                if handle == nil, !activateInAppleScript, !request.trigger.joinsSideColumn {
+                    selection = try await environment.performSelectChromeTab(
+                        controller,
+                        tabId: request.tab.id,
+                        activateWindow: true
+                    )
+                    handle = Self.resolveChromeWindowHandle(
+                        for: selection.chromeWindowId,
+                        request: request
+                    )
+                }
+                guard let handle else {
                     if request.trigger.joinsSideColumn {
                         environment.presentCommandFailure(
                             CommandPaletteController.asyncSummonJoinFailureFeedback(for: .staleTarget)
@@ -40,6 +57,22 @@ extension CommandPaletteActionExecutor {
                 environment.presentCommandFailure(error.localizedDescription)
             }
         }
+    }
+
+    private static func hasKnownChromeWindowHandle(for request: CommandPaletteChromeTabActionRequest) -> Bool {
+        let controller = request.controller
+        if let associatedToken = controller.chromeTabRegistry.associatedWindowToken(for: request.tab.chromeWindowId),
+           controller.workspaceManager.handle(for: associatedToken) != nil
+        {
+            return true
+        }
+        if let fallbackToken = request.tab.windowToken,
+           controller.workspaceManager.handle(for: fallbackToken) != nil
+        {
+            let existingAssociation = controller.chromeTabRegistry.associatedChromeWindowId(for: fallbackToken)
+            return existingAssociation == nil || existingAssociation == request.tab.chromeWindowId
+        }
+        return false
     }
 
     private static func resolveChromeWindowHandle(
@@ -160,5 +193,22 @@ extension CommandPaletteActionExecutor {
                 CommandPaletteController.asyncSummonJoinFailureFeedback(for: outcome)
             )
         }
+    }
+}
+
+extension CommandPaletteEnvironment {
+    @MainActor
+    func performSelectChromeTab(
+        _ controller: WMController,
+        tabId: String,
+        activateWindow: Bool
+    ) async throws -> ChromeTabSelectionResult {
+        if let selectChromeTabWithActivation {
+            return try await selectChromeTabWithActivation(controller, tabId, activateWindow)
+        }
+        if let selectChromeTab {
+            return try await selectChromeTab(controller, tabId)
+        }
+        return try await controller.chromeTabRegistry.selectTab(tabId: tabId, activateWindow: activateWindow)
     }
 }

@@ -9,6 +9,7 @@ extension NiriLayoutHandler {
         let wasEnabled = engine.isAccordion(in: workspaceId)
         engine.setAccordion(enabled, in: workspaceId)
         if wasEnabled, !enabled {
+            controller?.lastAccordionRaisedTokenByWorkspace.removeValue(forKey: workspaceId)
             revealActiveColumn(in: workspaceId)
         } else if !wasEnabled, enabled {
             controller?.raiseAccordionStack(in: workspaceId)
