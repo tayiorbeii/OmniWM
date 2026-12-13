@@ -310,6 +310,8 @@ extension CommandPaletteMode {
             self = .groups
         case .recipes:
             self = .recipes
+        case .scripts:
+            self = .scripts
         }
     }
 }
@@ -333,6 +335,8 @@ extension IPCCommandPaletteMode {
             self = .groups
         case .recipes:
             self = .recipes
+        case .scripts:
+            self = .scripts
         }
     }
 }

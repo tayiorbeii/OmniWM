@@ -151,7 +151,11 @@ final class CommandPaletteFocusTests: XCTestCase {
         for mode in CommandPaletteMode.allCases where mode != .menu {
             _ = try fixture.show(mode: mode)
             XCTAssertEqual(fixture.palette.selectedMode, mode)
-            XCTAssertEqual(fixture.palette.isExpanded, mode == .applications || mode == .files, "\(mode)")
+            XCTAssertEqual(
+                fixture.palette.isExpanded,
+                mode == .applications || mode == .files || mode == .scripts,
+                "\(mode)"
+            )
             fixture.palette.toggle(wmController: fixture.controller)
         }
 

@@ -151,6 +151,7 @@ struct LauncherConfiguration: Codable, Equatable, Sendable {
     var entries: [LauncherEntry] = []
     var appFolders: [String] = []
     var cliFolders: [String] = []
+    var scriptFolders: [String] = []
     var shell: LauncherShell = .system
     var shellExecutable = ""
     var terminal: LauncherTerminal = .terminal
@@ -162,6 +163,7 @@ struct LauncherConfiguration: Codable, Equatable, Sendable {
         entries = try values.decodeIfPresent([LauncherEntry].self, forKey: .entries) ?? []
         appFolders = try values.decodeIfPresent([String].self, forKey: .appFolders) ?? []
         cliFolders = try values.decodeIfPresent([String].self, forKey: .cliFolders) ?? []
+        scriptFolders = try values.decodeIfPresent([String].self, forKey: .scriptFolders) ?? []
         shell = try values.decodeIfPresent(LauncherShell.self, forKey: .shell) ?? .system
         shellExecutable = try values.decodeIfPresent(String.self, forKey: .shellExecutable) ?? ""
         terminal = try values.decodeIfPresent(LauncherTerminal.self, forKey: .terminal) ?? .terminal

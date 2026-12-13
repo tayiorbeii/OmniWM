@@ -22,49 +22,56 @@ struct LauncherLaunchRequest: Sendable {
         configuration: LauncherConfiguration,
         environmentCache: LauncherEnvironmentCache = .shared
     ) async throws -> Self {
+        try Task.checkCancellation()
         var configuration = configuration
         if entry.shell != .defaultShell || !entry.shellExecutable.isEmpty {
             configuration.shell = entry.shell
             configuration.shellExecutable = entry.shellExecutable
         }
         let environment = try await environmentCache.environment(for: configuration)
+        try Task.checkCancellation()
         let directory = entry.workingDirectory.isEmpty
             ? FileManager.default.homeDirectoryForCurrentUser.path : LauncherPaths.expanded(entry.workingDirectory)
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: directory, isDirectory: &isDirectory), isDirectory.boolValue else {
             throw LauncherFailure("The working directory does not exist: \(directory)")
         }
-        let executable: String
-        let arguments: [String]
+        let resolved = try resolveExecutableAndArguments(entry: entry, environment: environment)
+        return Self(
+            executable: resolved.executable,
+            arguments: resolved.arguments,
+            directory: directory,
+            environment: environment.values
+        )
+    }
+
+    private static func resolveExecutableAndArguments(
+        entry: LauncherEntry,
+        environment: LauncherEnvironment
+    ) throws -> (executable: String, arguments: [String]) {
         switch entry.kind {
         case .command:
             guard !entry.command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 throw LauncherFailure("Enter a command to run.")
             }
-            executable = environment.executable
-            arguments = environment.shell.commandArguments(entry.command, interactive: false)
+            return (environment.executable, environment.shell.commandArguments(entry.command, interactive: false))
         case .script,
              .executable:
             let path = LauncherPaths.expanded(entry.path)
             guard FileManager.default.fileExists(atPath: path) else {
                 throw LauncherFailure("The selected file does not exist: \(path)")
             }
-            if !entry.interpreter.isEmpty {
-                executable = LauncherPaths.expanded(entry.interpreter)
-                arguments = [path] + entry.arguments
-            } else {
-                executable = path
-                arguments = entry.arguments
-            }
+            let executable = entry.interpreter.isEmpty ? path : LauncherPaths.expanded(entry.interpreter)
+            let arguments = entry.interpreter.isEmpty ? entry.arguments : [path] + entry.arguments
             guard FileManager.default.isExecutableFile(atPath: executable) else {
                 throw LauncherFailure(
                     "The file is not executable. Choose an interpreter or an executable script."
                 )
             }
+            return (executable, arguments)
         case .application:
             throw LauncherFailure("Applications use the application launcher.")
         }
-        return Self(executable: executable, arguments: arguments, directory: directory, environment: environment.values)
     }
 }
 
@@ -110,7 +117,7 @@ actor LauncherEnvironmentCache {
 @MainActor @Observable
 final class LauncherExecution {
     static let shared = LauncherExecution()
-    struct Outcome: Identifiable {
+    struct Outcome: Identifiable, Equatable, Sendable {
         let id = UUID()
         let name: String
         let message: String
@@ -118,51 +125,115 @@ final class LauncherExecution {
         let failed: Bool
     }
 
+    private struct RunContext {
+        let entry: LauncherEntry
+        let configuration: LauncherConfiguration
+        let request: LauncherLaunchRequest
+        let recordedTargetID: String
+        let query: String
+        let presentSettingsOnFailure: Bool
+    }
+
     private(set) var running: [UUID: String] = [:]
     var outcome: Outcome?
 
-    func run(_ entry: LauncherEntry, controller: WMController, query: String = "") {
+    @discardableResult
+    func run(
+        _ entry: LauncherEntry,
+        controller: WMController,
+        query: String = "",
+        targetID: String? = nil,
+        presentSettingsOnFailure: Bool = true,
+        environmentCache: LauncherEnvironmentCache = .shared
+    ) -> Task<Outcome, Never> {
         let configuration = controller.settings.launcher
+        let recordedTargetID = targetID ?? entry.id.uuidString
         let runID = UUID()
         running[runID] = entry.name
-        Task { [weak self, weak controller] in
-            guard let self, let controller else { return }
+        return Task { [weak self, weak controller] in
+            guard let self, let controller else {
+                return Outcome(name: entry.name, message: "Launcher unavailable.", output: "", failed: true)
+            }
             defer { self.running[runID] = nil }
             do {
-                let request = try await LauncherLaunchRequest.prepare(entry: entry, configuration: configuration)
-                let terminal = entry.terminal == .defaultTerminal ? configuration.terminal : entry.terminal
-                if terminal == .background {
-                    let result = try await LauncherProcess.run(
-                        executable: request.executable, arguments: request.arguments,
-                        environment: request.environment, directory: request.directory
-                    )
-                    var output = String(decoding: result.output, as: UTF8.self)
-                    if result.truncated { output += "\n" + "Output truncated." }
-                    outcome = Outcome(
-                        name: entry.name, message: "Exited with status \(result.status)",
-                        output: output, failed: result.status != 0
-                    )
-                    if result.status != 0 { Self.showOutcome(settings: controller.settings, controller: controller) }
-                    if result.status == 0 {
-                        controller.settings.recordLauncherLaunch(
-                            targetID: entry.id.uuidString,
-                            query: query,
-                            displayName: entry.name
-                        )
-                    }
-                } else {
-                    try await launchTerminal(terminal, request: request, controller: controller)
-                    controller.settings.recordLauncherLaunch(
-                        targetID: entry.id.uuidString,
-                        query: query,
-                        displayName: entry.name
+                try Task.checkCancellation()
+                let request = try await LauncherLaunchRequest.prepare(
+                    entry: entry,
+                    configuration: configuration,
+                    environmentCache: environmentCache
+                )
+                try Task.checkCancellation()
+                let context = RunContext(
+                    entry: entry,
+                    configuration: configuration,
+                    request: request,
+                    recordedTargetID: recordedTargetID,
+                    query: query,
+                    presentSettingsOnFailure: presentSettingsOnFailure
+                )
+                return try await executePreparedRun(context, controller: controller)
+            } catch {
+                if error is CancellationError || Task.isCancelled {
+                    return Outcome(
+                        name: entry.name,
+                        message: "Script execution was cancelled.",
+                        output: "",
+                        failed: true
                     )
                 }
-            } catch {
-                outcome = Outcome(name: entry.name, message: error.localizedDescription, output: "", failed: true)
-                Self.showOutcome(settings: controller.settings, controller: controller)
+                let failure = Outcome(name: entry.name, message: error.localizedDescription, output: "", failed: true)
+                outcome = failure
+                if presentSettingsOnFailure {
+                    Self.showOutcome(settings: controller.settings, controller: controller)
+                }
+                return failure
             }
         }
+    }
+
+    private func executePreparedRun(_ context: RunContext, controller: WMController) async throws -> Outcome {
+        try Task.checkCancellation()
+        let terminal = context.entry.terminal == .defaultTerminal
+            ? context.configuration.terminal
+            : context.entry.terminal
+        if terminal == .background {
+            let result = try await LauncherProcess.run(
+                executable: context.request.executable,
+                arguments: context.request.arguments,
+                environment: context.request.environment,
+                directory: context.request.directory
+            )
+            try Task.checkCancellation()
+            var output = String(decoding: result.output, as: UTF8.self)
+            if result.truncated { output += "\n" + "Output truncated." }
+            let runOutcome = Outcome(
+                name: context.entry.name,
+                message: "Exited with status \(result.status)",
+                output: output,
+                failed: result.status != 0
+            )
+            outcome = runOutcome
+            if runOutcome.failed {
+                if context.presentSettingsOnFailure {
+                    Self.showOutcome(settings: controller.settings, controller: controller)
+                }
+                return runOutcome
+            }
+            controller.settings.recordLauncherLaunch(
+                targetID: context.recordedTargetID,
+                query: context.query,
+                displayName: context.entry.name
+            )
+            return runOutcome
+        }
+        try await launchTerminal(terminal, request: context.request, controller: controller)
+        try Task.checkCancellation()
+        controller.settings.recordLauncherLaunch(
+            targetID: context.recordedTargetID,
+            query: context.query,
+            displayName: context.entry.name
+        )
+        return Outcome(name: context.entry.name, message: "Launched in \(terminal.title).", output: "", failed: false)
     }
 
     private static func showOutcome(settings: SettingsStore, controller: WMController) {

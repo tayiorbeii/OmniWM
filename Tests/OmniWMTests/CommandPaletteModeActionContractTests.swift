@@ -16,7 +16,8 @@ final class CommandPaletteModeActionContractTests: XCTestCase {
             (.applications, "openCommandPalette.applications", "Command Palette: Launcher"),
             (.files, "openCommandPalette.files", "Command Palette: Files"),
             (.groups, "openCommandPalette.groups", "Command Palette: Groups"),
-            (.recipes, "openCommandPalette.recipes", "Command Palette: Recipes")
+            (.recipes, "openCommandPalette.recipes", "Command Palette: Recipes"),
+            (.scripts, "openCommandPalette.scripts", "Command Palette: Scripts")
         ]
         XCTAssertEqual(expected.map(\.0), IPCCommandPaletteMode.allCases)
         for (mode, id, title) in expected {

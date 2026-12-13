@@ -66,9 +66,11 @@ final class CommandHandler {
         return Self.performCommand(command, source: source, controller: controller)
     }
 
-    private static func performCommand(
-        _ command: HotkeyCommand, source: Source, controller: WMController
-    ) -> ExternalCommandResult {
+    static func commandEligibilityRefusal(
+        for command: HotkeyCommand,
+        source: Source,
+        controller: WMController
+    ) -> ExternalCommandResult? {
         guard controller.commandsEnabled else { return .ignoredDisabled }
         guard !Self.shouldIgnoreCommand(command, isOverviewOpen: controller.isOverviewOpen()) else {
             return .ignoredOverview
@@ -82,7 +84,15 @@ final class CommandHandler {
         ) else {
             return .ignoredLayoutMismatch
         }
+        return nil
+    }
 
+    private static func performCommand(
+        _ command: HotkeyCommand, source: Source, controller: WMController
+    ) -> ExternalCommandResult {
+        if let refusal = commandEligibilityRefusal(for: command, source: source, controller: controller) {
+            return refusal
+        }
         return performAllowedCommand(command, source: source, controller: controller)
     }
 

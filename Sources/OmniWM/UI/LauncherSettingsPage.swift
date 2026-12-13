@@ -20,115 +20,19 @@ struct LauncherSettingsPage: View {
 
     var body: some View {
         Form {
-            Section("Saved Entries") {
-                ForEach(settings.launcher.entries) { entry in
-                    let actionID = ActionCatalog.shortcutActionID(for: entry, in: settings.hotkeyBindings)
-                    HStack {
-                        Label(entry.name, systemImage: entry.symbol)
-                        Spacer()
-                        Text(entry.kind.title).foregroundStyle(.secondary)
-                        if let shortcut = assignedShortcutLabel(for: actionID) {
-                            Text(shortcut)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Button("Run") { run(entry) }
-                        Button("Configure Shortcut…") {
-                            configureShortcut(for: entry)
-                        }
-                        Button("Edit") { navigation.launcherEditorRequest = .init(entry: entry) }
-                        Button("Remove", role: .destructive) {
-                            controller.commandPaletteController.removeLauncherEntry(entry.id, settings: settings)
-                        }
-                    }
-                    .settingsField(.launcherEntries, row: entry.id.uuidString)
-                }
-                Menu("Add Entry…") {
-                    ForEach([LauncherEntry.Kind.application, .command, .script], id: \.self) { kind in
-                        Button(kind.title) { add(kind) }
-                    }
-                }
-                .settingsField(.launcherEntries, row: nil)
-                SettingsCaption("Saved apps, commands, and scripts appear together in the Launcher.")
-            }
-            Section("Execution Defaults") {
-                Picker("Shell", selection: $settings.launcher.shell) {
-                    ForEach(LauncherShell.allCases.filter { $0 != .defaultShell }, id: \.self) { shell in
-                        Text(shell.title).tag(shell)
-                    }
-                }
-                .onChange(of: settings.launcher.shell) { _, _ in settings.launcher.shellExecutable = "" }
-                .settingsField(.launcherShell, .launcherShellExecutable)
-                Picker("Terminal", selection: $settings.launcher.terminal) {
-                    ForEach(
-                        LauncherTerminal.allCases.filter { $0 != .defaultTerminal && $0 != .background },
-                        id: \.self
-                    ) { Text($0.title).tag($0) }
-                }
-                .settingsField(.launcherTerminal)
-                SettingsCaption("Used by saved entries and CLI tools unless an entry overrides them.")
-                SettingsCaption(
-                    "Commands open in a fresh session and keep their output visible. The built-in option requires the Ghostty Quake Terminal. Background execution is available per entry."
-                )
-            }
-            .id("launcher-execution")
-            Section {
-                DisclosureGroup("Discovery and Advanced Options", isExpanded: $showsDiscovery) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("App Folders").font(.headline)
-                        folderList($settings.launcher.appFolders, field: .launcherAppFolders)
-                        SettingsCaption(
-                            "Standard app folders and active Nix profiles are included. Add custom folders for other apps, including Homebrew formula apps kept inside a keg."
-                        )
-                        Divider()
-                        Text("Extra CLI Folders").font(.headline)
-                        folderList($settings.launcher.cliFolders, field: .launcherCliFolders)
-                        SettingsCaption(
-                            "CLI search uses the selected shell’s PATH, Homebrew, and active Nix profiles. Extra folders are searched after PATH."
-                        )
-                        Divider()
-                        fileField("Custom Shell Executable", path: $settings.launcher.shellExecutable)
-                            .settingsField(.launcherShellExecutable)
-                    }
-                    .padding(.vertical, 8)
-                }
-            }
-            .id("launcher-discovery")
-            Section {
-                HStack {
-                    Button("Refresh Launcher") {
-                        ApplicationCatalogService.shared.refreshIfNeeded(
-                            refreshMetadata: true, extraFolders: settings.launcher.appFolders
-                        )
-                        catalog.refresh(configuration: settings.launcher, force: true)
-                    }
-                    if catalog.isLoading { ProgressView().controlSize(.small) }
-                }
-                if let failure = catalog.failure { Text(failure).foregroundStyle(.red) }
-            }
-            if !execution.running.isEmpty {
-                Section("Running") {
-                    ForEach(execution.running.keys.sorted(by: { $0.uuidString < $1.uuidString }), id: \.self) { id in
-                        HStack { ProgressView().controlSize(.small)
-                            Text(execution.running[id] ?? "")
-                        }
-                    }
-                }
-            }
-            if let outcome = execution.outcome {
-                Section(outcome.name) {
-                    Text(outcome.message).foregroundStyle(outcome.failed ? .red : .secondary)
-                    if !outcome.output.isEmpty {
-                        ScrollView {
-                            Text(outcome.output).font(.system(.body, design: .monospaced)).textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }.frame(maxHeight: 220)
-                    }
-                    Button("Dismiss") { execution.outcome = nil }
-                }
-            }
+            savedEntriesSection
+            scriptsSection
+            executionDefaultsSection
+            discoverySection
+            refreshSection
+            runningAndOutcomeSections
         }
         .formStyle(.grouped)
+        .onAppear {
+            if !controller.omniScriptCatalog.hasLoadedOnce {
+                controller.omniScriptCatalog.refresh(extraFolders: settings.launcher.scriptFolders)
+            }
+        }
         .onChange(of: navigation.route, initial: true) { _, route in
             if route.anchor == "launcher-discovery" { showsDiscovery = true }
         }
@@ -146,6 +50,205 @@ struct LauncherSettingsPage: View {
                 }, run: run
             )
         }
+    }
+}
+
+extension LauncherSettingsPage {
+    @ViewBuilder
+    private var savedEntriesSection: some View {
+        Section("Saved Entries") {
+            ForEach(settings.launcher.entries) { entry in
+                let actionID = ActionCatalog.shortcutActionID(for: entry, in: settings.hotkeyBindings)
+                HStack {
+                    Label(entry.name, systemImage: entry.symbol)
+                    Spacer()
+                    Text(entry.kind.title).foregroundStyle(.secondary)
+                    if let shortcut = assignedShortcutLabel(for: actionID) {
+                        Text(shortcut)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Button("Run") { run(entry) }
+                    Button("Configure Shortcut…") {
+                        configureShortcut(for: entry)
+                    }
+                    Button("Edit") { navigation.launcherEditorRequest = .init(entry: entry) }
+                    Button("Remove", role: .destructive) {
+                        controller.commandPaletteController.removeLauncherEntry(entry.id, settings: settings)
+                    }
+                }
+                .settingsField(.launcherEntries, row: entry.id.uuidString)
+            }
+            Menu("Add Entry…") {
+                ForEach([LauncherEntry.Kind.application, .command, .script], id: \.self) { kind in
+                    Button(kind.title) { add(kind) }
+                }
+            }
+            .settingsField(.launcherEntries, row: nil)
+            SettingsCaption("Saved apps, commands, and scripts appear together in the Launcher.")
+        }
+    }
+
+    @ViewBuilder
+    private var scriptsSection: some View {
+        let scriptCatalog = controller.omniScriptCatalog
+        Section("Scripts") {
+            LabeledContent("Default Folder") {
+                HStack(spacing: 8) {
+                    Text(scriptCatalog.defaultDirectoryURL.path)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                    Button("Open Folder") {
+                        openDefaultScriptsFolder(scriptCatalog.defaultDirectoryURL)
+                    }
+                    Button("Reload Scripts") {
+                        scriptCatalog.refresh(extraFolders: settings.launcher.scriptFolders)
+                    }
+                }
+            }
+            if let error = scriptCatalog.lastError {
+                Text(error)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+            if scriptCatalog.scripts.isEmpty {
+                SettingsCaption(
+                    "Drop .luau or executable scripts into \(scriptCatalog.defaultDirectoryURL.path) or add folders under Discovery to run them from Scripts mode."
+                )
+            } else {
+                ForEach(scriptCatalog.scripts) { script in
+                    HStack {
+                        Label(script.title, systemImage: script.symbol)
+                        Spacer()
+                        Text(script.kindLabel).foregroundStyle(.secondary)
+                        if let shortcut = assignedShortcutLabel(for: script.actionID) {
+                            Text(shortcut)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Button("Run") {
+                            _ = OmniScriptRunner.run(script, controller: controller)
+                        }
+                        Button("Configure Shortcut…") {
+                            configureShortcut(for: script)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var executionDefaultsSection: some View {
+        Section("Execution Defaults") {
+            Picker("Shell", selection: $settings.launcher.shell) {
+                ForEach(LauncherShell.allCases.filter { $0 != .defaultShell }, id: \.self) { shell in
+                    Text(shell.title).tag(shell)
+                }
+            }
+            .onChange(of: settings.launcher.shell) { _, _ in settings.launcher.shellExecutable = "" }
+            .settingsField(.launcherShell, .launcherShellExecutable)
+            Picker("Terminal", selection: $settings.launcher.terminal) {
+                ForEach(
+                    LauncherTerminal.allCases.filter { $0 != .defaultTerminal && $0 != .background },
+                    id: \.self
+                ) { Text($0.title).tag($0) }
+            }
+            .settingsField(.launcherTerminal)
+            SettingsCaption("Used by saved entries and CLI tools unless an entry overrides them.")
+            SettingsCaption(
+                "Commands open in a fresh session and keep their output visible. The built-in option requires the Ghostty Quake Terminal. Background execution is available per entry."
+            )
+        }
+        .id("launcher-execution")
+    }
+
+    @ViewBuilder
+    private var discoverySection: some View {
+        Section {
+            DisclosureGroup("Discovery and Advanced Options", isExpanded: $showsDiscovery) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("App Folders").font(.headline)
+                    folderList($settings.launcher.appFolders, field: .launcherAppFolders)
+                    SettingsCaption(
+                        "Standard app folders and active Nix profiles are included. Add custom folders for other apps, including Homebrew formula apps kept inside a keg."
+                    )
+                    Divider()
+                    Text("Extra CLI Folders").font(.headline)
+                    folderList($settings.launcher.cliFolders, field: .launcherCliFolders)
+                    SettingsCaption(
+                        "CLI search uses the selected shell’s PATH, Homebrew, and active Nix profiles. Extra folders are searched after PATH."
+                    )
+                    Divider()
+                    Text("Script Folders").font(.headline)
+                    folderList($settings.launcher.scriptFolders, field: .launcherScriptFolders)
+                    SettingsCaption(
+                        "Scripts in ~/.config/omniwm/scripts are always included. Add extra folders for Luau and executable quick-launcher scripts."
+                    )
+                    Divider()
+                    fileField("Custom Shell Executable", path: $settings.launcher.shellExecutable)
+                        .settingsField(.launcherShellExecutable)
+                }
+                .padding(.vertical, 8)
+            }
+        }
+        .id("launcher-discovery")
+    }
+
+    @ViewBuilder
+    private var refreshSection: some View {
+        Section {
+            HStack {
+                Button("Refresh Launcher") {
+                    ApplicationCatalogService.shared.refreshIfNeeded(
+                        refreshMetadata: true, extraFolders: settings.launcher.appFolders
+                    )
+                    catalog.refresh(configuration: settings.launcher, force: true)
+                    controller.omniScriptCatalog.refresh(extraFolders: settings.launcher.scriptFolders)
+                }
+                if catalog.isLoading { ProgressView().controlSize(.small) }
+            }
+            if let failure = catalog.failure { Text(failure).foregroundStyle(.red) }
+        }
+    }
+
+    @ViewBuilder
+    private var runningAndOutcomeSections: some View {
+        if !execution.running.isEmpty {
+            Section("Running") {
+                ForEach(execution.running.keys.sorted(by: { $0.uuidString < $1.uuidString }), id: \.self) { id in
+                    HStack { ProgressView().controlSize(.small)
+                        Text(execution.running[id] ?? "")
+                    }
+                }
+            }
+        }
+        if let outcome = execution.outcome {
+            Section(outcome.name) {
+                Text(outcome.message).foregroundStyle(outcome.failed ? .red : .secondary)
+                if !outcome.output.isEmpty {
+                    ScrollView {
+                        Text(outcome.output).font(.system(.body, design: .monospaced)).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }.frame(maxHeight: 220)
+                }
+                Button("Dismiss") { execution.outcome = nil }
+            }
+        }
+    }
+
+    func configureShortcut(for script: OmniScriptDefinition) {
+        settings.reconcileDynamicHotkeys()
+        navigation.request(SettingsRoute(section: .hotkeys, itemID: script.actionID))
+    }
+
+    private func openDefaultScriptsFolder(_ url: URL) {
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        controller.omniScriptCatalog.refresh(extraFolders: settings.launcher.scriptFolders)
+        NSWorkspace.shared.open(url)
     }
 
     func configureShortcut(for entry: LauncherEntry) {

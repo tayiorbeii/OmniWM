@@ -121,6 +121,7 @@ enum SettingsFieldID: String, CaseIterable {
     case launcherAppFolders = "launcher.appFolders"
     case launcherCliFolders = "launcher.cliFolders"
     case launcherEntries = "launcher.entries"
+    case launcherScriptFolders = "launcher.scriptFolders"
     case launcherShell = "launcher.shell"
     case launcherShellExecutable = "launcher.shellExecutable"
     case launcherTerminal = "launcher.terminal"

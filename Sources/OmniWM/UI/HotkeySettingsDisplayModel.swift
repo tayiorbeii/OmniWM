@@ -184,6 +184,18 @@ enum HotkeySettingsDisplayModel {
         }
     }
 
+    static func search(_ query: String, omniScripts: [OmniScriptDefinition]) -> [OmniScriptDefinition] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return omniScripts }
+        return omniScripts.filter { script in
+            script.title.localizedCaseInsensitiveContains(term)
+                || script.subtitle.localizedCaseInsensitiveContains(term)
+                || script.relativePath.localizedCaseInsensitiveContains(term)
+                || script.kindLabel.localizedCaseInsensitiveContains(term)
+                || script.metadata.keywords.contains { $0.localizedCaseInsensitiveContains(term) }
+        }
+    }
+
     private static func matchesSearch(
         _ normalizedQuery: String,
         binding: HotkeyBinding,

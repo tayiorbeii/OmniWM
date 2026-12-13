@@ -26,6 +26,7 @@ enum CommandPalettePresentation {
         case .files: "Search files..."
         case .groups: "Search saved window groups..."
         case .recipes: "Search layout recipes..."
+        case .scripts: "Search scripts, actions, and recipes..."
         }
     }
 
@@ -95,6 +96,21 @@ extension CommandPaletteMode {
         case .files: "Files"
         case .groups: "Groups"
         case .recipes: "Recipes"
+        case .scripts: "Scripts"
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .windows: "macwindow.on.rectangle"
+        case .menu: "menubar.rectangle"
+        case .clipboard: "clipboard"
+        case .commands: "command"
+        case .applications: "square.grid.3x3"
+        case .files: "folder"
+        case .groups: "square.stack.3d.up"
+        case .recipes: "rectangle.3.group"
+        case .scripts: "terminal"
         }
     }
 }

@@ -84,9 +84,15 @@ final class CommandPaletteActionExecutor {
         }
     }
 
-    private enum FocusedAction {
+    enum FocusedAction {
         case command(WMController, HotkeyCommand)
+        case runOmniScript(WMController, String, String)
         case paste(WMController)
+
+        var isPaste: Bool {
+            if case .paste = self { return true }
+            return false
+        }
     }
 
     private struct PendingFocusAction {
@@ -97,7 +103,7 @@ final class CommandPaletteActionExecutor {
     }
 
     let environment: CommandPaletteEnvironment
-    private let focusSession: CommandPaletteFocusSession
+    let focusSession: CommandPaletteFocusSession
     private var pendingAction: PendingFocusAction?
     private var activationObserver: NSObjectProtocol?
     private var ownKeyObserver: NSObjectProtocol?
@@ -133,6 +139,7 @@ final class CommandPaletteActionExecutor {
         case command(WMController, HotkeyCommand, CommandPaletteFocusTarget?)
         case openApplication(WMController, LauncherApplicationResult, String)
         case launchEntry(WMController, LauncherEntry, String)
+        case runOmniScript(WMController, OmniScriptDefinition, String, CommandPaletteFocusTarget?)
         case openFile(WMController, LauncherFileResult, String)
         case revealApplication(URL)
         case revealFile(URL)
@@ -171,6 +178,7 @@ final class CommandPaletteActionExecutor {
             performCommand(command, controller: wmController, target: target)
         case .openApplication,
              .launchEntry,
+             .runOmniScript,
              .openFile,
              .revealApplication,
              .revealFile:
@@ -245,27 +253,7 @@ final class CommandPaletteActionExecutor {
 
 @MainActor
 extension CommandPaletteActionExecutor {
-    private func performCommand(
-        _ command: HotkeyCommand,
-        controller: WMController,
-        target: CommandPaletteFocusTarget?
-    ) {
-        guard let target,
-              target.app.processIdentifier != environment.ownProcessIdentifier()
-        else {
-            cancelPendingCommand()
-            reportCommandResult(environment.performCommand(controller, command), for: command)
-            return
-        }
-        beginFocusedAction(
-            .command(controller, command),
-            target: target,
-            expectedWindowID: target.focusedWindowID,
-            restoreFocus: { self.environment.restoreCommandFocus?(target) ?? self.focusSession.focus(target: target) }
-        )
-    }
-
-    private func beginFocusedAction(
+    func beginFocusedAction(
         _ action: FocusedAction,
         target: CommandPaletteFocusTarget,
         expectedWindowID: CGWindowID?,
@@ -273,13 +261,10 @@ extension CommandPaletteActionExecutor {
     ) {
         cancelPendingCommand()
         guard isLiveTarget(target.app) else {
-            if case .command = action { reportCommandFailure(.targetUnavailable) }
+            if !action.isPaste { reportCommandFailure(.targetUnavailable) }
             return
         }
-        let needsInputFocus = switch action {
-        case .paste: true
-        case .command: false
-        }
+        let needsInputFocus = action.isPaste
         activationGeneration &+= 1
         let generation = activationGeneration
         pendingAction = PendingFocusAction(
@@ -409,7 +394,7 @@ extension CommandPaletteActionExecutor {
         guard let pendingAction else { return }
         guard pid == pendingAction.target.processIdentifier else {
             cancelPendingCommand()
-            if case .command = pendingAction.action { reportCommandFailure(.focusInterrupted) }
+            if !pendingAction.action.isPaste { reportCommandFailure(.focusInterrupted) }
             return
         }
         completePendingAction(generation: pendingAction.generation)
@@ -429,7 +414,7 @@ extension CommandPaletteActionExecutor {
         guard let pendingAction, pendingAction.generation == generation else { return }
         guard isLiveTarget(pendingAction.target) else {
             cancelPendingCommand()
-            if case .command = pendingAction.action { reportCommandFailure(.targetUnavailable) }
+            if !pendingAction.action.isPaste { reportCommandFailure(.targetUnavailable) }
             return
         }
         guard environment.frontmostApplication()?.processIdentifier == pendingAction.target.processIdentifier else {
@@ -451,6 +436,11 @@ extension CommandPaletteActionExecutor {
         switch pendingAction.action {
         case let .command(controller, command):
             reportCommandResult(environment.performCommand(controller, command), for: command)
+        case let .runOmniScript(controller, scriptID, query):
+            reportCommandResult(
+                controller.commandHandler.performOmniScript(scriptID, query: query),
+                for: .runOmniScript(scriptID)
+            )
         case let .paste(controller):
             guard !environment.isLockScreenActive(controller),
                   environment.isAccessibilityTrusted(),
@@ -462,7 +452,7 @@ extension CommandPaletteActionExecutor {
         }
     }
 
-    private func reportCommandResult(_ result: ExternalCommandResult, for command: HotkeyCommand) {
+    func reportCommandResult(_ result: ExternalCommandResult, for command: HotkeyCommand) {
         switch (result, command) {
         case (.executed, _),
              (.noChange, _),
@@ -470,7 +460,8 @@ extension CommandPaletteActionExecutor {
              (.notFound, .monitorFocus),
              (.workspaceStateConflict, .workspace(.moveToSlot)):
             return
-        case (.notFound, .configFunction):
+        case (.notFound, .configFunction),
+             (.notFound, .runOmniScript):
             reportCommandFailure(.scriptCommandUnavailable)
         case (.notFound, .renameWorkspace):
             reportCommandFailure(.renameNeedsConfiguredWorkspace)

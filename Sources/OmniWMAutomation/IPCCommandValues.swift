@@ -39,6 +39,7 @@ public enum IPCCommandPaletteMode: String, Codable, CaseIterable, Equatable, Sen
     case files
     case groups
     case recipes
+    case scripts
 }
 
 public enum IPCResizeOperation: String, Codable, CaseIterable, Equatable, Sendable {

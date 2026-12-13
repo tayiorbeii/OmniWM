@@ -40,9 +40,11 @@ final class SettingsStore {
     var onTrackpadGestureAvailabilityChanged: (@MainActor (Bool) -> Void)?
     var onPointerSettingsChanged: (@MainActor () -> Void)?
     var onDynamicHotkeysChanged: (@MainActor () -> Void)?
+    var onLauncherScriptFoldersChanged: (@MainActor () -> Void)?
     var liveWorkspaceNamesForHotkeys: (@MainActor () -> [String])?
     var liveShellNamesForHotkeys: (@MainActor () -> [String])?
     var liveScriptCommandNamesForHotkeys: (@MainActor () -> [String])?
+    var liveOmniScriptIDsForHotkeys: (@MainActor () -> [String])?
     @ObservationIgnored var lastDynamicHotkeys: (inputs: DynamicHotkeyInputs, result: [HotkeyBinding])?
     @ObservationIgnored var lastEnabledAssignedDynamicIDs: Set<String> = []
     private(set) var configNotice: SettingsConfigNotice?
@@ -174,6 +176,7 @@ final class SettingsStore {
 
     var launcher = LauncherConfiguration() {
         didSet {
+            if launcher.scriptFolders != oldValue.scriptFolders { onLauncherScriptFoldersChanged?() }
             if launcher.entries != oldValue.entries { reconcileDynamicHotkeys() }
             scheduleSave()
         }
@@ -399,6 +402,10 @@ extension SettingsStore {
 
     func launcherShortcutTarget(for query: String) -> String? {
         runtimeState.launcherShortcutTarget(for: query)
+    }
+
+    func launcherShortcutDisplayName(for query: String) -> String? {
+        runtimeState.launcherShortcutDisplayName(for: query)
     }
 
     func launcherLaunches(for targetID: String) -> [LauncherLaunch] {

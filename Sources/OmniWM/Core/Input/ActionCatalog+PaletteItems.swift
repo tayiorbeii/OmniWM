@@ -6,6 +6,7 @@ import Foundation
 extension ActionCatalog {
     static let launcherEntryPrefix = "launcherEntry."
     static let scriptCommandPrefix = "scriptCommand."
+    static let omniScriptPrefix = "omniScript."
     static let layoutRecipePrefix = "layoutRecipe."
 
     static func isValidPaletteItemName(_ name: String) -> Bool {
@@ -71,6 +72,33 @@ extension ActionCatalog {
 
     static func scriptCommandTitle(name: String) -> String {
         "Script: \(name)"
+    }
+
+    static func omniScriptID(for id: String) -> String? {
+        guard id.hasPrefix(omniScriptPrefix) else { return nil }
+        let scriptID = String(id.dropFirst(omniScriptPrefix.count))
+        guard isValidPaletteItemName(scriptID) else { return nil }
+        return scriptID
+    }
+
+    static func omniScriptSpec(for id: String) -> ActionSpec? {
+        guard let scriptID = omniScriptID(for: id) else { return nil }
+        return omniScriptSpec(id: scriptID)
+    }
+
+    static func omniScriptSpec(id scriptID: String) -> ActionSpec? {
+        guard isValidPaletteItemName(scriptID) else { return nil }
+        return action(
+            id: omniScriptPrefix + scriptID,
+            command: .runOmniScript(scriptID),
+            category: .script,
+            binding: .unassigned,
+            keywords: ["script", "omni", "launcher", "quick", scriptID]
+        )
+    }
+
+    static func omniScriptFallbackTitle(id: String) -> String {
+        "Run Script: \(id)"
     }
 
     private static let layoutRecipeUTF8KeyPrefix = "utf8:"

@@ -277,18 +277,39 @@ extension NiriLayoutEngine {
         workingFrame: CGRect,
         gaps: CGFloat,
         orientation: Monitor.Orientation,
-        motion: MotionSnapshot? = nil,
-        reconcilesPrimarySpanFit: Bool = true
+        motion: MotionSnapshot? = nil
     ) {
-        if reconcilesPrimarySpanFit {
-            reconcilePrimarySpanFit(
-                in: workspaceId,
-                workingFrame: workingFrame,
-                gaps: gaps,
-                orientation: orientation,
-                motion: motion
-            )
+        reconcilePrimarySpanFit(
+            in: workspaceId,
+            workingFrame: workingFrame,
+            gaps: gaps,
+            orientation: orientation,
+            motion: motion
+        )
+        applyEdgePeekCaps(in: workspaceId, workingFrame: workingFrame, gap: gaps)
+        for container in columns(in: workspaceId) {
+            switch orientation {
+            case .horizontal where container.cachedWidth <= 0:
+                container.resolveAndCacheWidth(
+                    workingAreaWidth: workingFrame.width,
+                    gaps: gaps,
+                    contentInset: tabContentInset(for: container)
+                )
+            case .vertical where container.cachedHeight <= 0:
+                container.resolveAndCacheHeight(workingAreaHeight: workingFrame.height, gaps: gaps)
+            case .horizontal,
+                 .vertical:
+                break
+            }
         }
+    }
+
+    func resolvePrimaryContainerSpansWithoutPrimarySpanFit(
+        in workspaceId: WorkspaceDescriptor.ID,
+        workingFrame: CGRect,
+        gaps: CGFloat,
+        orientation: Monitor.Orientation
+    ) {
         applyEdgePeekCaps(in: workspaceId, workingFrame: workingFrame, gap: gaps)
         for container in columns(in: workspaceId) {
             switch orientation {

@@ -25,6 +25,7 @@ struct ConfigScriptSources {
     let entry: URL?
     private var packageRoot: URL?
     private var fileDigests: [String: String]?
+    private let entryDisplayName: String?
     private(set) var versions: [URL: ConfigScriptFileVersion] = [:]
     private var modules: [Module] = []
     private var resolvedIDs: [URL: UInt32] = [:]
@@ -35,15 +36,27 @@ struct ConfigScriptSources {
         modules.count
     }
 
-    init(entry: URL?, packageRoot: URL? = nil, fileDigests: [String: String]? = nil) {
+    init(
+        entry: URL?,
+        packageRoot: URL? = nil,
+        fileDigests: [String: String]? = nil,
+        entryDisplayName: String? = nil
+    ) {
         self.entry = entry
         self.packageRoot = packageRoot
         self.fileDigests = fileDigests
+        self.entryDisplayName = entryDisplayName
     }
 
-    init(entry: URL?, sourceByteCount: Int, packageRoot: URL? = nil) {
+    init(
+        entry: URL?,
+        sourceByteCount: Int,
+        packageRoot: URL? = nil,
+        entryDisplayName: String? = nil
+    ) {
         self.packageRoot = packageRoot
         self.entry = entry?.standardizedFileURL
+        self.entryDisplayName = entryDisplayName
         totalBytes = sourceByteCount
         if let entry = self.entry {
             logicalIDs[entry] = 0
@@ -86,7 +99,7 @@ struct ConfigScriptSources {
         if let entry, packageRoot != nil {
             return source == 0 ? entry.path : modules[Int(source) - 1].logicalURL.path
         }
-        return source == 0 ? "init.luau" : modules[Int(source) - 1].name
+        return source == 0 ? (entryDisplayName ?? "init.luau") : modules[Int(source) - 1].name
     }
 
     mutating func module(

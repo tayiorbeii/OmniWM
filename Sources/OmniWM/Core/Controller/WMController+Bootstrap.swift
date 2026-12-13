@@ -48,6 +48,13 @@ extension WMController {
             guard let self else { return }
             updateHotkeyBindings(settings.hotkeyBindings)
         }
+        settings.liveOmniScriptIDsForHotkeys = { [weak self] in
+            self?.omniScriptCatalogStorage?.scripts.map(\.id) ?? []
+        }
+        settings.onLauncherScriptFoldersChanged = { [weak self] in
+            guard let self else { return }
+            omniScriptCatalog.refresh(extraFolders: settings.launcher.scriptFolders)
+        }
     }
 
     func configureMotionCallbacks() {
@@ -230,9 +237,24 @@ extension WMController {
         script.start()
     }
 
+    var omniScriptCatalog: OmniScriptCatalog {
+        if let omniScriptCatalogStorage { return omniScriptCatalogStorage }
+        let catalog = OmniScriptCatalog(configDirectory: settings.settingsFileURL.deletingLastPathComponent())
+        catalog.onScriptsChanged = { [weak self] in
+            self?.settings.reconcileDynamicHotkeys()
+        }
+        omniScriptCatalogStorage = catalog
+        return catalog
+    }
+
+    func startOmniScriptCatalog() {
+        omniScriptCatalog.refresh(extraFolders: settings.launcher.scriptFolders)
+    }
+
     func stopConfigScript() {
         configScript?.stop()
         configScript = nil
+        omniScriptCatalogStorage?.stopWatching()
         settings.liveScriptCommandNamesForHotkeys = nil
         settings.reconcileDynamicHotkeys()
     }
