@@ -26,11 +26,21 @@ extension NiriLayoutEngine {
         context: NiriInteractionContext,
         reconcilesPrimarySpanFit: Bool = true
     ) -> ColumnMutationSnapshot {
-        resolvePrimaryContainerSpans(
-            in: context.workspaceId, workingFrame: context.workingFrame,
-            gaps: context.gaps, orientation: context.orientation,
-            reconcilesPrimarySpanFit: reconcilesPrimarySpanFit
-        )
+        if reconcilesPrimarySpanFit {
+            resolvePrimaryContainerSpans(
+                in: context.workspaceId,
+                workingFrame: context.workingFrame,
+                gaps: context.gaps,
+                orientation: context.orientation
+            )
+        } else {
+            resolvePrimaryContainerSpansWithoutPrimarySpanFit(
+                in: context.workspaceId,
+                workingFrame: context.workingFrame,
+                gaps: context.gaps,
+                orientation: context.orientation
+            )
+        }
         let hasProjectionExclusions = !projectionExclusions(in: context.workspaceId).isEmpty
         let geometry = projectedGeometrySnapshot(
             in: context.workspaceId, workingFrame: context.workingFrame,
