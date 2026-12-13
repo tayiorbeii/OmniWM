@@ -90,8 +90,8 @@ final class WMController {
     let traceCaptureCoordinator: RuntimeTraceCaptureCoordinator
     let appInfoCache = AppInfoCache()
     @ObservationIgnored var chromeTabRegistry = ChromeTabRegistry()
+    @ObservationIgnored var lastAccordionRaisedTokenByWorkspace: [WorkspaceDescriptor.ID: WindowToken] = [:]
     @ObservationIgnored lazy var niriEdgePictures = makeEdgePictures()
-
     @ObservationIgnored
     let workspaceBarIconResolver: WorkspaceBarIconResolver
     var workspaceBarIconResolutionRevision: UInt64 = 0

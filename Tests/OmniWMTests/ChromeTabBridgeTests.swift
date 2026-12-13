@@ -72,10 +72,24 @@ final class ChromeTabBridgeTests: XCTestCase {
         let bridge = ChromeAppleScriptBridge(executor: StubAppleScriptExecutor { script in
             XCTAssertTrue(script.contains("set chromeWindows to get windows"))
             XCTAssertTrue(script.contains("repeat with targetWindow in chromeWindows"))
+            XCTAssertTrue(script.contains("set index of targetWindow to 1"))
+            XCTAssertTrue(script.contains("\n                activate\n"))
             return #"{"404", "999"}"#
         })
 
         let result = try await bridge.selectTab(tabId: "999")
+        XCTAssertEqual(result, ChromeTabSelectionResult(chromeWindowId: "404", tabId: "999"))
+    }
+
+    func testSelectTabWithoutWindowActivationSkipsRaisingAllWindowsViaAppleScript() async throws {
+        let bridge = ChromeAppleScriptBridge(executor: StubAppleScriptExecutor { script in
+            XCTAssertTrue(script.contains("set active tab index of targetWindow to tabIndex"))
+            XCTAssertFalse(script.contains("set index of targetWindow to 1"))
+            XCTAssertFalse(script.contains("\n                activate\n"))
+            return #"{"404", "999"}"#
+        })
+
+        let result = try await bridge.selectTab(tabId: "999", activateWindow: false)
         XCTAssertEqual(result, ChromeTabSelectionResult(chromeWindowId: "404", tabId: "999"))
     }
 

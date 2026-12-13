@@ -233,8 +233,8 @@ final class ChromeTabRegistry {
         return resolved
     }
 
-    func selectTab(tabId: String) async throws -> ChromeTabSelectionResult {
-        try await bridge.selectTab(tabId: tabId)
+    func selectTab(tabId: String, activateWindow: Bool = true) async throws -> ChromeTabSelectionResult {
+        try await bridge.selectTab(tabId: tabId, activateWindow: activateWindow)
     }
 
     func frontWindowId() async throws -> String? {

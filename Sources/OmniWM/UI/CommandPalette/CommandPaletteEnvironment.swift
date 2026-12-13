@@ -29,6 +29,10 @@ enum CommandPaletteKeyboardLanguage {
 
 typealias CommandPaletteSummonOutcomeHandler = @MainActor (WMController, WindowHandle, CommandPaletteSummonAnchor?)
     -> WindowSummonRightOutcome
+typealias CommandPaletteChromeTabSelector = @MainActor (WMController, String) async throws -> ChromeTabSelectionResult
+typealias CommandPaletteActivatedChromeTabSelector = @MainActor (
+    WMController, String, Bool
+) async throws -> ChromeTabSelectionResult
 
 @MainActor
 struct CommandPaletteEnvironment {
@@ -63,10 +67,8 @@ struct CommandPaletteEnvironment {
         try await controller.chromeTabRegistry.loadTabs(matching: snapshots)
     }
 
-    var selectChromeTab: @MainActor (WMController, String) async throws -> ChromeTabSelectionResult = {
-        controller, tabId in
-        try await controller.chromeTabRegistry.selectTab(tabId: tabId)
-    }
+    var selectChromeTab: CommandPaletteChromeTabSelector?
+    var selectChromeTabWithActivation: CommandPaletteActivatedChromeTabSelector?
 
     var indexChromeWindows: @MainActor (WMController) async -> ChromeWindowIndexSummary = { controller in
         await controller.chromeTabRegistry.indexUnassociatedChromeWindows(in: controller)
@@ -129,22 +131,12 @@ struct CommandPaletteEnvironment {
         Int,
         @escaping @MainActor (Int, [LauncherSection<LauncherFileResult>]) -> Void
     ) -> Void = { controller, query, chip, generation, publish in
-        FileSearchEngine.shared.submit(
-            query: query,
-            chip: chip,
-            generation: generation,
-            personalization: FileSearchPersonalization(
-                language: CommandPaletteKeyboardLanguage.current(),
-                shortcutTarget: controller.settings.launcherShortcutTarget(for: query),
-                launchesByTarget: controller.settings.launcherLaunchesSnapshot
-            ),
-            publish: publish
+        CommandPaletteEnvironment.submitLiveFileSearch(
+            controller: controller, query: query, chip: chip, generation: generation, publish: publish
         )
     }
 
-    var stopFileSearch: () -> Void = {
-        FileSearchEngine.shared.stop()
-    }
+    var stopFileSearch: () -> Void = { FileSearchEngine.shared.stop() }
 
     var runningApplicationForResult: (LauncherApplicationResult) -> pid_t? = { result in
         let applications = NSWorkspace.shared.runningApplications
@@ -438,6 +430,26 @@ extension CommandPaletteEnvironment {
         let service = ApplicationCatalogService.shared
         service.onCatalogChanged = nil
         service.cancelRanking()
+    }
+
+    private static func submitLiveFileSearch(
+        controller: WMController,
+        query: String,
+        chip: LauncherChip?,
+        generation: Int,
+        publish: @escaping @MainActor (Int, [LauncherSection<LauncherFileResult>]) -> Void
+    ) {
+        FileSearchEngine.shared.submit(
+            query: query,
+            chip: chip,
+            generation: generation,
+            personalization: FileSearchPersonalization(
+                language: CommandPaletteKeyboardLanguage.current(),
+                shortcutTarget: controller.settings.launcherShortcutTarget(for: query),
+                launchesByTarget: controller.settings.launcherLaunchesSnapshot
+            ),
+            publish: publish
+        )
     }
 }
 

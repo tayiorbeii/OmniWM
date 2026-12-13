@@ -301,13 +301,14 @@ struct ChromeAppleScriptBridge: Sendable {
         return try Self.parseFrontWindowId(raw)
     }
 
-    func selectTab(tabId: String) async throws -> ChromeTabSelectionResult {
+    func selectTab(tabId: String, activateWindow: Bool = true) async throws -> ChromeTabSelectionResult {
         guard Self.isNumericIdentifier(tabId) else {
             throw ChromeAppleScriptError.invalidTabIdentifier
         }
         let raw: String
         do {
-            raw = try await executor.run(script: Self.selectTabScript(tabId: tabId), timeout: timeout)
+            let script = Self.selectTabScript(tabId: tabId, activateWindow: activateWindow)
+            raw = try await executor.run(script: script, timeout: timeout)
         } catch let ChromeAppleScriptError.executionFailed(message) {
             throw ChromeAppleScriptError.tabUnavailable(message)
         }
@@ -446,9 +447,12 @@ struct ChromeAppleScriptBridge: Sendable {
     end tell
     """
 
-    private static func selectTabScript(tabId: String) -> String {
+    private static func selectTabScript(tabId: String, activateWindow: Bool) -> String {
+        let activationBlock = activateWindow
+            ? "\n                set index of targetWindow to 1\n                activate"
+            : ""
         // Snapshot window references before raising one changes their order.
-        """
+        return """
         if application "Google Chrome" is not running then error "Chrome is no longer running"
         tell application "Google Chrome"
           set chromeWindows to get windows
@@ -456,9 +460,7 @@ struct ChromeAppleScriptBridge: Sendable {
             set tabIds to get id of every tab of targetWindow
             repeat with tabIndex from 1 to count of tabIds
               if (item tabIndex of tabIds as text) is "\(tabId)" then
-                set active tab index of targetWindow to tabIndex
-                set index of targetWindow to 1
-                activate
+                set active tab index of targetWindow to tabIndex\(activationBlock)
                 return {id of targetWindow as text, id of active tab of targetWindow as text}
               end if
             end repeat
