@@ -1,7 +1,48 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 OmniNull — https://github.com/OmniNull/OmniWM
 
+import CoreGraphics
 import Foundation
+
+enum NiriGatherOverflowPolicy: Equatable {
+    case refuse
+    case tabColumn
+}
+
+struct NiriGatherRequest: Equatable {
+    let tokens: [WindowToken]
+    let sourceWorkspaceIds: [WindowToken: WorkspaceDescriptor.ID]
+    let destinationWorkspaceId: WorkspaceDescriptor.ID
+    let geometry: NiriSizingGeometry
+    let nativeFocusToken: WindowToken?
+    let overflowPolicy: NiriGatherOverflowPolicy
+
+    init(
+        tokens: [WindowToken],
+        sourceWorkspaceIds: [WindowToken: WorkspaceDescriptor.ID],
+        destinationWorkspaceId: WorkspaceDescriptor.ID,
+        geometry: NiriSizingGeometry,
+        nativeFocusToken: WindowToken?,
+        overflowPolicy: NiriGatherOverflowPolicy = .refuse
+    ) {
+        self.tokens = tokens
+        self.sourceWorkspaceIds = sourceWorkspaceIds
+        self.destinationWorkspaceId = destinationWorkspaceId
+        self.geometry = geometry
+        self.nativeFocusToken = nativeFocusToken
+        self.overflowPolicy = overflowPolicy
+    }
+}
+
+enum NiriGatherIssue: Equatable {
+    case layoutConflict
+    case layoutFullscreen
+}
+
+enum NiriGatherRefusal: Equatable {
+    case windows([WindowToken: NiriGatherIssue])
+    case doesNotFit
+}
 
 enum NiriGatherReach: Equatable {
     case workspace
@@ -57,6 +98,15 @@ extension NiriLayoutHandler {
         from reach: NiriGatherReach,
         into destination: NiriGatherDestination
     ) -> NiriGatherOutcome {
+        gatherWindows(tokens, from: reach, into: destination, overflowPolicy: .refuse)
+    }
+
+    func gatherWindows(
+        _ tokens: [WindowToken],
+        from reach: NiriGatherReach,
+        into destination: NiriGatherDestination,
+        overflowPolicy: NiriGatherOverflowPolicy
+    ) -> NiriGatherOutcome {
         guard let controller else { return .refused(.destinationUnavailable) }
         let manager = controller.workspaceManager
         let destinationId = destination.workspaceId
@@ -82,7 +132,8 @@ extension NiriLayoutHandler {
                 gaps: geometry.innerGap,
                 orientation: resolvedOrientation(for: destinationId, monitor: destination.monitor, engine: engine)
             ),
-            nativeFocusToken: manager.nativeManagedFocusToken
+            nativeFocusToken: manager.nativeManagedFocusToken,
+            overflowPolicy: overflowPolicy
         )
 
         switch manager.planNiriGather(request) {
@@ -156,4 +207,16 @@ extension NiriLayoutHandler {
         if manager.activeLayoutKind(for: entry.workspaceId) != .niri { return .unsupportedLayout }
         return nil
     }
+}
+
+struct NiriGatherPlanLayout {
+    let placement: NiriGatherPlan.Placement
+    let displayMode: ColumnDisplay
+    let destinationColumns: [[NodeId]]
+    let reusedColumn: NiriContainer?
+}
+
+struct NiriGatherPlanNodes {
+    let targetIds: [NodeId]
+    let targetIdSet: Set<NodeId>
 }

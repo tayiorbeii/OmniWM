@@ -88,7 +88,7 @@ extension WMController {
         ) else {
             return .windowActionFailed
         }
-        switch niriLayoutHandler.gatherWindows(tokens, from: .all, into: destination) {
+        switch niriLayoutHandler.gatherWindows(tokens, from: .all, into: destination, overflowPolicy: .tabColumn) {
         case let .gathered(plan):
             niriLayoutHandler.reconcileGatheredWorkspaces(for: plan, controller: self)
             niriLayoutHandler.recordLayoutChange(since: layoutStart)
