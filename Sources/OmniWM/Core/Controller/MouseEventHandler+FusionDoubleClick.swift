@@ -144,16 +144,17 @@ extension MouseEventHandler {
               let handle = controller?.workspaceManager.handle(for: candidate.hit.window.token),
               let column = candidate.engine.column(of: candidate.hit.window)
         else { return nil }
-        let pid = candidate.hit.window.token.pid
-        let titleBarHit = candidate.hit.zone == .titleBar ? titleBarHitProvider(pid, location) : nil
-        if candidate.hit.zone == .titleBar, !TitleBarHitTest.isTitleBar(titleBarHit) {
-            return nil
-        }
-        if case .edge = candidate.hit.zone,
-           let topmost = topmostWindowIdProvider(location),
-           topmost != candidate.hit.window.token.windowId
+        let token = candidate.hit.window.token
+        if let topmost = topmostWindowIdProvider(location),
+           topmost != token.windowId
         {
             return nil
+        }
+        if candidate.hit.zone == .titleBar {
+            let titleBarHit = titleBarHitProvider(token.pid, location)
+            if !TitleBarHitTest.isTitleBar(titleBarHit, expectedWindowId: token.windowId) {
+                return nil
+            }
         }
         return FusionDoubleClickTarget(
             handle: handle,
