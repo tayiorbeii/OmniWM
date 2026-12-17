@@ -316,10 +316,60 @@ final class FusionDoubleClickTests: NiriInteractionTestCase {
         XCTAssertTrue(TitleBarHitTest.isTitleBar(inBar("AXTextArea", elementWithinBar: false)))
         XCTAssertFalse(TitleBarHitTest.isTitleBar(inBar("AXTextArea", elementWithinBar: true)))
         XCTAssertFalse(TitleBarHitTest.isTitleBar(TitleBarHit(role: "AXTextArea", placement: .outsideBar)))
+        for role in ["AXTextField", "AXComboBox", "AXButton", "AXPopUpButton", "AXLink"] {
+            XCTAssertFalse(TitleBarHitTest.isTitleBar(inBar(role, elementWithinBar: false)), role)
+        }
     }
 
-    private func inBar(_ role: String, subrole: String? = nil, elementWithinBar: Bool) -> TitleBarHit {
-        TitleBarHit(role: role, subrole: subrole, placement: .insideBar(elementWithinBar: elementWithinBar))
+    func testCustomChromeBarWithoutNativeBarRejectsOpaqueWebAndScrollContent() {
+        for role in ["AXScrollArea", "AXWebArea", "AXTextArea", "AXSplitGroup", "AXImage"] {
+            XCTAssertFalse(
+                TitleBarHitTest.isTitleBar(inBar(role, elementWithinBar: false, nativeBar: false)),
+                role
+            )
+        }
+        for role in ["AXWindow", "AXToolbar", "AXGroup", "AXStaticText"] {
+            XCTAssertTrue(
+                TitleBarHitTest.isTitleBar(inBar(role, elementWithinBar: false, nativeBar: false)),
+                role
+            )
+        }
+        XCTAssertTrue(TitleBarHitTest.isTitleBar(inBar(
+            "AXRadioButton",
+            subrole: "AXTabButton",
+            elementWithinBar: true,
+            nativeBar: false
+        )))
+    }
+
+    func testHitInsideControlContainerOrDifferentWindowIsNotTheTitleBar() {
+        XCTAssertFalse(TitleBarHitTest.isTitleBar(TitleBarHit(
+            role: "AXGroup",
+            subrole: "AXApplicationGroup",
+            placement: .insideBar(elementWithinBar: true, nativeBar: false),
+            isInsideControl: true
+        )))
+        XCTAssertFalse(TitleBarHitTest.isTitleBar(TitleBarHit(
+            role: "AXStaticText",
+            placement: .insideBar(elementWithinBar: true, nativeBar: true),
+            isInsideControl: true
+        )))
+        let popupHit = TitleBarHit(role: "AXGroup", placement: .windowHasNoBar, windowId: 999)
+        XCTAssertFalse(TitleBarHitTest.isTitleBar(popupHit, expectedWindowId: 100))
+        XCTAssertTrue(TitleBarHitTest.isTitleBar(popupHit, expectedWindowId: 999))
+    }
+
+    private func inBar(
+        _ role: String,
+        subrole: String? = nil,
+        elementWithinBar: Bool,
+        nativeBar: Bool = true
+    ) -> TitleBarHit {
+        TitleBarHit(
+            role: role,
+            subrole: subrole,
+            placement: .insideBar(elementWithinBar: elementWithinBar, nativeBar: nativeBar)
+        )
     }
 
     func testALoneWindowKeepsAHeightItWasGiven() throws {
@@ -1141,6 +1191,28 @@ final class FusionDoubleClickTests: NiriInteractionTestCase {
         }
         fixture.handler.titleBarHitProvider = { _, _ in TitleBarHit(role: "AXWebArea") }
         XCTAssertFalse(fixture.doubleClick(at: try fixture.titleBar(fixture.tokens[1])))
+        fixture.handler.titleBarHitProvider = { _, _ in TitleBarHit(
+            role: "AXScrollArea",
+            placement: .insideBar(elementWithinBar: false, nativeBar: false)
+        ) }
+        XCTAssertFalse(fixture.doubleClick(at: try fixture.titleBar(fixture.tokens[1])))
+        fixture.handler.titleBarHitProvider = { _, _ in TitleBarHit(
+            role: "AXGroup",
+            subrole: "AXApplicationGroup",
+            placement: .insideBar(elementWithinBar: true, nativeBar: false),
+            isInsideControl: true
+        ) }
+        XCTAssertFalse(fixture.doubleClick(at: try fixture.titleBar(fixture.tokens[1])))
+        fixture.handler.titleBarHitProvider = { _, _ in TitleBarHit(
+            role: "AXGroup",
+            placement: .windowHasNoBar,
+            windowId: fixture.tokens[1].windowId + 1
+        ) }
+        XCTAssertFalse(fixture.doubleClick(at: try fixture.titleBar(fixture.tokens[1])))
+        fixture.handler.titleBarHitProvider = { _, _ in TitleBarHit(role: "AXWindow") }
+        fixture.handler.topmostWindowIdProvider = { _ in fixture.tokens[1].windowId + 1 }
+        XCTAssertFalse(fixture.doubleClick(at: try fixture.titleBar(fixture.tokens[1])))
+        fixture.handler.topmostWindowIdProvider = { _ in nil }
         fixture.handler.titleBarHitProvider = { _, _ in nil }
         XCTAssertFalse(fixture.doubleClick(at: try fixture.titleBar(fixture.tokens[1])))
 

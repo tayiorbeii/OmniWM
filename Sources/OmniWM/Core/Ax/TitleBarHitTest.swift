@@ -9,12 +9,14 @@ struct TitleBarHit: Equatable {
     enum BarPlacement: Equatable {
         case windowHasNoBar
         case outsideBar
-        case insideBar(elementWithinBar: Bool)
+        case insideBar(elementWithinBar: Bool, nativeBar: Bool = true)
     }
 
     let role: String?
     var subrole: String?
     var placement: BarPlacement = .windowHasNoBar
+    var windowId: Int?
+    var isInsideControl: Bool = false
 }
 
 enum TitleBarHitTest {
@@ -45,26 +47,48 @@ enum TitleBarHitTest {
         "AXLink"
     ]
 
+    static let textInputRoles: Set<String> = [
+        kAXTextFieldRole,
+        kAXTextAreaRole,
+        kAXComboBoxRole
+    ]
+
     static let tabButtonSubrole = "AXTabButton"
+    static let applicationGroupSubrole = "AXApplicationGroup"
 
     static func isWindowBackground(role: String?) -> Bool {
         role.map(backgroundRoles.contains) ?? false
     }
 
-    static func isControl(role: String?, subrole: String? = nil) -> Bool {
-        subrole != tabButtonSubrole && (role.map(controlRoles.contains) ?? false)
+    static func isTabButton(subrole: String?) -> Bool {
+        subrole == tabButtonSubrole
     }
 
-    static func isTitleBar(_ hit: TitleBarHit?) -> Bool {
+    static func isControl(role: String?, subrole: String? = nil) -> Bool {
+        !isTabButton(subrole: subrole) && (role.map(controlRoles.contains) ?? false)
+    }
+
+    static func isTitleBar(_ hit: TitleBarHit?, expectedWindowId: Int? = nil) -> Bool {
         guard let hit else { return false }
+        if let expectedWindowId, let actualWindowId = hit.windowId, actualWindowId != expectedWindowId {
+            return false
+        }
+        if hit.isInsideControl {
+            return false
+        }
         switch hit.placement {
         case .windowHasNoBar:
             return isWindowBackground(role: hit.role)
         case .outsideBar:
             return false
-        case let .insideBar(elementWithinBar):
-            return isWindowBackground(role: hit.role)
-                || !(isControl(role: hit.role, subrole: hit.subrole) && elementWithinBar)
+        case let .insideBar(elementWithinBar, nativeBar):
+            if isWindowBackground(role: hit.role) || isTabButton(subrole: hit.subrole) {
+                return true
+            }
+            if isControl(role: hit.role, subrole: hit.subrole) {
+                return nativeBar && hit.role == kAXTextAreaRole && !elementWithinBar
+            }
+            return nativeBar && !elementWithinBar
         }
     }
 
@@ -87,6 +111,11 @@ enum TitleBarHitTest {
 }
 
 private final class AccessibilityProbe {
+    private struct WindowBar {
+        let frame: CGRect
+        let isNative: Bool
+    }
+
     private let deadline: CFTimeInterval
     private(set) var ranOutOfTime = false
     private(set) var readFailed = false
@@ -103,17 +132,40 @@ private final class AccessibilityProbe {
               let element = found
         else { return nil }
         let role = string(element, kAXRoleAttribute)
-        guard let bar = window(of: element).flatMap(barFrame(of:)) else {
-            return TitleBarHit(role: role)
+        let subrole = string(element, kAXSubroleAttribute)
+        let win = window(of: element)
+        let hitWindowId = getWindowId(from: win ?? element).map(Int.init)
+        guard let win, let bar = barInfo(of: win) else {
+            return TitleBarHit(
+                role: role,
+                subrole: subrole,
+                placement: .windowHasNoBar,
+                windowId: hitWindowId,
+                isInsideControl: isInsideControl(element, role: role, subrole: subrole, withinBar: false, bar: nil)
+            )
         }
-        guard bar.contains(location) else {
-            return TitleBarHit(role: role, placement: .outsideBar)
+        guard bar.frame.contains(location) else {
+            return TitleBarHit(
+                role: role,
+                subrole: subrole,
+                placement: .outsideBar,
+                windowId: hitWindowId
+            )
         }
-        let withinBar = frame(of: element).map { $0.maxY <= bar.maxY + 1 } ?? true
+        let withinBar = frame(of: element).map { $0.maxY <= bar.frame.maxY + 1 } ?? true
+        let insideControl = isInsideControl(
+            element,
+            role: role,
+            subrole: subrole,
+            withinBar: withinBar,
+            bar: bar.frame
+        )
         return TitleBarHit(
             role: role,
-            subrole: string(element, kAXSubroleAttribute),
-            placement: .insideBar(elementWithinBar: withinBar)
+            subrole: subrole,
+            placement: .insideBar(elementWithinBar: withinBar, nativeBar: bar.isNative),
+            windowId: hitWindowId,
+            isInsideControl: insideControl
         )
     }
 
@@ -138,17 +190,20 @@ private final class AccessibilityProbe {
         return nil
     }
 
-    private func barFrame(of window: AXUIElement) -> CGRect? {
+    private func barInfo(of window: AXUIElement) -> WindowBar? {
         guard let windowFrame = frame(of: window) else { return nil }
         var bar: CGRect?
         if let close = elementAttribute(window, kAXCloseButtonAttribute).flatMap(frame(of:)) {
             let depth = 2 * (close.minY - windowFrame.minY) + close.height
             bar = CGRect(x: windowFrame.minX, y: windowFrame.minY, width: windowFrame.width, height: depth)
         }
-        if let toolbar = toolbarFrame(of: window) {
+        let toolbar = toolbarFrame(of: window)
+        if let toolbar {
             bar = bar.map { $0.union(toolbar) } ?? toolbar
         }
-        return bar
+        guard let bar else { return nil }
+        let isNative = toolbar != nil || elementAttribute(window, kAXTitleUIElementAttribute) != nil
+        return WindowBar(frame: bar, isNative: isNative)
     }
 
     private func toolbarFrame(of window: AXUIElement) -> CGRect? {
@@ -157,6 +212,70 @@ private final class AccessibilityProbe {
               let toolbar = children.first(where: { string($0, kAXRoleAttribute) == kAXToolbarRole })
         else { return nil }
         return frame(of: toolbar)
+    }
+
+    private func isInsideControl(
+        _ element: AXUIElement,
+        role: String?,
+        subrole: String?,
+        withinBar: Bool,
+        bar: CGRect?
+    ) -> Bool {
+        if role == kAXWindowRole || role == kAXToolbarRole
+            || TitleBarHitTest.isTabButton(subrole: subrole)
+            || TitleBarHitTest.isControl(role: role, subrole: subrole)
+        {
+            return false
+        }
+        if role == kAXGroupRole, withinBar,
+           subrole == TitleBarHitTest.applicationGroupSubrole || containsDirectTextInput(element)
+        {
+            return true
+        }
+        var current = element
+        for _ in 0 ..< 6 {
+            guard let parent = elementAttribute(current, kAXParentAttribute) else { return false }
+            let parentRole = string(parent, kAXRoleAttribute)
+            if parentRole == kAXWindowRole || parentRole == kAXToolbarRole
+                || parentRole == kAXTabGroupRole || parentRole == kAXApplicationRole
+            {
+                return false
+            }
+            let parentSubrole = string(parent, kAXSubroleAttribute)
+            if TitleBarHitTest.isTabButton(subrole: parentSubrole) {
+                return false
+            }
+            if TitleBarHitTest.isControl(role: parentRole, subrole: parentSubrole) {
+                if parentRole != kAXTextAreaRole {
+                    return true
+                }
+                if let bar, frame(of: parent).map({ $0.maxY <= bar.maxY + 1 }) ?? true {
+                    return true
+                }
+            } else if parentRole == kAXGroupRole,
+                      let bar,
+                      frame(of: parent).map({ $0.maxY <= bar.maxY + 1 }) == true,
+                      parentSubrole == TitleBarHitTest.applicationGroupSubrole || containsDirectTextInput(parent)
+            {
+                return true
+            }
+            current = parent
+        }
+        return false
+    }
+
+    private func containsDirectTextInput(_ element: AXUIElement) -> Bool {
+        guard let value = attribute(element, kAXChildrenAttribute),
+              let children = value as? [AXUIElement]
+        else { return false }
+        for child in children.prefix(8) {
+            if let childRole = string(child, kAXRoleAttribute),
+               TitleBarHitTest.textInputRoles.contains(childRole)
+            {
+                return true
+            }
+        }
+        return false
     }
 
     private func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {

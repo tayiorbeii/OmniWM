@@ -118,6 +118,14 @@ extension CrossDisplayDragTests {
         for hit: TitleBarHit? in [
             .init(role: "AXButton", placement: .insideBar(elementWithinBar: true)),
             .init(role: "AXTextField", placement: .insideBar(elementWithinBar: true)),
+            .init(role: "AXScrollArea", placement: .insideBar(elementWithinBar: false, nativeBar: false)),
+            .init(
+                role: "AXGroup",
+                subrole: "AXApplicationGroup",
+                placement: .insideBar(elementWithinBar: true, nativeBar: false),
+                isInsideControl: true
+            ),
+            .init(role: "AXGroup", placement: .windowHasNoBar, windowId: other.windowId),
             .init(role: "AXWebArea"),
             nil
         ] {
